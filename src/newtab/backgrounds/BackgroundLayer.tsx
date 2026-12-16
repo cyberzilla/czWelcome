@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { loadWallpaperBlob } from '../../core/mediaDb';
+import { isSafeHttpUrl } from '../../core/storage';
 import type { AppSettings } from '../../core/types';
 import { getPresetById } from './presets';
 import './BackgroundLayer.css';
@@ -33,7 +34,12 @@ export function BackgroundLayer({ background, effectiveTheme }: BackgroundLayerP
         if (active) setLocalObjectUrl(null);
         return;
       }
-      createdUrl = URL.createObjectURL(blob);
+      const nextUrl = URL.createObjectURL(blob);
+      if (!active) {
+        URL.revokeObjectURL(nextUrl);
+        return;
+      }
+      createdUrl = nextUrl;
       setLocalObjectUrl(createdUrl);
     });
 
@@ -43,13 +49,16 @@ export function BackgroundLayer({ background, effectiveTheme }: BackgroundLayerP
         URL.revokeObjectURL(createdUrl);
       }
     };
-  }, [background.kind]);
+  }, [background.kind, background.localRevision]);
+
+  const trimmedUrl = background.customUrl.trim();
+  const safeCustomUrl = isSafeHttpUrl(trimmedUrl) ? trimmedUrl : null;
 
   const activeImageSrc =
     background.kind === 'local'
       ? localObjectUrl
-      : background.kind === 'url' && background.customUrl.trim() && !urlFailed
-        ? background.customUrl.trim()
+      : background.kind === 'url' && safeCustomUrl && !urlFailed
+        ? safeCustomUrl
         : null;
 
   const layerStyle = {

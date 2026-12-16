@@ -94,4 +94,38 @@ describe('Weather service', () => {
       { name: 'Jakarta', country: 'Indonesia', lat: -6.21, lon: 106.85 },
     ]);
   });
+
+  it('does not reuse cached weather across distinct nearby cities or NaN coordinates', async () => {
+    const storage = createStorageAdapter(undefined);
+    const now = 2_000_000;
+    await storage.set(WEATHER_CACHE_KEY, {
+      cityName: 'Depok',
+      lat: -6.4,
+      lon: 106.8,
+      tempC: 31,
+      weatherCode: 0,
+      isDay: true,
+      fetchedAt: now - 10_000,
+    });
+
+    const mockFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ current: { temperature_2m: 28, weather_code: 2, is_day: 1 } }),
+    });
+
+    const res = await fetchWeatherWithCache(
+      { city: 'Bogor', lat: -6.42, lon: 106.81 },
+      storage,
+      { now, fetchImpl: mockFetch as unknown as typeof fetch },
+    );
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    expect(res.data?.cityName).toBe('Bogor');
+
+    const bad = await fetchWeatherWithCache(
+      { city: 'Bad', lat: Number.NaN, lon: 106.8 },
+      storage,
+      { now, fetchImpl: mockFetch as unknown as typeof fetch },
+    );
+    expect(bad.data).toBeNull();
+  });
 });

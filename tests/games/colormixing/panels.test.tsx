@@ -1,15 +1,43 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
+import { createStorageAdapter } from '../../../src/core/storage';
 import {
+  COLORMIXING_STORAGE_KEY,
   DEFAULT_COLORMIXING_STATE,
   INSPIRATION_PROMPTS,
   addSwatchToState,
+  loadColormixingState,
   sortAndFilterSwatches,
 } from '../../../src/games/colormixing/colormixingStore';
+import { analyzeColorEducation } from '../../../src/games/colormixing/colorTheory';
+import { mixPigments } from '../../../src/games/colormixing/pigmentEngine';
 import { CHALLENGES } from '../../../src/games/colormixing/challenges';
 import { ChallengePanel } from '../../../src/games/colormixing/ChallengePanel';
 
 describe('Swatch Book store and ChallengePanel', () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+  });
+
+  it('rejects corrupted challengeStats/swatches on load and uses locale-independent roleKind', async () => {
+    window.localStorage.setItem(
+      COLORMIXING_STORAGE_KEY,
+      JSON.stringify({
+        version: 1,
+        swatches: [{ broken: true }],
+        palettes: ['Studio'],
+        challengeStats: { starsByChallenge: {}, streakByTier: {} },
+        muted: false,
+      }),
+    );
+
+    const loaded = await loadColormixingState(createStorageAdapter(undefined));
+    expect(loaded).toEqual(DEFAULT_COLORMIXING_STATE);
+
+    const tintMix = mixPigments({ crimson: 1, white: 2 })!;
+    expect(analyzeColorEducation(tintMix, 'id').roleKind).toBe('tint');
+    expect(analyzeColorEducation(tintMix, 'en').roleKind).toBe('tint');
+  });
   it('adds swatches without duplicating identical HEX + recipe signatures', () => {
     expect(INSPIRATION_PROMPTS.length).toBeGreaterThanOrEqual(4);
     const first = addSwatchToState(DEFAULT_COLORMIXING_STATE, {

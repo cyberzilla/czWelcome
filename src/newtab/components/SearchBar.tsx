@@ -65,7 +65,9 @@ export function SearchBar({ search, locale, onChangeEngine }: SearchBarProps) {
             {engine.label}
           </option>
         ))}
-        {search.customUrlTemplate.trim() && <option value="custom">Custom</option>}
+        {search.customUrlTemplate.trim() && (
+          <option value="custom">{locale === 'id' ? 'Kustom' : 'Custom'}</option>
+        )}
       </select>
       <input
         ref={inputRef}
@@ -76,7 +78,11 @@ export function SearchBar({ search, locale, onChangeEngine }: SearchBarProps) {
         placeholder={t(locale, 'search.placeholder')}
         autoComplete="off"
       />
-      <button type="submit" className="cz-search-submit" aria-label="Search">
+      <button
+        type="submit"
+        className="cz-search-submit"
+        aria-label={locale === 'id' ? 'Cari' : 'Search'}
+      >
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
           <circle cx="11" cy="11" r="7" />
           <path d="m20 20-3.5-3.5" />

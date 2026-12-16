@@ -102,14 +102,14 @@ export function SwatchBookPanel({
               <div className="cz-swatch-actions">
                 <button
                   type="button"
-                  aria-label="Favorite"
+                  aria-label={locale === 'id' ? 'Favorit' : 'Favorite'}
                   onClick={() => onToggleFavorite(swatch.id)}
                 >
                   {swatch.favorite ? '★' : '☆'}
                 </button>
                 <button
                   type="button"
-                  aria-label="Delete swatch"
+                  aria-label={locale === 'id' ? 'Hapus warna' : 'Delete swatch'}
                   onClick={() => onDeleteSwatch(swatch.id)}
                 >
                   ×

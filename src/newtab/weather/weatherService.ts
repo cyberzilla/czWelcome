@@ -71,6 +71,10 @@ export async function fetchWeatherWithCache(
   storage: StorageAdapter,
   options?: { now?: number; ttlMs?: number; fetchImpl?: typeof fetch },
 ): Promise<{ data: WeatherCache | null; isStale: boolean }> {
+  if (!Number.isFinite(coords.lat) || !Number.isFinite(coords.lon)) {
+    return { data: null, isStale: false };
+  }
+
   const now = options?.now ?? Date.now();
   const ttlMs = options?.ttlMs ?? DEFAULT_TTL_MS;
   const fetchImpl = options?.fetchImpl ?? fetch;
@@ -83,15 +87,18 @@ export async function fetchWeatherWithCache(
 
   const sameCoords =
     cached !== null &&
-    Math.abs(cached.lat - coords.lat) < 0.05 &&
-    Math.abs(cached.lon - coords.lon) < 0.05;
+    cached.cityName.trim().toLowerCase() === coords.city.trim().toLowerCase() &&
+    Math.abs(cached.lat - coords.lat) < 0.005 &&
+    Math.abs(cached.lon - coords.lon) < 0.005;
 
   if (cached && sameCoords && now - cached.fetchedAt < ttlMs) {
     return { data: cached, isStale: false };
   }
 
   try {
-    const url = `https://api.open-meteo.com/v1/forecast?latitude=${coords.lat}&longitude=${coords.lon}&current=temperature_2m,weather_code,is_day`;
+    const lat = encodeURIComponent(String(coords.lat));
+    const lon = encodeURIComponent(String(coords.lon));
+    const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,weather_code,is_day`;
     const res = await fetchImpl(url);
     if (!res.ok) {
       return sameCoords ? { data: cached, isStale: true } : { data: null, isStale: false };

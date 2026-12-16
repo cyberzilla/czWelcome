@@ -12,6 +12,7 @@ export interface AppSettings {
     customUrl: string;
     blurPx: number;
     dimPercent: number;
+    localRevision?: number;
   };
   clock: {
     style: 'digital' | 'analog';

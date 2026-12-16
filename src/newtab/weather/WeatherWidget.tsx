@@ -41,17 +41,24 @@ export function WeatherWidget({
       return;
     }
 
-    fetchWeatherWithCache(
-      { city: weather.city, lat: weather.lat, lon: weather.lon },
-      storage,
-    ).then((res) => {
-      if (!active) return;
-      setData(res.data);
-      setIsStale(res.isStale);
-    });
+    const load = () => {
+      if (weather.lat === null || weather.lon === null) return;
+      fetchWeatherWithCache(
+        { city: weather.city, lat: weather.lat, lon: weather.lon },
+        storage,
+      ).then((res) => {
+        if (!active) return;
+        setData(res.data);
+        setIsStale(res.isStale);
+      });
+    };
+
+    load();
+    const timer = window.setInterval(load, 30 * 60 * 1000);
 
     return () => {
       active = false;
+      window.clearInterval(timer);
     };
   }, [weather.enabled, weather.city, weather.lat, weather.lon, storage]);
 

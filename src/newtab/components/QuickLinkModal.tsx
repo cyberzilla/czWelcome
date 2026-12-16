@@ -29,7 +29,16 @@ export function QuickLinkModal({
     setTitle(initialLink?.title ?? '');
     setUrl(initialLink?.url ?? '');
     setError('');
-  }, [open, initialLink]);
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.stopPropagation();
+        onClose();
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [open, initialLink, onClose]);
 
   if (!open) return null;
 
@@ -46,8 +55,14 @@ export function QuickLinkModal({
   };
 
   return (
-    <div className="cz-modal-backdrop" role="dialog" aria-modal="true" aria-label={initialLink ? t(locale, 'quickLinks.edit') : t(locale, 'quickLinks.add')}>
-      <form className="cz-modal-card" onSubmit={handleSubmit}>
+    <div
+      className="cz-modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-label={initialLink ? t(locale, 'quickLinks.edit') : t(locale, 'quickLinks.add')}
+      onClick={onClose}
+    >
+      <form className="cz-modal-card" onSubmit={handleSubmit} onClick={(e) => e.stopPropagation()}>
         <h2 className="cz-modal-title">
           {initialLink ? t(locale, 'quickLinks.edit') : t(locale, 'quickLinks.add')}
         </h2>

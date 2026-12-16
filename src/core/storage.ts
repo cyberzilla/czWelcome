@@ -63,22 +63,100 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+function isFiniteInRange(value: unknown, min: number, max: number): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max;
+}
+
+export function isSafeHttpUrl(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (!trimmed) return false;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
 export function isValidSettings(value: unknown): value is AppSettings {
   if (!isObject(value) || value.version !== 1) return false;
   if (value.locale !== 'id' && value.locale !== 'en') return false;
   if (value.themeMode !== 'auto' && value.themeMode !== 'light' && value.themeMode !== 'dark') {
     return false;
   }
-  return (
-    isObject(value.background) &&
-    isObject(value.clock) &&
-    isObject(value.search) &&
-    isObject(value.quickLinks) &&
-    isObject(value.weather) &&
-    isObject(value.widgets) &&
-    isObject(value.hub) &&
-    typeof value.customCss === 'string'
-  );
+
+  const { background, clock, search, quickLinks, weather, widgets, hub, customCss } = value;
+  if (!isObject(background) || !isObject(clock) || !isObject(search) || !isObject(quickLinks)) {
+    return false;
+  }
+  if (!isObject(weather) || !isObject(widgets) || !isObject(hub) || typeof customCss !== 'string') {
+    return false;
+  }
+
+  if (
+    (background.kind !== 'preset' && background.kind !== 'url' && background.kind !== 'local') ||
+    typeof background.presetId !== 'string' ||
+    typeof background.customUrl !== 'string' ||
+    !isFiniteInRange(background.blurPx, 0, 24) ||
+    !isFiniteInRange(background.dimPercent, 0, 80) ||
+    (background.localRevision !== undefined && !isFiniteInRange(background.localRevision, 0, Number.MAX_SAFE_INTEGER))
+  ) {
+    return false;
+  }
+  if (background.customUrl.trim() !== '' && !isSafeHttpUrl(background.customUrl)) {
+    return false;
+  }
+
+  if (
+    (clock.style !== 'digital' && clock.style !== 'analog') ||
+    typeof clock.hour24 !== 'boolean' ||
+    typeof clock.showSeconds !== 'boolean' ||
+    typeof clock.userName !== 'string'
+  ) {
+    return false;
+  }
+
+  if (
+    typeof search.enabled !== 'boolean' ||
+    typeof search.engineId !== 'string' ||
+    typeof search.customUrlTemplate !== 'string' ||
+    typeof search.openInNewTab !== 'boolean'
+  ) {
+    return false;
+  }
+
+  if (!isFiniteInRange(quickLinks.columns, 4, 8) || typeof quickLinks.faviconProxy !== 'boolean') {
+    return false;
+  }
+
+  const validLat = weather.lat === null || isFiniteInRange(weather.lat, -90, 90);
+  const validLon = weather.lon === null || isFiniteInRange(weather.lon, -180, 180);
+  if (
+    typeof weather.enabled !== 'boolean' ||
+    (weather.unit !== 'C' && weather.unit !== 'F') ||
+    typeof weather.city !== 'string' ||
+    !validLat ||
+    !validLon
+  ) {
+    return false;
+  }
+
+  if (
+    typeof widgets.notesEnabled !== 'boolean' ||
+    typeof widgets.pomodoroEnabled !== 'boolean' ||
+    typeof widgets.quotesEnabled !== 'boolean'
+  ) {
+    return false;
+  }
+
+  if (
+    typeof hub.shortcutVisible !== 'boolean' ||
+    (hub.shortcutPosition !== 'bottom-left' && hub.shortcutPosition !== 'bottom-right')
+  ) {
+    return false;
+  }
+
+  return true;
 }
 
 function resolveDefaultChromeStorage(): ChromeStorageArea | undefined {

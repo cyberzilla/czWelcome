@@ -41,9 +41,43 @@ describe('Settings, Backup, and Custom CSS', () => {
     expect(() => applyCustomCss('invalid { css :::')).not.toThrow();
   });
 
-  it('toggles language and updates backdrop blur inside SettingsDrawer', () => {
+  it('rejects partial nested backup objects and reports invalid custom CSS syntax without throwing', () => {
+    const partialBackup = JSON.stringify({
+      version: 1,
+      settings: {
+        version: 1,
+        locale: 'en',
+        themeMode: 'dark',
+        background: {},
+        clock: {},
+        search: {},
+        quickLinks: {},
+        weather: {},
+        widgets: {},
+        hub: {},
+        customCss: '',
+      },
+      links: [],
+    });
+    expect(parseBackupJson(partialBackup).ok).toBe(false);
+
+    expect(applyCustomCss('body { color: red; }')).toBe(true);
+    const badSheetDoc = {
+      adoptedStyleSheets: [],
+    } as unknown as Document;
+    const origCssSheet = globalThis.CSSStyleSheet;
+    globalThis.CSSStyleSheet = class {
+      replaceSync() {
+        throw new Error('SyntaxError');
+      }
+    } as unknown as typeof CSSStyleSheet;
+    expect(applyCustomCss('broken {{{', badSheetDoc)).toBe(false);
+    globalThis.CSSStyleSheet = origCssSheet;
+  });
+
+  it('toggles language, syncs city query, exposes keyboard-reachable file inputs, and updates backdrop blur inside SettingsDrawer', () => {
     const onUpdateSettings = vi.fn();
-    render(
+    const { rerender } = render(
       <SettingsDrawer
         open
         settings={{ ...DEFAULT_SETTINGS, locale: 'en' }}
@@ -64,5 +98,21 @@ describe('Settings, Backup, and Custom CSS', () => {
     const langSelect = screen.getByLabelText(/language/i);
     fireEvent.change(langSelect, { target: { value: 'id' } });
     expect(onUpdateSettings.mock.calls.at(-1)?.[0].locale).toBe('id');
+
+    const importBtn = screen.getByRole('button', { name: /impor cadangan json|import backup json/i });
+    expect(importBtn).toBeEnabled();
+
+    rerender(
+      <SettingsDrawer
+        open
+        initialTab="weatherWidgets"
+        settings={{ ...DEFAULT_SETTINGS, locale: 'en', weather: { ...DEFAULT_SETTINGS.weather, city: 'Surabaya' } }}
+        links={DEFAULT_QUICK_LINKS}
+        onUpdateSettings={onUpdateSettings}
+        onImportBackup={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(screen.getByPlaceholderText('Jakarta')).toHaveValue('Surabaya');
   });
 });

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { makeUniqueId } from '../../core/id';
 import { createStorageAdapter } from '../../core/storage';
 import type { GameProps } from '../types';
 import { ChallengePanel } from './ChallengePanel';
@@ -39,7 +40,7 @@ function createDabsFromRecipe(recipe: PigmentParts): PigmentDab[] {
       const angle = idx * 1.15;
       const radius = 0.14 + (idx % 3) * 0.05;
       created.push({
-        id: `dab-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 5)}`,
+        id: makeUniqueId('dab'),
         pigmentId: id as PigmentId,
         x: Math.max(0.24, Math.min(0.76, 0.5 + Math.cos(angle) * radius)),
         y: Math.max(0.24, Math.min(0.76, 0.5 + Math.sin(angle) * radius)),
@@ -58,6 +59,8 @@ export function ColormixingGame({ locale, onExit, storage }: GameProps) {
   const [dabs, setDabs] = useState<PigmentDab[]>([]);
   const [baseMixHex, setBaseMixHex] = useState<string | null>(null);
   const [mixProgress, setMixProgress] = useState(0);
+  const mixProgressRef = useRef(0);
+  const copyTimerRef = useRef<number | null>(null);
   const [copiedNotice, setCopiedNotice] = useState<string | null>(null);
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
 
@@ -87,6 +90,20 @@ export function ColormixingGame({ locale, onExit, storage }: GameProps) {
     });
   };
 
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
+
+  const syncMixProgress = (next: number) => {
+    const clamped = Math.max(0, Math.min(100, next));
+    mixProgressRef.current = clamped;
+    setMixProgress(clamped);
+  };
+
   const parts = useMemo(() => countDabsByPigment(dabs), [dabs]);
   const targetMix = useMemo(() => mixPigments(parts), [parts]);
   const isMixComplete = targetMix !== null && mixProgress >= 100;
@@ -104,7 +121,7 @@ export function ColormixingGame({ locale, onExit, storage }: GameProps) {
   const handleWipe = () => {
     setDabs([]);
     setBaseMixHex(null);
-    setMixProgress(0);
+    syncMixProgress(0);
     setSaveNotice(null);
     setLastResult(null);
   };
@@ -113,11 +130,11 @@ export function ColormixingGame({ locale, onExit, storage }: GameProps) {
     if (dabs.length >= MAX_DABS) return;
 
     // Preserve previous mixed color as base puddle if iteratively adjusting an already-mixed puddle
-    if (mixProgress >= 100 && targetMix) {
+    if (mixProgressRef.current >= 100 && targetMix) {
       setBaseMixHex(targetMix.hex);
-      setMixProgress(35);
-    } else if (mixProgress > 0) {
-      setMixProgress((p) => Math.max(20, p - 25));
+      syncMixProgress(35);
+    } else if (mixProgressRef.current > 0) {
+      syncMixProgress(Math.max(20, mixProgressRef.current - 25));
     }
 
     const idx = dabs.length;
@@ -127,7 +144,7 @@ export function ColormixingGame({ locale, onExit, storage }: GameProps) {
     setDabs((prev) => [
       ...prev,
       {
-        id: `dab-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 5)}`,
+        id: makeUniqueId('dab'),
         pigmentId,
         x: Math.max(0.24, Math.min(0.76, 0.5 + Math.cos(angle) * radius)),
         y: Math.max(0.24, Math.min(0.76, 0.5 + Math.sin(angle) * radius)),
@@ -140,21 +157,24 @@ export function ColormixingGame({ locale, onExit, storage }: GameProps) {
 
   const handleProgressDelta = (delta: number) => {
     if (!targetMix) return;
-    setMixProgress((prev) => {
-      const next = Math.min(100, prev + delta);
-      if (prev < 100 && next >= 100) {
-        setBaseMixHex(targetMix.hex);
-        playMixCompleteSound(saveState.muted);
-      }
-      return next;
-    });
+    const prev = mixProgressRef.current;
+    if (prev >= 100) return;
+    const next = Math.min(100, prev + delta);
+    syncMixProgress(next);
+    if (prev < 100 && next >= 100) {
+      setBaseMixHex(targetMix.hex);
+      playMixCompleteSound(saveState.muted);
+    }
   };
 
   const handleQuickMix = () => {
     if (!targetMix) return;
-    setMixProgress(100);
+    const prev = mixProgressRef.current;
+    syncMixProgress(100);
     setBaseMixHex(targetMix.hex);
-    playMixCompleteSound(saveState.muted);
+    if (prev < 100) {
+      playMixCompleteSound(saveState.muted);
+    }
   };
 
   const handleCopyHex = async (hex: string) => {
@@ -163,8 +183,11 @@ export function ColormixingGame({ locale, onExit, storage }: GameProps) {
     } catch {
       // Clipboard may be unavailable in restricted or headless contexts
     }
+    if (copyTimerRef.current !== null) {
+      window.clearTimeout(copyTimerRef.current);
+    }
     setCopiedNotice(hex);
-    window.setTimeout(() => setCopiedNotice(null), 1600);
+    copyTimerRef.current = window.setTimeout(() => setCopiedNotice(null), 1600);
   };
 
   const handleSaveSwatch = () => {
@@ -172,7 +195,7 @@ export function ColormixingGame({ locale, onExit, storage }: GameProps) {
     const palette =
       education?.temperature === 'cool'
         ? 'Nature'
-        : education?.roleLabel.includes('Tint')
+        : education?.roleKind === 'tint'
           ? 'Pastels'
           : 'Studio';
     const result = addSwatchToState(saveState, {
@@ -195,7 +218,8 @@ export function ColormixingGame({ locale, onExit, storage }: GameProps) {
     setMode('studio');
     setDabs(createDabsFromRecipe(recipe));
     setBaseMixHex(null);
-    setMixProgress(0);
+    syncMixProgress(0);
+    setLastResult(null);
     setSaveNotice(null);
   };
 
@@ -214,11 +238,13 @@ export function ColormixingGame({ locale, onExit, storage }: GameProps) {
 
   const handleCheckMix = () => {
     if (!isMixComplete || !targetMix) return;
+    const alreadyCleared =
+      roundPassed || Boolean(saveState.challengeStats.starsByChallenge[activeChallenge.id]);
     const evalRes = evaluateChallengeAttempt(
       activeChallenge,
       targetMix.hex,
       saveState.challengeStats,
-      roundPassed,
+      alreadyCleared,
       locale,
     );
     setLastResult(evalRes);
@@ -381,7 +407,11 @@ export function ColormixingGame({ locale, onExit, storage }: GameProps) {
                       data-testid="discovery-hex"
                       onClick={() => handleCopyHex(targetMix.hex)}
                     >
-                      {copiedNotice === targetMix.hex ? 'Copied!' : targetMix.hex}
+                      {copiedNotice === targetMix.hex
+                        ? locale === 'id'
+                          ? 'Tersalin!'
+                          : 'Copied!'
+                        : targetMix.hex}
                     </button>
                   </div>
                   <div>

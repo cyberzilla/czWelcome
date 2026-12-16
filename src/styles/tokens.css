@@ -10,6 +10,8 @@
   --cz-glass-bg-hover: rgba(255, 255, 255, 0.22);
   --cz-glass-bg-strong: rgba(22, 28, 38, 0.72);
   --cz-glass-border: rgba(255, 255, 255, 0.24);
+  --cz-surface-subtle: rgba(255, 255, 255, 0.08);
+  --cz-surface-subtle-hover: rgba(255, 255, 255, 0.16);
   --cz-blur: 18px;
   --cz-radius-sm: 10px;
   --cz-radius-md: 16px;
@@ -26,9 +28,11 @@ html[data-theme='light'] {
   --cz-glass-bg: rgba(255, 255, 255, 0.56);
   --cz-glass-bg-hover: rgba(255, 255, 255, 0.76);
   --cz-glass-bg-strong: rgba(248, 250, 252, 0.88);
-  --cz-glass-border: rgba(15, 23, 42, 0.12);
+  --cz-glass-border: rgba(15, 23, 42, 0.14);
+  --cz-surface-subtle: rgba(15, 23, 42, 0.06);
+  --cz-surface-subtle-hover: rgba(15, 23, 42, 0.12);
   --cz-text-primary: #0f172a;
-  --cz-text-muted: rgba(15, 23, 42, 0.7);
+  --cz-text-muted: rgba(15, 23, 42, 0.72);
   --cz-shadow-soft: 0 12px 32px rgba(15, 23, 42, 0.12);
   --cz-accent: #0284c7;
 }

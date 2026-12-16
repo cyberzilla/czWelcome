@@ -2,10 +2,17 @@ import type { Locale } from '../../core/types';
 import { hexToRgb, rgbToHsl, rgbToOklab } from './colorSpace';
 import type { MixResult } from './pigmentEngine';
 
+export type ColorRoleKind = 'pure' | 'tint' | 'shade' | 'secondary' | 'complex';
+
 export function analyzeColorEducation(
   mix: MixResult,
   locale: Locale,
-): { temperature: 'warm' | 'cool' | 'neutral'; roleLabel: string; lesson: string } {
+): {
+  temperature: 'warm' | 'cool' | 'neutral';
+  roleKind: ColorRoleKind;
+  roleLabel: string;
+  lesson: string;
+} {
   const hsl = rgbToHsl(mix.rgb);
   let temperature: 'warm' | 'cool' | 'neutral' = 'neutral';
   if (hsl.s >= 12) {
@@ -19,34 +26,40 @@ export function analyzeColorEducation(
     (r) => r.pigmentId !== 'white' && r.pigmentId !== 'black',
   ).length;
 
+  let roleKind: ColorRoleKind = 'complex';
   let roleLabel = '';
   let lesson = '';
 
   if (mix.ratios.length === 1) {
+    roleKind = 'pure';
     roleLabel = locale === 'id' ? 'Pigmen Murni' : 'Pure Pigment';
     lesson =
       locale === 'id'
         ? 'Satu pigmen murni memantulkan spektrum warnanya tanpa bercampur. Coba tambahkan warna lain untuk melihat reaksi subtraktif!'
         : 'A single pure pigment reflects its own spectrum cleanly. Try adding a second tube to see subtractive mixing in action!';
   } else if (hasWhite && !hasBlack && chromaticCount <= 1) {
+    roleKind = 'tint';
     roleLabel = locale === 'id' ? 'Tint (Warna Cerah)' : 'Tint (Lighter Value)';
     lesson =
       locale === 'id'
         ? 'Putih Titanium memantulkan cahaya ke segala arah sehingga membuat warna asli terlihat lebih lembut dan pastel (disebut Tint).'
         : 'Titanium White scatters extra light back to your eyes, turning rich paint into a softer pastel version called a Tint.';
   } else if (hasBlack && !hasWhite && chromaticCount <= 1) {
+    roleKind = 'shade';
     roleLabel = locale === 'id' ? 'Shade (Warna Gelap)' : 'Shade (Darker Value)';
     lesson =
       locale === 'id'
         ? 'Hitam Mars menyerap lebih banyak cahaya sehingga warna menjadi lebih dalam dan teduh (disebut Shade).'
         : 'Mars Black absorbs incoming light across all wavelengths, deepening a color into a richer Shade.';
   } else if (chromaticCount === 2) {
+    roleKind = 'secondary';
     roleLabel = locale === 'id' ? 'Campuran Sekunder' : 'Secondary / Blend';
     lesson =
       locale === 'id'
         ? 'Pigmen bekerja dengan cara menyerap (subtraktif) panjang gelombang cahaya. Setiap pigmen menahan warna tertentu dan memantulkan sisanya!'
         : 'Real paint mixes subtractively: each pigment absorbs part of the light spectrum, and only the wavelengths both reflect reach your eyes!';
   } else {
+    roleKind = 'complex';
     roleLabel = locale === 'id' ? 'Campuran Kompleks / Nada Bumi' : 'Complex / Muted Harmony';
     lesson =
       locale === 'id'
@@ -54,7 +67,7 @@ export function analyzeColorEducation(
         : 'Blending three or more pigments absorbs more wavelengths at once, creating natural, earthy, and muted harmonies.';
   }
 
-  return { temperature, roleLabel, lesson };
+  return { temperature, roleKind, roleLabel, lesson };
 }
 
 export function generateChallengeHint(

@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
-import type { PointerEvent } from 'react';
+import type { KeyboardEvent, PointerEvent } from 'react';
 import type { Locale } from '../../core/types';
 import { hexToRgb, rgbToHex } from './colorSpace';
 import { MAX_DABS, PIGMENTS } from './pigmentEngine';
 import type { MixResult, PigmentDab } from './pigmentEngine';
 import './MixingSlabCanvas.css';
+
+const SLAB_LOGICAL_WIDTH = 440;
+const SLAB_LOGICAL_HEIGHT = 330;
 
 export interface MixingSlabCanvasProps {
   dabs: PigmentDab[];
@@ -74,8 +77,22 @@ export function MixingSlabCanvas({
     }
     if (!ctx) return;
 
-    const width = canvas.width;
-    const height = canvas.height;
+    const dpr =
+      typeof window !== 'undefined' && typeof window.devicePixelRatio === 'number'
+        ? Math.max(1, Math.min(3, window.devicePixelRatio))
+        : 1;
+    const targetWidth = Math.round(SLAB_LOGICAL_WIDTH * dpr);
+    const targetHeight = Math.round(SLAB_LOGICAL_HEIGHT * dpr);
+    if (canvas.width !== targetWidth || canvas.height !== targetHeight) {
+      canvas.width = targetWidth;
+      canvas.height = targetHeight;
+    }
+    if (typeof ctx.setTransform === 'function') {
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+
+    const width = SLAB_LOGICAL_WIDTH;
+    const height = SLAB_LOGICAL_HEIGHT;
     ctx.clearRect(0, 0, width, height);
 
     // Warm ceramic slab surface
@@ -165,8 +182,8 @@ export function MixingSlabCanvas({
     const canvas = canvasRef.current;
     if (!canvas) return { x: event.clientX, y: event.clientY };
     const rect = canvas.getBoundingClientRect();
-    const scaleX = rect.width > 0 ? canvas.width / rect.width : 1;
-    const scaleY = rect.height > 0 ? canvas.height / rect.height : 1;
+    const scaleX = rect.width > 0 ? SLAB_LOGICAL_WIDTH / rect.width : 1;
+    const scaleY = rect.height > 0 ? SLAB_LOGICAL_HEIGHT / rect.height : 1;
     return {
       x: (event.clientX - rect.left) * scaleX,
       y: (event.clientY - rect.top) * scaleY,
@@ -211,6 +228,19 @@ export function MixingSlabCanvas({
     setKnifePos(null);
   };
 
+  const handleKeyDown = (event: KeyboardEvent<HTMLCanvasElement>) => {
+    if (!hasPaint || mixProgress >= 100) return;
+    if (
+      event.key === ' ' ||
+      event.key === 'Space' ||
+      event.key === 'Enter' ||
+      event.key.startsWith('Arrow')
+    ) {
+      event.preventDefault();
+      onProgressDelta(20);
+    }
+  };
+
   const canQuickMix = hasPaint && mixProgress < 100;
 
   return (
@@ -219,7 +249,10 @@ export function MixingSlabCanvas({
         <span>
           {locale === 'id' ? 'Tetes cat:' : 'Paint dabs:'} <strong>{dabs.length}/{MAX_DABS}</strong>
         </span>
-        <div className="cz-slab-progress-bar" aria-label="Mix progress">
+        <div
+          className="cz-slab-progress-bar"
+          aria-label={locale === 'id' ? 'Progres adukan' : 'Mix progress'}
+        >
           <div
             className="cz-slab-progress-fill"
             style={{ width: `${Math.min(100, Math.round(mixProgress))}%` }}
@@ -231,10 +264,17 @@ export function MixingSlabCanvas({
       <div className="cz-slab-stage">
         <canvas
           ref={canvasRef}
-          width={440}
-          height={330}
+          width={SLAB_LOGICAL_WIDTH}
+          height={SLAB_LOGICAL_HEIGHT}
+          tabIndex={0}
+          aria-label={
+            locale === 'id'
+              ? 'Kanvas palet campur cat — geser atau tekan Spasi untuk mengaduk'
+              : 'Paint mixing slab canvas — drag or press Space to stir'
+          }
           data-testid="mixing-slab-canvas"
           className="cz-slab-canvas"
+          onKeyDown={handleKeyDown}
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerEnd}
@@ -258,10 +298,10 @@ export function MixingSlabCanvas({
         >
           {isStirringMode
             ? locale === 'id'
-              ? 'Quick Mix (Aduk Cepat)'
-              : 'Quick Mix'
+              ? 'Quick Mix (Lanjutkan Aduk)'
+              : 'Quick Mix (Finish)'
             : locale === 'id'
-              ? 'Quick Mix'
+              ? 'Quick Mix (Aduk Cepat)'
               : 'Quick Mix'}
         </button>
         <button

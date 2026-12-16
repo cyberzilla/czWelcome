@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ChangeEvent } from 'react';
 import { t } from '../../core/i18n';
 import { clearWallpaperBlob, saveWallpaperBlob } from '../../core/mediaDb';
@@ -9,6 +9,7 @@ import { SEARCH_ENGINES } from '../searchEngines';
 import { searchCities } from '../weather/weatherService';
 import type { GeoCityResult } from '../weather/weatherService';
 import { exportBackupJson, parseBackupJson } from './backup';
+import { applyCustomCss } from './customCss';
 
 export type SettingsTab = 'appearance' | 'clockSearch' | 'weatherWidgets' | 'gamesBackup';
 
@@ -35,13 +36,17 @@ export function SettingsDrawer({
   const [cityQuery, setCityQuery] = useState(settings.weather.city);
   const [cityResults, setCityResults] = useState<GeoCityResult[]>([]);
   const [backupNotice, setBackupNotice] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+  const [cssInvalid, setCssInvalid] = useState(false);
+  const photoInputRef = useRef<HTMLInputElement>(null);
+  const importInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (open) {
       setTab(initialTab);
       setBackupNotice(null);
+      setCityQuery(settings.weather.city);
     }
-  }, [open, initialTab]);
+  }, [open, initialTab, settings.weather.city]);
 
   useEffect(() => {
     if (!open) return;
@@ -62,11 +67,16 @@ export function SettingsDrawer({
 
   const handlePhotoUpload = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
+    event.target.value = '';
     if (!file) return;
     await saveWallpaperBlob(file);
     patch((prev) => ({
       ...prev,
-      background: { ...prev.background, kind: 'local' },
+      background: {
+        ...prev.background,
+        kind: 'local',
+        localRevision: (prev.background.localRevision ?? 0) + 1,
+      },
     }));
   };
 
@@ -96,6 +106,7 @@ export function SettingsDrawer({
 
   const handleImport = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
+    event.target.value = '';
     if (!file) return;
     const raw = await file.text();
     const res = parseBackupJson(raw);
@@ -218,10 +229,21 @@ export function SettingsDrawer({
 
               {settings.background.kind === 'local' && (
                 <div className="cz-setting-stack">
-                  <label className="cz-btn-secondary">
+                  <button
+                    type="button"
+                    className="cz-btn-secondary"
+                    onClick={() => photoInputRef.current?.click()}
+                  >
                     {t(loc, 'settings.uploadPhoto')}
-                    <input type="file" accept="image/*" hidden onChange={handlePhotoUpload} />
-                  </label>
+                  </button>
+                  <input
+                    ref={photoInputRef}
+                    type="file"
+                    accept="image/*"
+                    className="cz-sr-only"
+                    tabIndex={-1}
+                    onChange={handlePhotoUpload}
+                  />
                   <button type="button" className="cz-btn-ghost" onClick={handleClearPhoto}>
                     {t(loc, 'settings.clearPhoto')}
                   </button>
@@ -558,8 +580,12 @@ export function SettingsDrawer({
                     }))
                   }
                 >
-                  <option value="bottom-left">Bottom Left</option>
-                  <option value="bottom-right">Bottom Right</option>
+                  <option value="bottom-left">
+                    {loc === 'id' ? 'Kiri Bawah' : 'Bottom Left'}
+                  </option>
+                  <option value="bottom-right">
+                    {loc === 'id' ? 'Kanan Bawah' : 'Bottom Right'}
+                  </option>
                 </select>
               </label>
 
@@ -568,19 +594,35 @@ export function SettingsDrawer({
                 <textarea
                   rows={4}
                   value={settings.customCss}
-                  onChange={(e) => patch((p) => ({ ...p, customCss: e.target.value }))}
+                  onChange={(e) => {
+                    const nextCss = e.target.value;
+                    setCssInvalid(!applyCustomCss(nextCss));
+                    patch((p) => ({ ...p, customCss: nextCss }));
+                  }}
                   placeholder=".cz-clock-digits { letter-spacing: -0.04em; }"
                 />
+                {cssInvalid && <small className="cz-field-error">{t(loc, 'settings.customCssError')}</small>}
               </label>
 
               <div className="cz-backup-actions">
                 <button type="button" className="cz-btn-secondary" onClick={handleExport}>
                   {t(loc, 'settings.backupExport')}
                 </button>
-                <label className="cz-btn-secondary">
+                <button
+                  type="button"
+                  className="cz-btn-secondary"
+                  onClick={() => importInputRef.current?.click()}
+                >
                   {t(loc, 'settings.backupImport')}
-                  <input type="file" accept="application/json,.json" hidden onChange={handleImport} />
-                </label>
+                </button>
+                <input
+                  ref={importInputRef}
+                  type="file"
+                  accept="application/json,.json"
+                  className="cz-sr-only"
+                  tabIndex={-1}
+                  onChange={handleImport}
+                />
               </div>
               {backupNotice && (
                 <p className={backupNotice.kind === 'ok' ? 'cz-notice-ok' : 'cz-field-error'}>

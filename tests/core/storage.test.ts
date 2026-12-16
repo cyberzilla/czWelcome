@@ -28,6 +28,26 @@ describe('storage and i18n core', () => {
 
     window.localStorage.setItem('czw_settings_v1', JSON.stringify({ version: 99 }));
     expect(await adapter.get('czw_settings_v1', DEFAULT_SETTINGS, isValidSettings)).toEqual(DEFAULT_SETTINGS);
+
+    // Reject partial nested objects and unsafe customUrl
+    expect(isValidSettings({ ...DEFAULT_SETTINGS, background: {} })).toBe(false);
+    expect(isValidSettings({ ...DEFAULT_SETTINGS, hub: { shortcutVisible: true } })).toBe(false);
+    expect(
+      isValidSettings({
+        ...DEFAULT_SETTINGS,
+        background: { ...DEFAULT_SETTINGS.background, blurPx: 999 },
+      }),
+    ).toBe(false);
+    expect(
+      isValidSettings({
+        ...DEFAULT_SETTINGS,
+        background: {
+          ...DEFAULT_SETTINGS.background,
+          kind: 'url',
+          customUrl: 'javascript:alert(1)',
+        },
+      }),
+    ).toBe(false);
   });
 
   it('prefers injected chrome.storage.local area when available', async () => {

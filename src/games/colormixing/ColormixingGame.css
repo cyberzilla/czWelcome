@@ -97,7 +97,7 @@
   padding: 8px 10px;
   border-radius: 12px;
   border: 1px solid var(--cz-glass-border);
-  background: rgba(255, 255, 255, 0.08);
+  background: var(--cz-surface-subtle);
   color: var(--cz-text-primary);
   cursor: pointer;
   text-align: left;
@@ -105,7 +105,7 @@
 }
 
 .cz-tube-btn:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.16);
+  background: var(--cz-surface-subtle-hover);
   transform: translateY(-1px);
 }
 
@@ -147,7 +147,7 @@
   padding: 5px 10px;
   border-radius: 999px;
   border: 1px solid var(--cz-glass-border);
-  background: rgba(255, 255, 255, 0.08);
+  background: var(--cz-surface-subtle);
   color: var(--cz-text-primary);
   font-size: 0.78rem;
   cursor: pointer;
@@ -206,7 +206,7 @@
 .cz-theory-box {
   padding: 10px 12px;
   border-radius: 12px;
-  background: rgba(255, 255, 255, 0.08);
+  background: var(--cz-surface-subtle);
   font-size: 0.82rem;
   line-height: 1.45;
 }
@@ -250,7 +250,7 @@
   padding: 5px 8px;
   border-radius: 8px;
   border: 1px solid var(--cz-glass-border);
-  background: rgba(255, 255, 255, 0.1);
+  background: var(--cz-surface-subtle);
   color: var(--cz-text-primary);
 }
 
@@ -267,7 +267,7 @@
 .cz-swatch-item {
   border-radius: 14px;
   border: 1px solid var(--cz-glass-border);
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--cz-surface-subtle);
   overflow: hidden;
   display: flex;
   flex-direction: column;
@@ -325,7 +325,7 @@
   padding: 6px;
   border-radius: 10px;
   border: 1px solid var(--cz-glass-border);
-  background: rgba(255, 255, 255, 0.08);
+  background: var(--cz-surface-subtle);
   color: var(--cz-text-primary);
   font-size: 0.74rem;
   font-weight: 600;
@@ -357,7 +357,7 @@
   gap: 12px;
   padding: 10px;
   border-radius: 14px;
-  background: rgba(255, 255, 255, 0.08);
+  background: var(--cz-surface-subtle);
 }
 
 .cz-target-swatch {

@@ -58,7 +58,7 @@ export function ChallengePanel({
       <div className="cz-challenge-stats-row">
         <span>★ {totalStars}</span>
         <span>
-          {locale === 'id' ? 'Streak:' : 'Streak:'} {stats.streakByTier[tier]}
+          {locale === 'id' ? 'Beruntun:' : 'Streak:'} {stats.streakByTier[tier]}
         </span>
       </div>
 
@@ -84,7 +84,7 @@ export function ChallengePanel({
         <div
           className="cz-target-swatch"
           style={{ backgroundColor: challenge.targetHex }}
-          aria-label="Target color"
+          aria-label={locale === 'id' ? 'Warna target' : 'Target color'}
         />
         <div className="cz-target-info">
           <h4>{challenge.title[locale]}</h4>

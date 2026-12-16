@@ -3,6 +3,7 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import {
   DEFAULT_QUICK_LINKS,
   getMonogram,
+  isValidQuickLinks,
   normalizeLinkUrl,
   resolveFaviconUrl,
 } from '../../src/newtab/quickLinks';
@@ -81,5 +82,29 @@ describe('Quick Links', () => {
       title: 'Scratch',
       url: 'https://scratch.mit.edu/',
     });
+  });
+
+  it('validates accentColor/createdAt in isValidQuickLinks and closes QuickLinkModal on Escape', () => {
+    expect(
+      isValidQuickLinks([{ id: '1', title: 'X', url: 'https://x.com', accentColor: 'red' }]),
+    ).toBe(false);
+
+    render(
+      <QuickLinksGrid
+        links={DEFAULT_QUICK_LINKS}
+        columns={4}
+        faviconProxy={false}
+        locale="en"
+        onAdd={vi.fn()}
+        onEdit={vi.fn()}
+        onDelete={vi.fn()}
+        onReorder={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /add link/i }));
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 });

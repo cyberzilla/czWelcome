@@ -1,4 +1,5 @@
 import { Suspense, lazy, useEffect, useMemo, useState } from 'react';
+import { makeUniqueId } from './core/id';
 import { t } from './core/i18n';
 import {
   DEFAULT_SETTINGS,
@@ -12,7 +13,7 @@ import type { EducationalGameManifest } from './games/types';
 import { GameHubOverlay } from './hub/GameHubOverlay';
 import { GameShortcutPill } from './hub/GameShortcutPill';
 import { BackgroundLayer } from './newtab/backgrounds/BackgroundLayer';
-import { resolveEffectiveTheme } from './newtab/backgrounds/presets';
+import { getPresetById, resolveEffectiveTheme } from './newtab/backgrounds/presets';
 import { ClockGreeting } from './newtab/components/ClockGreeting';
 import { QuickLinksGrid } from './newtab/components/QuickLinksGrid';
 import { SearchBar } from './newtab/components/SearchBar';
@@ -40,6 +41,14 @@ export function App() {
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('appearance');
   const [hubOpen, setHubOpen] = useState(false);
   const [activeGame, setActiveGame] = useState<EducationalGameManifest | null>(null);
+  const [currentHour, setCurrentHour] = useState(() => new Date().getHours());
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setCurrentHour(new Date().getHours());
+    }, 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -57,7 +66,10 @@ export function App() {
     };
   }, [storage]);
 
-  const effectiveTheme = resolveEffectiveTheme(settings.themeMode, new Date().getHours());
+  const effectiveTheme = resolveEffectiveTheme(settings.themeMode, currentHour);
+  const activePreset = getPresetById(settings.background.presetId);
+  const backdropTone =
+    settings.background.kind === 'preset' ? activePreset.defaultTextTone : 'light';
 
   useEffect(() => {
     document.documentElement.dataset.theme = effectiveTheme;
@@ -71,6 +83,7 @@ export function App() {
     const handleGlobalKeys = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && activeGame) {
         setActiveGame(null);
+        setHubOpen(true);
         return;
       }
       if (event.key.toLowerCase() !== 'g' || event.metaKey || event.ctrlKey || event.altKey) {
@@ -118,7 +131,10 @@ export function App() {
             <LazyGameComponent
               locale={loc}
               storage={storage}
-              onExit={() => setActiveGame(null)}
+              onExit={() => {
+                setActiveGame(null);
+                setHubOpen(true);
+              }}
             />
           </Suspense>
         </main>
@@ -129,7 +145,7 @@ export function App() {
   return (
     <>
       <BackgroundLayer background={settings.background} effectiveTheme={effectiveTheme} />
-      <main className="cz-newtab">
+      <main className="cz-newtab" data-backdrop-tone={backdropTone}>
         <header className="cz-topbar">
           <WeatherWidget
             weather={settings.weather}
@@ -171,7 +187,7 @@ export function App() {
               updateLinks([
                 ...links,
                 {
-                  id: `ql-${Date.now()}`,
+                  id: makeUniqueId('ql'),
                   title,
                   url,
                   accentColor: computeAccentColor(new URL(url).hostname),

@@ -96,5 +96,12 @@ describe('MixingSlabCanvas and Web Audio FX', () => {
     expect(onProgressDelta).toHaveBeenCalled();
     const totalDelta = onProgressDelta.mock.calls.reduce((sum, [d]) => sum + d, 0);
     expect(totalDelta).toBeGreaterThan(0);
+
+    // Keyboard stirring parity on focused canvas
+    onProgressDelta.mockClear();
+    expect(canvas).toHaveAttribute('tabindex', '0');
+    fireEvent.keyDown(canvas, { key: 'Space', code: 'Space' });
+    fireEvent.keyDown(canvas, { key: ' ' });
+    expect(onProgressDelta).toHaveBeenCalled();
   });
 });

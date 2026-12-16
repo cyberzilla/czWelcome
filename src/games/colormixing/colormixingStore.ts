@@ -1,3 +1,4 @@
+import { makeUniqueId } from '../../core/id';
 import type { Locale, StorageAdapter } from '../../core/types';
 import { INITIAL_CHALLENGE_STATS } from './challengeLogic';
 import type { ChallengeStats } from './challengeLogic';
@@ -45,16 +46,64 @@ export const DEFAULT_COLORMIXING_STATE: ColormixingSaveState = {
   muted: false,
 };
 
-function isValidState(value: unknown): value is ColormixingSaveState {
-  if (typeof value !== 'object' || value === null) return false;
-  const v = value as Partial<ColormixingSaveState>;
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isValidSwatchEntry(value: unknown): value is SwatchEntry {
+  if (!isObject(value)) return false;
+  if (
+    typeof value.id !== 'string' ||
+    !value.id ||
+    typeof value.hex !== 'string' ||
+    !/^#[0-9A-Fa-f]{6}$/.test(value.hex) ||
+    typeof value.name !== 'string' ||
+    typeof value.palette !== 'string' ||
+    typeof value.favorite !== 'boolean' ||
+    typeof value.createdAt !== 'number' ||
+    !Number.isFinite(value.createdAt) ||
+    !isObject(value.recipe)
+  ) {
+    return false;
+  }
+  return Object.values(value.recipe).every(
+    (count) => count === undefined || (typeof count === 'number' && Number.isFinite(count) && count >= 0),
+  );
+}
+
+function isValidChallengeStats(value: unknown): value is ChallengeStats {
+  if (!isObject(value)) return false;
+  const { starsByChallenge, streakByTier } = value;
+  if (!isObject(starsByChallenge) || !isObject(streakByTier)) return false;
+
+  const starsValid = Object.values(starsByChallenge).every(
+    (stars) => stars === 1 || stars === 2 || stars === 3,
+  );
+  if (!starsValid) return false;
+
   return (
-    v.version === 1 &&
-    Array.isArray(v.swatches) &&
-    Array.isArray(v.palettes) &&
-    typeof v.challengeStats === 'object' &&
-    v.challengeStats !== null &&
-    typeof v.muted === 'boolean'
+    typeof streakByTier.explorer === 'number' &&
+    Number.isFinite(streakByTier.explorer) &&
+    streakByTier.explorer >= 0 &&
+    typeof streakByTier.artist === 'number' &&
+    Number.isFinite(streakByTier.artist) &&
+    streakByTier.artist >= 0 &&
+    typeof streakByTier.alchemist === 'number' &&
+    Number.isFinite(streakByTier.alchemist) &&
+    streakByTier.alchemist >= 0
+  );
+}
+
+function isValidState(value: unknown): value is ColormixingSaveState {
+  if (!isObject(value)) return false;
+  return (
+    value.version === 1 &&
+    Array.isArray(value.swatches) &&
+    value.swatches.every(isValidSwatchEntry) &&
+    Array.isArray(value.palettes) &&
+    value.palettes.every((p) => typeof p === 'string') &&
+    isValidChallengeStats(value.challengeStats) &&
+    typeof value.muted === 'boolean'
   );
 }
 
@@ -98,7 +147,7 @@ export function addSwatchToState(
   const nextEntry: SwatchEntry = {
     ...entry,
     hex: entry.hex.toUpperCase(),
-    id: `sw-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    id: makeUniqueId('sw'),
     createdAt: Date.now(),
   };
 

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
+import { makeUniqueId } from '../../core/id';
 import { t } from '../../core/i18n';
 import type { Locale, StorageAdapter } from '../../core/types';
 
@@ -65,7 +66,7 @@ export function NotesWidget({ storage, locale }: { storage: StorageAdapter; loca
     if (!text) return;
     commitItems((prev) => [
       ...prev,
-      { id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, text, done: false },
+      { id: makeUniqueId('note'), text, done: false },
     ]);
     setDraft('');
   };

@@ -31,10 +31,14 @@ describe('New Tab and Game Hub integration', () => {
     fireEvent.click(playBtn);
 
     await waitFor(() => {
-      expect(screen.getByText(/colormixing/i)).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: /colormixing|campur warna/i })).toBeInTheDocument();
     });
 
+    fireEvent.click(screen.getByRole('button', { name: /back|kembali/i }));
+    expect(screen.getByRole('dialog', { name: /game hub|pusat game/i })).toBeInTheDocument();
+
     fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: /game hub|pusat game/i })).not.toBeInTheDocument();
     expect(screen.getByRole('search')).toBeInTheDocument();
   });
 

@@ -71,8 +71,12 @@ export function isValidQuickLinks(value: unknown): value is QuickLink[] {
       typeof item === 'object' &&
       item !== null &&
       typeof item.id === 'string' &&
+      item.id.length > 0 &&
       typeof item.title === 'string' &&
       typeof item.url === 'string' &&
+      typeof item.accentColor === 'string' &&
+      typeof item.createdAt === 'number' &&
+      Number.isFinite(item.createdAt) &&
       normalizeLinkUrl(item.url) !== null,
   );
 }
