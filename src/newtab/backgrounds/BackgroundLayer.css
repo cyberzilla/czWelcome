@@ -1,0 +1,43 @@
+.cz-bg-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.cz-bg-media {
+  position: absolute;
+  inset: -24px;
+  background-size: cover;
+  background-position: center;
+  filter: blur(var(--cz-bg-blur, 6px));
+  transform: scale(1.04);
+  transition: filter 220ms ease, background 300ms ease;
+}
+
+.cz-bg-photo {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.cz-bg-overlay-wave {
+  position: absolute;
+  inset: 0;
+  background-size: cover;
+  background-position: bottom center;
+  opacity: 0.9;
+}
+
+.cz-bg-dim {
+  position: absolute;
+  inset: 0;
+  background: rgba(8, 12, 22, var(--cz-bg-dim, 0.25));
+  transition: background 220ms ease;
+}
+
+.cz-bg-layer[data-theme='light'] .cz-bg-dim {
+  background: rgba(255, 255, 255, calc(var(--cz-bg-dim, 0.25) * 0.45));
+}
