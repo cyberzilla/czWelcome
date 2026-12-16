@@ -1,0 +1,145 @@
+import { useState } from 'react';
+import type { CSSProperties } from 'react';
+import { t } from '../../core/i18n';
+import type { Locale } from '../../core/types';
+import { getMonogram, resolveFaviconUrl } from '../quickLinks';
+import type { QuickLink } from '../quickLinks';
+import { QuickLinkModal } from './QuickLinkModal';
+
+export interface QuickLinksGridProps {
+  links: QuickLink[];
+  columns: number;
+  faviconProxy: boolean;
+  locale: Locale;
+  onAdd: (payload: { title: string; url: string }) => void;
+  onEdit: (id: string, payload: { title: string; url: string }) => void;
+  onDelete: (id: string) => void;
+  onReorder: (id: string, direction: -1 | 1) => void;
+}
+
+export function QuickLinksGrid({
+  links,
+  columns,
+  faviconProxy,
+  locale,
+  onAdd,
+  onEdit,
+  onDelete,
+  onReorder,
+}: QuickLinksGridProps) {
+  const [failedIcons, setFailedIcons] = useState<Record<string, boolean>>({});
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editingLink, setEditingLink] = useState<QuickLink | null>(null);
+
+  const gridStyle = {
+    '--cz-grid-cols': Math.min(8, Math.max(4, columns)),
+  } as CSSProperties;
+
+  return (
+    <section className="cz-quicklinks-section" aria-label={t(locale, 'quickLinks.title')}>
+      <div className="cz-quicklinks-grid" style={gridStyle}>
+        {links.map((link, idx) => {
+          const iconUrl = resolveFaviconUrl(link.url, faviconProxy);
+          const showFallback = !iconUrl || failedIcons[link.id];
+
+          return (
+            <div key={link.id} className="cz-link-tile">
+              <a className="cz-link-anchor" href={link.url} rel="noreferrer">
+                <div
+                  className="cz-link-squircle"
+                  style={showFallback ? { background: link.accentColor } : undefined}
+                >
+                  {showFallback ? (
+                    <span
+                      className="cz-link-monogram"
+                      data-testid={`monogram-${link.id}`}
+                    >
+                      {getMonogram(link.title, link.url)}
+                    </span>
+                  ) : (
+                    <img
+                      className="cz-link-favicon"
+                      src={iconUrl}
+                      alt={link.title}
+                      onError={() =>
+                        setFailedIcons((prev) => ({ ...prev, [link.id]: true }))
+                      }
+                    />
+                  )}
+                </div>
+                <span className="cz-link-label">{link.title}</span>
+              </a>
+
+              <div className="cz-link-controls">
+                {idx > 0 && (
+                  <button
+                    type="button"
+                    aria-label={t(locale, 'quickLinks.moveLeft')}
+                    onClick={() => onReorder(link.id, -1)}
+                  >
+                    ←
+                  </button>
+                )}
+                {idx < links.length - 1 && (
+                  <button
+                    type="button"
+                    aria-label={t(locale, 'quickLinks.moveRight')}
+                    onClick={() => onReorder(link.id, 1)}
+                  >
+                    →
+                  </button>
+                )}
+                <button
+                  type="button"
+                  aria-label={t(locale, 'quickLinks.edit')}
+                  onClick={() => {
+                    setEditingLink(link);
+                    setModalOpen(true);
+                  }}
+                >
+                  ✎
+                </button>
+                <button
+                  type="button"
+                  aria-label={t(locale, 'quickLinks.delete')}
+                  onClick={() => onDelete(link.id)}
+                >
+                  ×
+                </button>
+              </div>
+            </div>
+          );
+        })}
+
+        <button
+          type="button"
+          className="cz-link-tile cz-link-add"
+          onClick={() => {
+            setEditingLink(null);
+            setModalOpen(true);
+          }}
+        >
+          <div className="cz-link-squircle cz-link-squircle-add">+</div>
+          <span className="cz-link-label">{t(locale, 'quickLinks.add')}</span>
+        </button>
+      </div>
+
+      <QuickLinkModal
+        open={modalOpen}
+        locale={locale}
+        initialLink={editingLink}
+        onClose={() => {
+          setModalOpen(false);
+          setEditingLink(null);
+        }}
+        onSave={(payload) => {
+          if (editingLink) {
+            onEdit(editingLink.id, payload);
+          } else {
+            onAdd(payload);
+          }
+        }}
+      />
+    </section>
+  );
+}
