@@ -1,0 +1,95 @@
+import { useEffect, useState } from 'react';
+import { t } from '../../core/i18n';
+import type { TranslationKey } from '../../core/i18n';
+import type { AppSettings, Locale, StorageAdapter } from '../../core/types';
+import {
+  fetchWeatherWithCache,
+  formatTemp,
+} from './weatherService';
+import type { WeatherCache } from './weatherService';
+
+export interface WeatherWidgetProps {
+  weather: AppSettings['weather'];
+  locale: Locale;
+  storage: StorageAdapter;
+  onOpenSettingsCity: () => void;
+}
+
+function getWmoSummaryKey(code: number): { key: TranslationKey; glyph: string } {
+  if (code === 0) return { key: 'weather.clear', glyph: '☀' };
+  if (code <= 3) return { key: 'weather.cloudy', glyph: '⛅' };
+  if (code === 45 || code === 48) return { key: 'weather.fog', glyph: '🌫' };
+  if ((code >= 51 && code <= 67) || (code >= 80 && code <= 82)) return { key: 'weather.rain', glyph: '🌧' };
+  if (code >= 71 && code <= 77) return { key: 'weather.snow', glyph: '❄' };
+  if (code >= 95) return { key: 'weather.storm', glyph: '⛈' };
+  return { key: 'weather.cloudy', glyph: '⛅' };
+}
+
+export function WeatherWidget({
+  weather,
+  locale,
+  storage,
+  onOpenSettingsCity,
+}: WeatherWidgetProps) {
+  const [data, setData] = useState<WeatherCache | null>(null);
+  const [isStale, setIsStale] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    if (!weather.enabled || weather.lat === null || weather.lon === null) {
+      setData(null);
+      return;
+    }
+
+    fetchWeatherWithCache(
+      { city: weather.city, lat: weather.lat, lon: weather.lon },
+      storage,
+    ).then((res) => {
+      if (!active) return;
+      setData(res.data);
+      setIsStale(res.isStale);
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [weather.enabled, weather.city, weather.lat, weather.lon, storage]);
+
+  if (!weather.enabled) return null;
+
+  if (weather.lat === null || weather.lon === null) {
+    return (
+      <button type="button" className="cz-weather-pill cz-weather-prompt" onClick={onOpenSettingsCity}>
+        <span>⛅</span>
+        <span>{t(locale, 'weather.setCity')}</span>
+      </button>
+    );
+  }
+
+  if (!data) {
+    return (
+      <button type="button" className="cz-weather-pill" onClick={onOpenSettingsCity}>
+        <span>⛅</span>
+        <span>{weather.city || '—'}</span>
+      </button>
+    );
+  }
+
+  const wmo = getWmoSummaryKey(data.weatherCode);
+
+  return (
+    <button
+      type="button"
+      className="cz-weather-pill"
+      onClick={onOpenSettingsCity}
+      title={data.cityName}
+    >
+      <span className="cz-weather-glyph" aria-hidden="true">{wmo.glyph}</span>
+      <span className="cz-weather-temp">{formatTemp(data.tempC, weather.unit)}</span>
+      <span className="cz-weather-meta">
+        {data.cityName} · {t(locale, wmo.key)}
+        {isStale ? ` (${t(locale, 'weather.offline')})` : ''}
+      </span>
+    </button>
+  );
+}
