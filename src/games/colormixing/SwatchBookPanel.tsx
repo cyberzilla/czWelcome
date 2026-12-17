@@ -9,6 +9,7 @@ export interface SwatchBookPanelProps {
   swatches: SwatchEntry[];
   palettes: string[];
   onLoadRecipe: (recipe: PigmentParts) => void;
+  onUseAsPaint: (hex: string, name: string) => void;
   onToggleFavorite: (id: string) => void;
   onDeleteSwatch: (id: string) => void;
   onCopyHex: (hex: string) => void;
@@ -19,6 +20,7 @@ export function SwatchBookPanel({
   swatches,
   palettes,
   onLoadRecipe,
+  onUseAsPaint,
   onToggleFavorite,
   onDeleteSwatch,
   onCopyHex,
@@ -100,6 +102,14 @@ export function SwatchBookPanel({
                 </button>
               </div>
               <div className="cz-swatch-actions">
+                <button
+                  type="button"
+                  className="cz-swatch-use-btn"
+                  onClick={() => onUseAsPaint(swatch.hex, swatch.name)}
+                  title={locale === 'id' ? 'Tambahkan warna ini ke palet' : 'Squeeze onto mixing slab'}
+                >
+                  {locale === 'id' ? 'Pakai Cat' : 'Use as Paint'}
+                </button>
                 <button
                   type="button"
                   aria-label={locale === 'id' ? 'Favorit' : 'Favorite'}

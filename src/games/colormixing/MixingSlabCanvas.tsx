@@ -1,316 +1,393 @@
 import { useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent, PointerEvent } from 'react';
 import type { Locale } from '../../core/types';
-import { hexToRgb, rgbToHex } from './colorSpace';
-import { MAX_DABS, PIGMENTS } from './pigmentEngine';
-import type { MixResult, PigmentDab } from './pigmentEngine';
+import { MAX_DABS } from './pigmentEngine';
+import type { SpectralBands } from './pigments';
+import { createPaintGridSimulation } from './paintGridFallback';
+import type { PaintSimulation, PaintStats } from './paintSimTypes';
+import { createWebgl2PaintSimulation } from './paintWebglEngine';
 import './MixingSlabCanvas.css';
 
 const SLAB_LOGICAL_WIDTH = 440;
 const SLAB_LOGICAL_HEIGHT = 330;
 
+export interface SlabCommand {
+  seq: number;
+  kind: 'splat' | 'tossHalf' | 'clear';
+  hex?: string;
+  spectral?: SpectralBands;
+  nx?: number;
+  ny?: number;
+  radius?: number;
+}
+
 export interface MixingSlabCanvasProps {
-  dabs: PigmentDab[];
-  baseMixHex: string | null;
-  targetMix: MixResult | null;
-  mixProgress: number;
-  isStirringMode: boolean;
+  dabCount: number;
+  maxDabs?: number;
+  commands: SlabCommand[];
   locale: Locale;
-  onProgressDelta: (delta: number) => void;
-  onQuickMix: () => void;
+  onStatsChange: (stats: PaintStats) => void;
+  onTossHalf: () => void;
   onWipe: () => void;
 }
 
-interface SwirlSegment {
-  x1: number;
-  y1: number;
-  x2: number;
-  y2: number;
-  color: string;
-  width: number;
-}
+const EMPTY_STATS: PaintStats = {
+  hasPaint: false,
+  coverage: 0,
+  totalMass: 0,
+  uniformity: 0,
+  averageHex: null,
+};
 
-function interpolateHex(hexA: string, hexB: string, t: number): string {
-  const [r1, g1, b1] = hexToRgb(hexA);
-  const [r2, g2, b2] = hexToRgb(hexB);
-  const clamped = Math.max(0, Math.min(1, t));
-  return rgbToHex([
-    r1 + (r2 - r1) * clamped,
-    g1 + (g2 - g1) * clamped,
-    b1 + (b2 - b1) * clamped,
-  ]);
+function clamp01(v: number): number {
+  return Math.max(0, Math.min(1, v));
 }
 
 export function MixingSlabCanvas({
-  dabs,
-  baseMixHex,
-  targetMix,
-  mixProgress,
-  isStirringMode,
+  dabCount,
+  maxDabs = MAX_DABS,
+  commands,
   locale,
-  onProgressDelta,
-  onQuickMix,
+  onStatsChange,
+  onTossHalf,
   onWipe,
 }: MixingSlabCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const simRef = useRef<PaintSimulation | null>(null);
+  const appliedSeqRef = useRef(0);
+  const onStatsChangeRef = useRef(onStatsChange);
+  onStatsChangeRef.current = onStatsChange;
+
   const draggingRef = useRef(false);
-  const lastPosRef = useRef<{ x: number; y: number } | null>(null);
-  const swirlsRef = useRef<SwirlSegment[]>([]);
-  const [knifePos, setKnifePos] = useState<{ x: number; y: number } | null>(null);
+  const lastPtRef = useRef<{ nx: number; ny: number }>({ nx: 0.35, ny: 0.5 });
+  const keyStrokeStepRef = useRef(0);
 
-  const hasPaint = dabs.length > 0 || baseMixHex !== null;
+  const [stats, setStats] = useState<PaintStats>(EMPTY_STATS);
+  const [backend, setBackend] = useState<'webgl2' | 'grid2d'>('grid2d');
+  const [knifeState, setKnifeState] = useState<{
+    nx: number;
+    ny: number;
+    angleDeg: number;
+    active: boolean;
+  }>({
+    nx: 0.5,
+    ny: 0.5,
+    angleDeg: -26,
+    active: false,
+  });
 
-  useEffect(() => {
-    if (!hasPaint || mixProgress === 0) {
-      swirlsRef.current = [];
-    }
-  }, [hasPaint, mixProgress]);
+  const emitAndRender = () => {
+    const sim = simRef.current;
+    const canvas = canvasRef.current;
+    if (!sim || !canvas) return;
+    sim.render(canvas);
+    const nextStats = sim.sampleStats();
+    setStats(nextStats);
+    onStatsChangeRef.current(nextStats);
+  };
 
+  // Initialize GPU WebGL2 simulation (falling back cleanly to 2D spatial advection grid in headless/jsdom)
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    let ctx: CanvasRenderingContext2D | null = null;
-    try {
-      ctx = canvas.getContext('2d');
-    } catch {
-      ctx = null;
-    }
-    if (!ctx) return;
+    const sim = createWebgl2PaintSimulation(canvas) ?? createPaintGridSimulation(72, 54);
+    simRef.current = sim;
+    appliedSeqRef.current = 0;
+    setBackend(sim.backend);
+    sim.render(canvas);
 
-    const dpr =
-      typeof window !== 'undefined' && typeof window.devicePixelRatio === 'number'
-        ? Math.max(1, Math.min(3, window.devicePixelRatio))
-        : 1;
-    const targetWidth = Math.round(SLAB_LOGICAL_WIDTH * dpr);
-    const targetHeight = Math.round(SLAB_LOGICAL_HEIGHT * dpr);
-    if (canvas.width !== targetWidth || canvas.height !== targetHeight) {
-      canvas.width = targetWidth;
-      canvas.height = targetHeight;
-    }
-    if (typeof ctx.setTransform === 'function') {
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    }
-
-    const width = SLAB_LOGICAL_WIDTH;
-    const height = SLAB_LOGICAL_HEIGHT;
-    ctx.clearRect(0, 0, width, height);
-
-    // Warm ceramic slab surface
-    const grad = ctx.createRadialGradient(width * 0.45, height * 0.4, 20, width * 0.5, height * 0.5, width * 0.65);
-    grad.addColorStop(0, '#fcfaf5');
-    grad.addColorStop(1, '#ebe4d6');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, width, height);
-
-    const blendFactor = Math.min(1, mixProgress / 100);
-    const mixedHex = targetMix?.hex ?? baseMixHex ?? '#d6d3d1';
-
-    // Base puddle if already stirred or iteratively mixing
-    if (baseMixHex || (targetMix && mixProgress > 0)) {
-      const puddleColor = baseMixHex
-        ? interpolateHex(baseMixHex, mixedHex, blendFactor)
-        : mixedHex;
-      const alpha = baseMixHex ? 0.92 : Math.min(0.95, blendFactor * 1.15);
-      const radius = 56 + Math.min(dabs.length, 6) * 8 + blendFactor * 36;
-      ctx.save();
-      ctx.globalAlpha = alpha;
-      ctx.fillStyle = puddleColor;
-      ctx.beginPath();
-      ctx.ellipse(width * 0.5, height * 0.5, radius * 1.18, radius * 0.94, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-    }
-
-    // Swirl ribbons produced by palette knife
-    if (swirlsRef.current.length > 0 && mixProgress < 100) {
-      ctx.save();
-      ctx.globalAlpha = Math.max(0.15, 1 - blendFactor * 0.85);
-      ctx.lineCap = 'round';
-      for (const seg of swirlsRef.current) {
-        ctx.strokeStyle = seg.color;
-        ctx.lineWidth = seg.width;
-        ctx.beginPath();
-        ctx.moveTo(seg.x1, seg.y1);
-        ctx.lineTo(seg.x2, seg.y2);
-        ctx.stroke();
+    return () => {
+      sim.dispose();
+      if (simRef.current === sim) {
+        simRef.current = null;
       }
-      ctx.restore();
-    }
+      appliedSeqRef.current = 0;
+    };
+  }, []);
 
-    // Unmixed pigment dabs shrink & dissolve into center as mixProgress increases
-    const dabAlpha = Math.max(0, 1 - blendFactor * 1.05);
-    if (dabAlpha > 0.02) {
-      for (const dab of dabs) {
-        const pigment = PIGMENTS[dab.pigmentId];
-        const px = (dab.x + (0.5 - dab.x) * blendFactor * 0.7) * width;
-        const py = (dab.y + (0.5 - dab.y) * blendFactor * 0.7) * height;
-        const r = Math.max(8, (22 - blendFactor * 10));
-
-        ctx.save();
-        ctx.globalAlpha = dabAlpha;
-        ctx.fillStyle = pigment.hex;
-        ctx.beginPath();
-        ctx.arc(px, py, r, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.lineWidth = 2;
-        ctx.strokeStyle = 'rgba(255,255,255,0.45)';
-        ctx.stroke();
-        ctx.restore();
-      }
-    }
-
-    // Palette knife cursor visual when actively dragging
-    if (knifePos && mixProgress < 100 && hasPaint) {
-      ctx.save();
-      ctx.translate(knifePos.x, knifePos.y);
-      ctx.rotate(-0.45);
-      ctx.fillStyle = '#cbd5e1';
-      ctx.strokeStyle = '#475569';
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.moveTo(0, 0);
-      ctx.lineTo(30, -7);
-      ctx.lineTo(34, 4);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-      ctx.restore();
-    }
-  }, [dabs, baseMixHex, targetMix, mixProgress, knifePos, hasPaint]);
-
-  const toCanvasCoords = (event: PointerEvent<HTMLCanvasElement>): { x: number; y: number } => {
+  // Process ordered pigment drops, Toss Half, and Wipe commands in <StrictMode>-safe monotonic order
+  useEffect(() => {
+    const sim = simRef.current;
     const canvas = canvasRef.current;
-    if (!canvas) return { x: event.clientX, y: event.clientY };
+    if (!sim || !canvas) return;
+
+    let changed = false;
+    for (const cmd of commands) {
+      if (cmd.seq <= appliedSeqRef.current) continue;
+      appliedSeqRef.current = cmd.seq;
+      changed = true;
+
+      if (cmd.kind === 'clear') {
+        sim.clear();
+        lastPtRef.current = { nx: 0.35, ny: 0.5 };
+      } else if (cmd.kind === 'tossHalf') {
+        sim.tossHalf();
+      } else if (cmd.kind === 'splat' && cmd.hex) {
+        sim.splatDab(
+          cmd.nx ?? 0.5,
+          cmd.ny ?? 0.5,
+          cmd.hex,
+          cmd.radius ?? 0.125,
+          cmd.spectral,
+        );
+      }
+    }
+
+    if (changed) {
+      emitAndRender();
+    }
+  }, [commands]);
+
+  const toNormalizedCoords = (event: PointerEvent<HTMLCanvasElement>): { nx: number; ny: number } => {
+    const canvas = canvasRef.current;
+    if (!canvas) {
+      return {
+        nx: clamp01(event.clientX / SLAB_LOGICAL_WIDTH),
+        ny: clamp01(event.clientY / SLAB_LOGICAL_HEIGHT),
+      };
+    }
     const rect = canvas.getBoundingClientRect();
-    const scaleX = rect.width > 0 ? SLAB_LOGICAL_WIDTH / rect.width : 1;
-    const scaleY = rect.height > 0 ? SLAB_LOGICAL_HEIGHT / rect.height : 1;
+    if (rect.width > 0 && rect.height > 0) {
+      return {
+        nx: clamp01((event.clientX - rect.left) / rect.width),
+        ny: clamp01((event.clientY - rect.top) / rect.height),
+      };
+    }
     return {
-      x: (event.clientX - rect.left) * scaleX,
-      y: (event.clientY - rect.top) * scaleY,
+      nx: clamp01(event.clientX / SLAB_LOGICAL_WIDTH),
+      ny: clamp01(event.clientY / SLAB_LOGICAL_HEIGHT),
     };
   };
 
+  const smearSegment = (
+    from: { nx: number; ny: number },
+    to: { nx: number; ny: number },
+    active: boolean,
+  ) => {
+    const sim = simRef.current;
+    if (!sim) return;
+
+    const dx = to.nx - from.nx;
+    const dy = to.ny - from.ny;
+    const dist = Math.hypot(dx, dy);
+    if (dist < 0.002) return;
+
+    // Subdivide rapid cursor sweeps so fast flicks pull continuous ribbons across the slab
+    const subSteps = Math.min(8, Math.max(1, Math.ceil(dist / 0.065)));
+    for (let i = 0; i < subSteps; i++) {
+      const t0 = i / subSteps;
+      const t1 = (i + 1) / subSteps;
+      sim.smearStroke(
+        from.nx + dx * t0,
+        from.ny + dy * t0,
+        from.nx + dx * t1,
+        from.ny + dy * t1,
+        0.135,
+      );
+    }
+
+    const angleDeg = Math.max(-68, Math.min(42, (Math.atan2(dy, dx) * 180) / Math.PI * 0.35 - 24));
+    setKnifeState({ nx: to.nx, ny: to.ny, angleDeg, active });
+    emitAndRender();
+  };
+
   const handlePointerDown = (event: PointerEvent<HTMLCanvasElement>) => {
-    if (!hasPaint || mixProgress >= 100) return;
+    if (!stats.hasPaint) return;
     draggingRef.current = true;
-    const pt = toCanvasCoords(event);
-    lastPosRef.current = pt;
-    setKnifePos(pt);
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    } catch {
+      // Ignore synthetic pointer event capture omission in unit tests
+    }
+    const pt = toNormalizedCoords(event);
+    lastPtRef.current = pt;
+    setKnifeState((prev) => ({ ...prev, nx: pt.nx, ny: pt.ny, active: true }));
   };
 
   const handlePointerMove = (event: PointerEvent<HTMLCanvasElement>) => {
-    if (!draggingRef.current || !hasPaint || mixProgress >= 100) return;
-    const pt = toCanvasCoords(event);
-    const prev = lastPosRef.current;
-    if (prev) {
-      const dist = Math.hypot(pt.x - prev.x, pt.y - prev.y);
-      if (dist > 1) {
-        const sampleDab = dabs[swirlsRef.current.length % Math.max(1, dabs.length)];
-        const ribbonColor = sampleDab
-          ? PIGMENTS[sampleDab.pigmentId].hex
-          : targetMix?.hex ?? baseMixHex ?? '#94a3b8';
-
-        swirlsRef.current = [
-          ...swirlsRef.current.slice(-70),
-          { x1: prev.x, y1: prev.y, x2: pt.x, y2: pt.y, color: ribbonColor, width: 12 },
-        ];
-        // ~520px of stirring completes 0 -> 100% smoothly
-        onProgressDelta(Math.max(4, Math.min(28, (dist / 520) * 100)));
+    const pt = toNormalizedCoords(event);
+    if (!draggingRef.current || !stats.hasPaint) {
+      if (stats.hasPaint) {
+        setKnifeState((prev) => ({ ...prev, nx: pt.nx, ny: pt.ny }));
       }
+      return;
     }
-    lastPosRef.current = pt;
-    setKnifePos(pt);
+
+    const prev = lastPtRef.current;
+    lastPtRef.current = pt;
+    smearSegment(prev, pt, true);
   };
 
-  const handlePointerEnd = () => {
+  const handlePointerUp = () => {
+    if (!draggingRef.current) return;
     draggingRef.current = false;
-    lastPosRef.current = null;
-    setKnifePos(null);
+    setKnifeState((prev) => ({ ...prev, active: false }));
+    emitAndRender();
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLCanvasElement>) => {
-    if (!hasPaint || mixProgress >= 100) return;
-    if (
-      event.key === ' ' ||
-      event.key === 'Space' ||
-      event.key === 'Enter' ||
-      event.key.startsWith('Arrow')
-    ) {
+    if (!stats.hasPaint) return;
+
+    const prev = lastPtRef.current;
+    let next: { nx: number; ny: number } | null = null;
+
+    if (event.key === ' ' || event.key === 'Spacebar') {
       event.preventDefault();
-      onProgressDelta(20);
+      const idx = keyStrokeStepRef.current++;
+      const angle = idx * 0.85;
+      const startPt = {
+        nx: 0.5 - Math.cos(angle) * 0.23,
+        ny: 0.5 - Math.sin(angle * 1.4) * 0.14,
+      };
+      const endPt = {
+        nx: 0.5 + Math.cos(angle) * 0.23,
+        ny: 0.5 + Math.sin(angle * 1.4) * 0.14,
+      };
+      lastPtRef.current = endPt;
+      smearSegment(startPt, endPt, false);
+      return;
+    }
+
+    if (event.key === 'ArrowRight') next = { nx: Math.min(0.84, prev.nx + 0.14), ny: prev.ny };
+    if (event.key === 'ArrowLeft') next = { nx: Math.max(0.16, prev.nx - 0.14), ny: prev.ny };
+    if (event.key === 'ArrowDown') next = { nx: prev.nx, ny: Math.min(0.82, prev.ny + 0.12) };
+    if (event.key === 'ArrowUp') next = { nx: prev.nx, ny: Math.max(0.18, prev.ny - 0.12) };
+
+    if (next) {
+      event.preventDefault();
+      lastPtRef.current = next;
+      smearSegment(prev, next, false);
     }
   };
 
-  const canQuickMix = hasPaint && mixProgress < 100;
+  const needsMixing = stats.hasPaint && stats.uniformity < 85;
+  const smoothnessLabel = locale === 'id' ? 'Kehalusan Campuran' : 'Mix Smoothness';
 
   return (
-    <div className="cz-slab-wrapper">
-      <div className="cz-slab-header">
-        <span>
-          {locale === 'id' ? 'Tetes cat:' : 'Paint dabs:'} <strong>{dabs.length}/{MAX_DABS}</strong>
+    <div className="cz-slab-wrap">
+      <div className="cz-slab-status">
+        <span className="cz-slab-count">
+          {locale === 'id' ? `Tetesan: ${dabCount}/${maxDabs}` : `Dabs: ${dabCount}/${maxDabs}`}
         </span>
         <div
-          className="cz-slab-progress-bar"
-          aria-label={locale === 'id' ? 'Progres adukan' : 'Mix progress'}
+          className="cz-smoothness-meter"
+          role="progressbar"
+          aria-label={smoothnessLabel}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={stats.uniformity}
         >
-          <div
-            className="cz-slab-progress-fill"
-            style={{ width: `${Math.min(100, Math.round(mixProgress))}%` }}
-          />
+          <span>
+            {smoothnessLabel}: <strong>{stats.uniformity}%</strong>
+          </span>
+          <div className="cz-smoothness-track">
+            <div
+              className="cz-smoothness-fill"
+              style={{ width: `${stats.uniformity}%` }}
+            />
+          </div>
         </div>
-        <span>{Math.min(100, Math.round(mixProgress))}%</span>
+        <span className="cz-backend-pill" title={backend === 'webgl2' ? 'WebGL2 Shader Engine' : '2D Spatial Grid'}>
+          {backend === 'webgl2' ? 'WebGL2' : 'Studio 2D'}
+        </span>
       </div>
 
-      <div className="cz-slab-stage">
+      <div className={`cz-slab-stage ${stats.hasPaint ? 'is-paintable' : ''}`}>
         <canvas
           ref={canvasRef}
+          data-testid="mixing-slab-canvas"
           width={SLAB_LOGICAL_WIDTH}
           height={SLAB_LOGICAL_HEIGHT}
           tabIndex={0}
           aria-label={
             locale === 'id'
-              ? 'Kanvas palet campur cat — geser atau tekan Spasi untuk mengaduk'
-              : 'Paint mixing slab canvas — drag or press Space to stir'
+              ? 'Kanvas palet pencampuran cat. Seret pisau palet untuk mengaduk, atau tekan Spasi dan panah untuk mengaduk dengan keyboard.'
+              : 'Ceramic paint mixing slab. Drag the palette knife across paint to blend, or use Space and Arrow keys.'
           }
-          data-testid="mixing-slab-canvas"
-          className="cz-slab-canvas"
-          onKeyDown={handleKeyDown}
+          className={`cz-slab-canvas ${stats.hasPaint ? 'is-ready' : ''}`}
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
-          onPointerUp={handlePointerEnd}
-          onPointerCancel={handlePointerEnd}
+          onPointerUp={handlePointerUp}
+          onPointerCancel={handlePointerUp}
+          onKeyDown={handleKeyDown}
         />
-        {!hasPaint && (
-          <div className="cz-slab-empty-hint">
+
+        {stats.hasPaint && (
+          <div
+            className={`cz-palette-knife ${knifeState.active ? 'is-pressing' : ''}`}
+            style={{
+              left: `${knifeState.nx * 100}%`,
+              top: `${knifeState.ny * 100}%`,
+              transform: `translate(-16%, -82%) rotate(${knifeState.angleDeg}deg)`,
+            }}
+            aria-hidden="true"
+          >
+            <svg width="56" height="56" viewBox="0 0 64 64" fill="none">
+              <path
+                d="M10 52 L28 31 L34 36 L14 55 Z"
+                fill="#8B5A2B"
+                stroke="#4A2E14"
+                strokeWidth="2"
+                strokeLinejoin="round"
+              />
+              <path
+                d="M28 31 L31 28 L37 33 L34 36 Z"
+                fill="#D97706"
+                stroke="#92400E"
+                strokeWidth="1.5"
+              />
+              <path
+                d="M32 29 L56 6 C58 8 56 14 49 23 L36 34 Z"
+                fill="url(#knifeSteel)"
+                stroke="#475569"
+                strokeWidth="1.6"
+                strokeLinejoin="round"
+              />
+              <defs>
+                <linearGradient id="knifeSteel" x1="32" y1="29" x2="56" y2="6" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stopColor="#94A3B8" />
+                  <stop offset="55%" stopColor="#F1F5F9" />
+                  <stop offset="100%" stopColor="#CBD5E1" />
+                </linearGradient>
+              </defs>
+            </svg>
+          </div>
+        )}
+
+        {!stats.hasPaint && (
+          <div className="cz-slab-hint-banner">
             {locale === 'id'
-              ? 'Pilih warna cat di sebelah kiri untuk mulai meneteskan ke palet!'
-              : 'Tap paint tubes on the left to squeeze drops onto the ceramic slab!'}
+              ? 'Klik tube pigmen untuk meneteskan cat ke palet'
+              : 'Click pigment tubes to squeeze paint onto the ceramic slab'}
+          </div>
+        )}
+
+        {needsMixing && (
+          <div className="cz-slab-hint-banner cz-slab-hint-drag">
+            {locale === 'id'
+              ? 'Seret pisau palet bolak-balik di atas cat hingga tercampur merata'
+              : 'Drag the palette knife back and forth through the paint to blend'}
           </div>
         )}
       </div>
 
-      <div className="cz-slab-controls">
+      <div className="cz-slab-actions">
         <button
           type="button"
-          className="cz-btn-primary"
-          disabled={!canQuickMix}
-          onClick={onQuickMix}
+          className="cz-slab-btn cz-slab-btn-secondary"
+          disabled={!stats.hasPaint}
+          onClick={onTossHalf}
         >
-          {isStirringMode
-            ? locale === 'id'
-              ? 'Quick Mix (Lanjutkan Aduk)'
-              : 'Quick Mix (Finish)'
-            : locale === 'id'
-              ? 'Quick Mix (Aduk Cepat)'
-              : 'Quick Mix'}
+          {locale === 'id' ? 'Buang Setengah' : 'Toss Half'}
         </button>
+
         <button
           type="button"
-          className="cz-btn-ghost"
-          disabled={!hasPaint}
+          className="cz-slab-btn cz-slab-btn-danger"
+          disabled={!stats.hasPaint && dabCount === 0}
           onClick={onWipe}
         >
-          {locale === 'id' ? 'Bersihkan Palet (Wipe Slab)' : 'Wipe Slab'}
+          {locale === 'id' ? 'Bersihkan Palet' : 'Wipe Slab'}
         </button>
       </div>
     </div>

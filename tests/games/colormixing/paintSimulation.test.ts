@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { createPaintGridSimulation } from '../../../src/games/colormixing/paintGridFallback';
-import { PIGMENTS } from '../../../src/games/colormixing/pigmentEngine';
-import { rgbToHsl, hexToRgb } from '../../../src/games/colormixing/colorSpace';
+import { mixPigments, PIGMENTS } from '../../../src/games/colormixing/pigmentEngine';
+import { calculateMatchAccuracy, rgbToHsl, hexToRgb } from '../../../src/games/colormixing/colorSpace';
 
 describe('Spatial Paint Advection & Subtractive Mixing Simulation', () => {
   it('keeps distinct unmixed paint blobs separated until smeared with palette knife', () => {
@@ -42,6 +42,10 @@ describe('Spatial Paint Advection & Subtractive Mixing Simulation', () => {
     const hsl = rgbToHsl(hexToRgb(after.averageHex!));
     expect(hsl.h).toBeGreaterThanOrEqual(85);
     expect(hsl.h).toBeLessThanOrEqual(170);
+
+    const spectralTarget = mixPigments({ cobalt: 1, yellow: 1 })!.hex;
+    const accuracy = calculateMatchAccuracy(after.averageHex!, spectralTarget);
+    expect(accuracy).toBeGreaterThanOrEqual(88);
   });
 
   it('supports tossHalf and clear cleanly without NaN', () => {

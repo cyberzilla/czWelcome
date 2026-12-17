@@ -1,17 +1,13 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { makeUniqueId } from '../../core/id';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { Locale } from '../../core/types';
 import { createStorageAdapter } from '../../core/storage';
-import type { GameProps } from '../types';
-import { ChallengePanel } from './ChallengePanel';
-import { MixingSlabCanvas } from './MixingSlabCanvas';
-import { SwatchBookPanel } from './SwatchBookPanel';
-import { evaluateChallengeAttempt } from './challengeLogic';
-import type { AttemptEvaluation } from './challengeLogic';
+import { hexToRgb } from './colorSpace';
+import { findClosestColorName } from './colorDictionary';
+import { analyzeColorEducation } from './colorTheory';
 import { CHALLENGES } from './challenges';
 import type { ChallengeTier, ColorChallenge } from './challenges';
-import { findClosestColorName } from './colorDictionary';
-import { rgbToHsl } from './colorSpace';
-import { analyzeColorEducation } from './colorTheory';
+import { evaluateChallengeAttempt } from './challengeLogic';
+import type { AttemptEvaluation } from './challengeLogic';
 import {
   DEFAULT_COLORMIXING_STATE,
   INSPIRATION_PROMPTS,
@@ -20,477 +16,641 @@ import {
   saveColormixingState,
 } from './colormixingStore';
 import type { ColormixingSaveState } from './colormixingStore';
+import { MixingSlabCanvas } from './MixingSlabCanvas';
+import type { SlabCommand } from './MixingSlabCanvas';
+import type { PaintStats } from './paintSimTypes';
 import {
   MAX_DABS,
-  PIGMENTS,
   PIGMENT_ORDER,
+  PIGMENTS,
   countDabsByPigment,
   mixPigments,
 } from './pigmentEngine';
 import type { PigmentDab, PigmentId, PigmentParts } from './pigmentEngine';
 import { playDabSound, playMixCompleteSound, playSuccessSound } from './soundFx';
+import { SwatchBookPanel } from './SwatchBookPanel';
+import { ChallengePanel } from './ChallengePanel';
 import './ColormixingGame.css';
 
-function createDabsFromRecipe(recipe: PigmentParts): PigmentDab[] {
-  const created: PigmentDab[] = [];
-  for (const [id, rawCount] of Object.entries(recipe)) {
-    const count = Math.max(0, Math.floor(rawCount ?? 0));
-    for (let i = 0; i < count && created.length < MAX_DABS; i++) {
-      const idx = created.length;
-      const angle = idx * 1.15;
-      const radius = 0.14 + (idx % 3) * 0.05;
-      created.push({
-        id: makeUniqueId('dab'),
-        pigmentId: id as PigmentId,
-        x: Math.max(0.24, Math.min(0.76, 0.5 + Math.cos(angle) * radius)),
-        y: Math.max(0.24, Math.min(0.76, 0.5 + Math.sin(angle) * radius)),
-      });
-    }
-  }
-  return created;
+export interface ColormixingGameProps {
+  locale: Locale;
+  onExit: () => void;
 }
 
-export function ColormixingGame({ locale, onExit, storage }: GameProps) {
-  const resolvedStorage = useMemo(() => storage ?? createStorageAdapter(), [storage]);
+interface SlabSqueeze {
+  id: string;
+  hex: string;
+  name: string;
+  pigmentId?: PigmentId;
+}
+
+const EMPTY_PAINT_STATS: PaintStats = {
+  hasPaint: false,
+  coverage: 0,
+  totalMass: 0,
+  uniformity: 0,
+  averageHex: null,
+};
+
+const STUDIO_MIX_THRESHOLD = 85;
+const CHALLENGE_SUBMIT_THRESHOLD = 75;
+
+function getChromeLocalArea() {
+  try {
+    return typeof chrome !== 'undefined' ? chrome.storage?.local : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function getDabDropPosition(index: number): { nx: number; ny: number } {
+  const ringRadius = 0.11 + (index % 2) * 0.045;
+  const angle = index * 2.25;
+  return {
+    nx: Math.max(0.32, Math.min(0.68, 0.5 + Math.cos(angle) * ringRadius)),
+    ny: Math.max(0.4, Math.min(0.6, 0.5 + Math.sin(angle) * (ringRadius * 0.68))),
+  };
+}
+
+export function ColormixingGame({ locale, onExit }: ColormixingGameProps) {
+  const storage = useMemo(() => createStorageAdapter(getChromeLocalArea()), []);
+  const seqRef = useRef(0);
+  const squeezeCounterRef = useRef(0);
+  const squeezesCountRef = useRef(0);
+  const wasMixedRef = useRef(false);
+
   const [saveState, setSaveState] = useState<ColormixingSaveState>(DEFAULT_COLORMIXING_STATE);
-  const mutatedRef = useRef(false);
+  const [hydrated, setHydrated] = useState(false);
 
   const [mode, setMode] = useState<'studio' | 'challenge'>('studio');
-  const [dabs, setDabs] = useState<PigmentDab[]>([]);
-  const [baseMixHex, setBaseMixHex] = useState<string | null>(null);
-  const [mixProgress, setMixProgress] = useState(0);
-  const mixProgressRef = useRef(0);
-  const copyTimerRef = useRef<number | null>(null);
-  const [copiedNotice, setCopiedNotice] = useState<string | null>(null);
-  const [saveNotice, setSaveNotice] = useState<string | null>(null);
+  const [squeezes, setSqueezes] = useState<SlabSqueeze[]>([]);
+  const [commands, setCommands] = useState<SlabCommand[]>([]);
+  const [paintStats, setPaintStats] = useState<PaintStats>(EMPTY_PAINT_STATS);
+  const [tossedSinceWipe, setTossedSinceWipe] = useState(false);
+  const [statusNotice, setStatusNotice] = useState<string | null>(null);
 
   const [tier, setTier] = useState<ChallengeTier>('explorer');
-  const [activeChallenge, setActiveChallenge] = useState<ColorChallenge>(CHALLENGES[0]);
+  const [challengeId, setChallengeId] = useState<string>(CHALLENGES[0].id);
   const [lastResult, setLastResult] = useState<AttemptEvaluation | null>(null);
   const [roundPassed, setRoundPassed] = useState(false);
 
   useEffect(() => {
     let active = true;
-    mutatedRef.current = false;
-    loadColormixingState(resolvedStorage).then((loaded) => {
-      if (!active || mutatedRef.current) return;
+    void loadColormixingState(storage).then((loaded) => {
+      if (!active) return;
       setSaveState(loaded);
+      setHydrated(true);
     });
     return () => {
       active = false;
     };
-  }, [resolvedStorage]);
-
-  const updateSaveState = (updater: (prev: ColormixingSaveState) => ColormixingSaveState) => {
-    mutatedRef.current = true;
-    setSaveState((prev) => {
-      const next = updater(prev);
-      void saveColormixingState(resolvedStorage, next);
-      return next;
-    });
-  };
+  }, [storage]);
 
   useEffect(() => {
-    return () => {
-      if (copyTimerRef.current !== null) {
-        window.clearTimeout(copyTimerRef.current);
-      }
-    };
+    if (!hydrated) return;
+    void saveColormixingState(storage, saveState);
+  }, [hydrated, saveState, storage]);
+
+  const pigmentDabs: PigmentDab[] = useMemo(
+    () =>
+      squeezes
+        .filter((s): s is SlabSqueeze & { pigmentId: PigmentId } => Boolean(s.pigmentId))
+        .map((s) => ({ id: s.id, pigmentId: s.pigmentId, x: 0.5, y: 0.5 })),
+    [squeezes],
+  );
+
+  const tubeParts = useMemo(() => countDabsByPigment(pigmentDabs), [pigmentDabs]);
+  const recipeMix = useMemo(() => mixPigments(tubeParts), [tubeParts]);
+
+  squeezesCountRef.current = squeezes.length;
+
+  const isStudioMixed =
+    squeezes.length >= 2 &&
+    paintStats.hasPaint &&
+    paintStats.uniformity >= STUDIO_MIX_THRESHOLD &&
+    Boolean(paintStats.averageHex);
+
+  const revealedHex = isStudioMixed ? paintStats.averageHex : null;
+  const closestNamedColor = useMemo(
+    () => (revealedHex ? findClosestColorName(revealedHex, locale) : null),
+    [revealedHex, locale],
+  );
+
+  const colorEducation = useMemo(() => {
+    if (!revealedHex) return null;
+    const rgb = hexToRgb(revealedHex);
+    const ratios = recipeMix?.ratios ?? [];
+    return analyzeColorEducation(
+      {
+        hex: revealedHex,
+        rgb,
+        linearRgb: recipeMix?.linearRgb ?? [rgb[0] / 255, rgb[1] / 255, rgb[2] / 255],
+        ratios,
+        totalParts: recipeMix?.totalParts ?? squeezes.length,
+      },
+      locale,
+    );
+  }, [revealedHex, recipeMix, squeezes.length, locale]);
+
+  const tierChallenges = useMemo(
+    () => CHALLENGES.filter((ch) => ch.tier === tier),
+    [tier],
+  );
+
+  const activeChallenge: ColorChallenge = useMemo(
+    () => tierChallenges.find((ch) => ch.id === challengeId) ?? tierChallenges[0] ?? CHALLENGES[0],
+    [tierChallenges, challengeId],
+  );
+
+  const handleStatsChange = useCallback((nextStats: PaintStats) => {
+    setPaintStats(nextStats);
+    const nextMixed =
+      squeezesCountRef.current >= 2 &&
+      nextStats.hasPaint &&
+      nextStats.uniformity >= STUDIO_MIX_THRESHOLD &&
+      Boolean(nextStats.averageHex);
+    if (nextMixed && !wasMixedRef.current) {
+      wasMixedRef.current = true;
+      playMixCompleteSound(mutedRef.current);
+    } else if (!nextStats.hasPaint) {
+      wasMixedRef.current = false;
+    }
   }, []);
 
-  const syncMixProgress = (next: number) => {
-    const clamped = Math.max(0, Math.min(100, next));
-    mixProgressRef.current = clamped;
-    setMixProgress(clamped);
-  };
+  const mutedRef = useRef(saveState.muted);
+  mutedRef.current = saveState.muted;
 
-  const parts = useMemo(() => countDabsByPigment(dabs), [dabs]);
-  const targetMix = useMemo(() => mixPigments(parts), [parts]);
-  const isMixComplete = targetMix !== null && mixProgress >= 100;
-
-  const closestColor = useMemo(() => {
-    if (!isMixComplete || !targetMix) return null;
-    return findClosestColorName(targetMix.hex, locale);
-  }, [isMixComplete, targetMix, locale]);
-
-  const education = useMemo(() => {
-    if (!isMixComplete || !targetMix) return null;
-    return analyzeColorEducation(targetMix, locale);
-  }, [isMixComplete, targetMix, locale]);
-
-  const handleWipe = () => {
-    setDabs([]);
-    setBaseMixHex(null);
-    syncMixProgress(0);
-    setSaveNotice(null);
+  const resetSlab = useCallback(() => {
+    setSqueezes([]);
+    setPaintStats(EMPTY_PAINT_STATS);
+    setTossedSinceWipe(false);
     setLastResult(null);
-  };
+    wasMixedRef.current = false;
+    setStatusNotice(null);
+    setCommands([{ seq: ++seqRef.current, kind: 'clear' }]);
+  }, []);
 
-  const handleAddDab = (pigmentId: PigmentId) => {
-    if (dabs.length >= MAX_DABS) return;
-
-    // Preserve previous mixed color as base puddle if iteratively adjusting an already-mixed puddle
-    if (mixProgressRef.current >= 100 && targetMix) {
-      setBaseMixHex(targetMix.hex);
-      syncMixProgress(35);
-    } else if (mixProgressRef.current > 0) {
-      syncMixProgress(Math.max(20, mixProgressRef.current - 25));
+  const handleAddPigment = (pigmentId: PigmentId) => {
+    if (squeezes.length >= MAX_DABS) {
+      setStatusNotice(
+        locale === 'id'
+          ? 'Palet penuh (maks 12 tetes). Gunakan Buang Setengah atau Bersihkan Palet.'
+          : 'Slab full (max 12 dabs). Use Toss Half or Wipe Slab.',
+      );
+      return;
     }
 
-    const idx = dabs.length;
-    const angle = idx * 1.15;
-    const radius = 0.14 + (idx % 3) * 0.05;
+    const pos = getDabDropPosition(squeezes.length);
+    const pigment = PIGMENTS[pigmentId];
+    playDabSound(saveState.muted);
+    wasMixedRef.current = false;
 
-    setDabs((prev) => [
+    setSqueezes((prev) => [
       ...prev,
       {
-        id: makeUniqueId('dab'),
+        id: `sq-${++squeezeCounterRef.current}`,
+        hex: pigment.hex,
+        name: pigment.name[locale],
         pigmentId,
-        x: Math.max(0.24, Math.min(0.76, 0.5 + Math.cos(angle) * radius)),
-        y: Math.max(0.24, Math.min(0.76, 0.5 + Math.sin(angle) * radius)),
       },
     ]);
     setLastResult(null);
-    setSaveNotice(null);
+    setStatusNotice(null);
+    setCommands((prev) => [
+      ...prev,
+      {
+        seq: ++seqRef.current,
+        kind: 'splat',
+        hex: pigment.hex,
+        spectral: pigment.spectral,
+        nx: pos.nx,
+        ny: pos.ny,
+        radius: 0.125,
+      },
+    ]);
+  };
+
+  const handleUseSwatchAsPaint = (hex: string, name: string) => {
+    if (squeezes.length >= MAX_DABS) {
+      setStatusNotice(
+        locale === 'id'
+          ? 'Palet penuh (maks 12 tetes). Bersihkan Palet terlebih dahulu.'
+          : 'Slab full (max 12 dabs). Wipe the slab first.',
+      );
+      return;
+    }
+
+    const pos = getDabDropPosition(squeezes.length);
     playDabSound(saveState.muted);
+    wasMixedRef.current = false;
+    setSqueezes((prev) => [
+      ...prev,
+      {
+        id: `sq-${++squeezeCounterRef.current}`,
+        hex,
+        name,
+      },
+    ]);
+    setLastResult(null);
+    setStatusNotice(
+      locale === 'id'
+        ? `"${name}" diteteskan ke palet. Seret pisau untuk mencampur!`
+        : `Squeezed "${name}" onto slab. Drag knife to blend!`,
+    );
+    setCommands((prev) => [
+      ...prev,
+      {
+        seq: ++seqRef.current,
+        kind: 'splat',
+        hex,
+        nx: pos.nx,
+        ny: pos.ny,
+        radius: 0.125,
+      },
+    ]);
   };
 
-  const handleProgressDelta = (delta: number) => {
-    if (!targetMix) return;
-    const prev = mixProgressRef.current;
-    if (prev >= 100) return;
-    const next = Math.min(100, prev + delta);
-    syncMixProgress(next);
-    if (prev < 100 && next >= 100) {
-      setBaseMixHex(targetMix.hex);
-      playMixCompleteSound(saveState.muted);
-    }
-  };
-
-  const handleQuickMix = () => {
-    if (!targetMix) return;
-    const prev = mixProgressRef.current;
-    syncMixProgress(100);
-    setBaseMixHex(targetMix.hex);
-    if (prev < 100) {
-      playMixCompleteSound(saveState.muted);
-    }
-  };
-
-  const handleCopyHex = async (hex: string) => {
-    try {
-      await navigator.clipboard?.writeText(hex);
-    } catch {
-      // Clipboard may be unavailable in restricted or headless contexts
-    }
-    if (copyTimerRef.current !== null) {
-      window.clearTimeout(copyTimerRef.current);
-    }
-    setCopiedNotice(hex);
-    copyTimerRef.current = window.setTimeout(() => setCopiedNotice(null), 1600);
-  };
-
-  const handleSaveSwatch = () => {
-    if (!isMixComplete || !targetMix || !closestColor) return;
-    const palette =
-      education?.temperature === 'cool'
-        ? 'Nature'
-        : education?.roleKind === 'tint'
-          ? 'Pastels'
-          : 'Studio';
-    const result = addSwatchToState(saveState, {
-      hex: targetMix.hex,
-      name: closestColor.name,
-      recipe: parts,
-      palette,
-      favorite: false,
-    });
-    if (result.added) {
-      updateSaveState(() => result.state);
-      setSaveNotice(locale === 'id' ? 'Disimpan ke Buku Warna!' : 'Saved to Swatch Book!');
-      playSuccessSound(saveState.muted);
-    } else {
-      setSaveNotice(locale === 'id' ? 'Warna & resep ini sudah tersimpan.' : 'Already in your Swatch Book.');
-    }
+  const handleTossHalf = () => {
+    if (!paintStats.hasPaint) return;
+    setTossedSinceWipe(true);
+    setLastResult(null);
+    setStatusNotice(
+      locale === 'id'
+        ? 'Setengah cat dibersihkan. Tambahkan pigmen lagi lalu aduk!'
+        : 'Half of the paint cleared! Add more pigment and keep blending.',
+    );
+    setCommands((prev) => [...prev, { seq: ++seqRef.current, kind: 'tossHalf' }]);
   };
 
   const handleLoadRecipe = (recipe: PigmentParts) => {
-    setMode('studio');
-    setDabs(createDabsFromRecipe(recipe));
-    setBaseMixHex(null);
-    syncMixProgress(0);
+    const nextSqueezes: SlabSqueeze[] = [];
+    const nextCmds: SlabCommand[] = [{ seq: ++seqRef.current, kind: 'clear' }];
+
+    for (const [id, count] of Object.entries(recipe)) {
+      const pigmentId = id as PigmentId;
+      const pigment = PIGMENTS[pigmentId];
+      if (!pigment || typeof count !== 'number' || count <= 0) continue;
+
+      const wholeParts = Math.min(MAX_DABS - nextSqueezes.length, Math.round(count));
+      for (let i = 0; i < wholeParts; i++) {
+        const pos = getDabDropPosition(nextSqueezes.length);
+        nextSqueezes.push({
+          id: `sq-${++squeezeCounterRef.current}`,
+          hex: pigment.hex,
+          name: pigment.name[locale],
+          pigmentId,
+        });
+        nextCmds.push({
+          seq: ++seqRef.current,
+          kind: 'splat',
+          hex: pigment.hex,
+          spectral: pigment.spectral,
+          nx: pos.nx,
+          ny: pos.ny,
+          radius: 0.125,
+        });
+      }
+    }
+
+    playDabSound(saveState.muted);
+    wasMixedRef.current = false;
+    setPaintStats(EMPTY_PAINT_STATS);
+    setTossedSinceWipe(false);
     setLastResult(null);
-    setSaveNotice(null);
+    setSqueezes(nextSqueezes);
+    setCommands(nextCmds);
+    setStatusNotice(
+      locale === 'id'
+        ? 'Resep diteteskan! Seret pisau palet untuk melihat warna hasilnya.'
+        : 'Recipe squeezed onto slab! Drag the palette knife to mix.',
+    );
   };
 
-  const selectChallenge = (ch: ColorChallenge) => {
-    setActiveChallenge(ch);
-    setLastResult(null);
+  const handleSaveToSwatchBook = () => {
+    if (!revealedHex || !closestNamedColor) return;
+    const recipe = Object.keys(tubeParts).length > 0 ? tubeParts : { white: 1 };
+    const res = addSwatchToState(saveState, {
+      hex: revealedHex,
+      name: closestNamedColor.name,
+      recipe,
+      palette: 'Studio',
+      favorite: false,
+    });
+    setSaveState(res.state);
+    setStatusNotice(
+      res.added
+        ? locale === 'id'
+          ? `Disimpan ke Buku Swatch: ${closestNamedColor.name}`
+          : `Saved to Swatch Book: ${closestNamedColor.name}`
+        : locale === 'id'
+          ? 'Warna & resep ini sudah ada di Buku Swatch.'
+          : 'This color and recipe is already in your Swatch Book.',
+    );
+  };
+
+  const handleToggleFavorite = (id: string) => {
+    setSaveState((prev) => ({
+      ...prev,
+      swatches: prev.swatches.map((s) => (s.id === id ? { ...s, favorite: !s.favorite } : s)),
+    }));
+  };
+
+  const handleDeleteSwatch = (id: string) => {
+    setSaveState((prev) => ({
+      ...prev,
+      swatches: prev.swatches.filter((s) => s.id !== id),
+    }));
+  };
+
+  const handleCopyHex = (hex: string) => {
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      void navigator.clipboard.writeText(hex).catch(() => {});
+    }
+    setStatusNotice(locale === 'id' ? `HEX disalin: ${hex}` : `Copied ${hex}`);
+  };
+
+  const handleSwitchMode = (nextMode: 'studio' | 'challenge') => {
+    if (nextMode === mode) return;
+    setMode(nextMode);
+    resetSlab();
     setRoundPassed(false);
-    handleWipe();
   };
 
   const handleChangeTier = (nextTier: ChallengeTier) => {
     setTier(nextTier);
-    const firstInTier = CHALLENGES.find((c) => c.tier === nextTier) ?? CHALLENGES[0];
-    selectChallenge(firstInTier);
+    const first = CHALLENGES.find((c) => c.tier === nextTier) ?? CHALLENGES[0];
+    setChallengeId(first.id);
+    setRoundPassed(false);
+    resetSlab();
+  };
+
+  const handleSelectChallenge = (challenge: ColorChallenge) => {
+    setChallengeId(challenge.id);
+    setRoundPassed(false);
+    resetSlab();
   };
 
   const handleCheckMix = () => {
-    if (!isMixComplete || !targetMix) return;
-    const alreadyCleared =
+    if (!paintStats.hasPaint || paintStats.uniformity < CHALLENGE_SUBMIT_THRESHOLD || !paintStats.averageHex) {
+      return;
+    }
+
+    const alreadyPassed =
       roundPassed || Boolean(saveState.challengeStats.starsByChallenge[activeChallenge.id]);
-    const evalRes = evaluateChallengeAttempt(
+
+    const evaluation = evaluateChallengeAttempt(
       activeChallenge,
-      targetMix.hex,
+      paintStats.averageHex,
       saveState.challengeStats,
-      alreadyCleared,
+      alreadyPassed,
       locale,
     );
-    setLastResult(evalRes);
-    if (evalRes.passed) {
+
+    setLastResult(evaluation);
+    setSaveState((prev) => ({
+      ...prev,
+      challengeStats: evaluation.nextStats,
+    }));
+
+    if (evaluation.passed) {
       setRoundPassed(true);
       playSuccessSound(saveState.muted);
     }
-    updateSaveState((prev) => ({
-      ...prev,
-      challengeStats: evalRes.nextStats,
-    }));
   };
 
   const handleNextChallenge = () => {
-    const tierList = CHALLENGES.filter((c) => c.tier === tier);
-    const idx = tierList.findIndex((c) => c.id === activeChallenge.id);
-    const next = tierList[(idx + 1) % tierList.length] ?? CHALLENGES[0];
-    selectChallenge(next);
+    const idx = tierChallenges.findIndex((c) => c.id === activeChallenge.id);
+    const next = tierChallenges[(idx + 1) % tierChallenges.length] ?? CHALLENGES[0];
+    setChallengeId(next.id);
+    setRoundPassed(false);
+    resetSlab();
+  };
+
+  const handleStartRefine = () => {
+    setLastResult(null);
+    setStatusNotice(
+      locale === 'id'
+        ? 'Tambahkan tetesan pigmen atau Buang Setengah lalu aduk lagi untuk mendekati 3★!'
+        : 'Add more dabs or Toss Half, then drag to refine toward 3★!',
+    );
   };
 
   return (
-    <div className="cz-cm-shell">
+    <div className="cz-cm-root" aria-label={locale === 'id' ? 'Studio Pencampur Warna' : 'Color Mixing Studio'}>
       <header className="cz-cm-header">
-        <div className="cz-cm-title-group">
-          <button type="button" className="cz-btn-ghost" onClick={onExit}>
-            ← {locale === 'id' ? 'Kembali' : 'Back to Hub'}
+        <div className="cz-cm-brand">
+          <button
+            type="button"
+            className="cz-cm-back-btn"
+            onClick={onExit}
+            aria-label={locale === 'id' ? 'Kembali ke New Tab' : 'Back to New Tab'}
+          >
+            &larr; {locale === 'id' ? 'Kembali' : 'Back'}
           </button>
-          <h1>{locale === 'id' ? 'Lab Campur Warna' : 'Colormixing Lab'}</h1>
+          <div>
+            <h2 className="cz-cm-title">Colormixing Studio</h2>
+            <p className="cz-cm-subtitle">
+              {locale === 'id'
+                ? 'Teteskan pigmen dan seret pisau palet di atas kanvas'
+                : 'Squeeze real pigments & drag the palette knife across the slab'}
+            </p>
+          </div>
         </div>
 
-        <div className="cz-cm-mode-tabs" role="tablist">
-          <button
-            type="button"
-            className={mode === 'studio' ? 'is-active' : ''}
-            onClick={() => {
-              setMode('studio');
-              setLastResult(null);
-            }}
-          >
-            {locale === 'id' ? 'Studio Bebas' : 'Free Studio'}
-          </button>
-          <button
-            type="button"
-            className={mode === 'challenge' ? 'is-active' : ''}
-            onClick={() => {
-              setMode('challenge');
-              handleWipe();
-            }}
-          >
-            {locale === 'id' ? 'Tantangan Warna' : 'Color Challenge'}
-          </button>
-        </div>
+        <div className="cz-cm-controls">
+          <div className="cz-cm-mode-tabs" role="group" aria-label={locale === 'id' ? 'Mode Permainan' : 'Game Mode'}>
+            <button
+              type="button"
+              aria-pressed={mode === 'studio'}
+              className={`cz-cm-tab ${mode === 'studio' ? 'is-active' : ''}`}
+              onClick={() => handleSwitchMode('studio')}
+            >
+              {locale === 'id' ? 'Studio Bebas' : 'Free Studio'}
+            </button>
+            <button
+              type="button"
+              aria-pressed={mode === 'challenge'}
+              className={`cz-cm-tab ${mode === 'challenge' ? 'is-active' : ''}`}
+              onClick={() => handleSwitchMode('challenge')}
+            >
+              {locale === 'id' ? 'Tantangan Warna' : 'Color Challenge'}
+            </button>
+          </div>
 
-        <div className="cz-cm-header-actions">
           <button
             type="button"
-            className="cz-btn-secondary"
-            onClick={() =>
-              updateSaveState((prev) => ({ ...prev, muted: !prev.muted }))
-            }
+            className="cz-cm-mute-btn"
+            aria-label={saveState.muted ? 'Unmute audio' : 'Mute audio'}
+            onClick={() => setSaveState((prev) => ({ ...prev, muted: !prev.muted }))}
           >
-            {saveState.muted
-              ? locale === 'id'
-                ? '🔇 Suara Mati'
-                : '🔇 Muted'
-              : locale === 'id'
-                ? '🔊 Suara Nyala'
-                : '🔊 Sound On'}
+            {saveState.muted ? '🔇' : '🔊'}
           </button>
         </div>
       </header>
 
+      {statusNotice && (
+        <div className="cz-cm-notice" role="status" aria-live="polite">
+          {statusNotice}
+        </div>
+      )}
+
       <div className="cz-cm-workspace">
-        <aside className="cz-cm-panel">
-          <h2>{locale === 'id' ? 'Tube Cat Pigmen' : 'Paint Tubes'}</h2>
-          <div className="cz-tube-rack">
+        <aside className="cz-cm-panel cz-cm-tubes-panel" aria-label={locale === 'id' ? 'Tube Cat' : 'Pigment Tubes'}>
+          <div className="cz-cm-panel-head">
+            <h3>{locale === 'id' ? 'Tube Pigmen' : 'Pigment Tubes'}</h3>
+            <span className="cz-cm-cap-hint">{locale === 'id' ? `Maks ${MAX_DABS}` : `Max ${MAX_DABS}`}</span>
+          </div>
+
+          <div className="cz-tube-grid">
             {PIGMENT_ORDER.map((id) => {
-              const pigment = PIGMENTS[id];
-              const count = parts[id] ?? 0;
+              const p = PIGMENTS[id];
               return (
                 <button
-                  key={id}
+                  key={p.id}
                   type="button"
                   className="cz-tube-btn"
-                  disabled={dabs.length >= MAX_DABS}
-                  onClick={() => handleAddDab(id)}
+                  disabled={squeezes.length >= MAX_DABS}
+                  onClick={() => handleAddPigment(p.id)}
                 >
-                  <span
-                    className="cz-tube-dot"
-                    style={{ backgroundColor: pigment.hex }}
-                    aria-hidden="true"
-                  />
-                  <span className="cz-tube-name">{pigment.name[locale]}</span>
-                  {count > 0 && <span className="cz-tube-count">{count}×</span>}
+                  <span className="cz-tube-cap" style={{ backgroundColor: p.hex }} aria-hidden="true" />
+                  <span className="cz-tube-name">{p.name[locale]}</span>
                 </button>
               );
             })}
           </div>
 
           {mode === 'studio' && (
-            <>
-              <h3>{locale === 'id' ? 'Inspirasi Cepat' : 'Try a Recipe'}</h3>
-              <div className="cz-prompts-row">
-                {INSPIRATION_PROMPTS.map((prompt) => (
+            <div className="cz-inspiration-box">
+              <h4>{locale === 'id' ? 'Inspirasi Campuran' : 'Starter Prompts'}</h4>
+              <div className="cz-inspiration-chips">
+                {INSPIRATION_PROMPTS.map((item) => (
                   <button
-                    key={prompt.id}
+                    key={item.id}
                     type="button"
-                    className="cz-chip-toggle"
-                    onClick={() => handleLoadRecipe(prompt.recipe)}
+                    className="cz-inspiration-chip"
+                    onClick={() => handleLoadRecipe(item.recipe)}
                   >
-                    {prompt.label[locale]}
+                    {item.label[locale]}
                   </button>
                 ))}
               </div>
-            </>
+            </div>
           )}
         </aside>
 
-        <section className="cz-cm-panel">
+        <section className="cz-cm-slab-col" aria-label={locale === 'id' ? 'Area Palet' : 'Mixing Slab Workspace'}>
           <MixingSlabCanvas
-            dabs={dabs}
-            baseMixHex={baseMixHex}
-            targetMix={targetMix}
-            mixProgress={mixProgress}
-            isStirringMode={dabs.length > 0 && mixProgress < 100}
+            dabCount={squeezes.length}
+            commands={commands}
             locale={locale}
-            onProgressDelta={handleProgressDelta}
-            onQuickMix={handleQuickMix}
-            onWipe={handleWipe}
+            onStatsChange={handleStatsChange}
+            onTossHalf={handleTossHalf}
+            onWipe={resetSlab}
           />
         </section>
 
-        <aside className="cz-cm-panel">
-          {mode === 'challenge' ? (
+        <aside className="cz-cm-panel cz-cm-insights-panel">
+          {mode === 'studio' ? (
+            <div className="cz-discovery-card">
+              <h3>{locale === 'id' ? 'Penemuan Warna' : 'Color Discovery'}</h3>
+
+              {!isStudioMixed || !revealedHex || !closestNamedColor ? (
+                <div className="cz-discovery-pending">
+                  <p>
+                    {paintStats.hasPaint
+                      ? locale === 'id'
+                        ? `Terus seret pisau palet hingga kehalusan minimal ${STUDIO_MIX_THRESHOLD}% (${paintStats.uniformity}%).`
+                        : `Keep dragging the palette knife across the paint until smoothness reaches ${STUDIO_MIX_THRESHOLD}% (currently ${paintStats.uniformity}%).`
+                      : locale === 'id'
+                        ? 'Teteskan 2 pigmen atau lebih lalu seret pisau palet untuk menemukan nama & kode warnanya!'
+                        : 'Squeeze 2 or more pigments and drag the palette knife to reveal your custom color name & HEX!'}
+                  </p>
+                </div>
+              ) : (
+                <div className="cz-discovery-revealed">
+                  <div className="cz-discovery-swatch-row">
+                    <div
+                      className="cz-discovery-swatch"
+                      style={{ backgroundColor: revealedHex }}
+                      aria-hidden="true"
+                    />
+                    <div>
+                      <strong className="cz-discovery-name">{closestNamedColor.name}</strong>
+                      <div className="cz-discovery-hex-row">
+                        <code data-testid="discovery-hex">{revealedHex}</code>
+                        <button
+                          type="button"
+                          className="cz-copy-inline-btn"
+                          onClick={() => handleCopyHex(revealedHex)}
+                        >
+                          {locale === 'id' ? 'Salin' : 'Copy'}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  {!tossedSinceWipe && recipeMix && recipeMix.ratios.length > 0 && (
+                    <div className="cz-ratio-pills" aria-label={locale === 'id' ? 'Komposisi pigmen' : 'Pigment ratios'}>
+                      {recipeMix.ratios.map((r) => (
+                        <span key={r.pigmentId} className="cz-ratio-pill">
+                          <i style={{ backgroundColor: PIGMENTS[r.pigmentId].hex }} aria-hidden="true" />
+                          {PIGMENTS[r.pigmentId].name[locale]} {r.percent}%
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
+                  {colorEducation && (
+                    <div className="cz-education-note">
+                      <span className="cz-education-badge">{colorEducation.roleLabel}</span>
+                      <p>{colorEducation.lesson}</p>
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    className="cz-save-swatch-btn"
+                    onClick={handleSaveToSwatchBook}
+                  >
+                    {locale === 'id' ? 'Simpan ke Buku Swatch' : 'Save to Swatch Book'}
+                  </button>
+                </div>
+              )}
+            </div>
+          ) : (
             <ChallengePanel
               locale={locale}
               tier={tier}
               challenge={activeChallenge}
               stats={saveState.challengeStats}
-              canSubmit={isMixComplete}
+              canSubmit={
+                paintStats.hasPaint &&
+                paintStats.uniformity >= CHALLENGE_SUBMIT_THRESHOLD &&
+                Boolean(paintStats.averageHex)
+              }
               lastResult={lastResult}
               onChangeTier={handleChangeTier}
-              onSelectChallenge={selectChallenge}
+              onSelectChallenge={handleSelectChallenge}
               onCheckMix={handleCheckMix}
               onNextChallenge={handleNextChallenge}
-              onStartRefine={() => setLastResult(null)}
+              onStartRefine={handleStartRefine}
             />
-          ) : (
-            <div className="cz-discovery-card">
-              <h2>{locale === 'id' ? 'Hasil Warna' : 'Color Discovery'}</h2>
-              {isMixComplete && targetMix && closestColor && education ? (
-                <>
-                  <div
-                    className="cz-discovery-swatch"
-                    style={{ backgroundColor: targetMix.hex }}
-                  >
-                    <button
-                      type="button"
-                      className="cz-hex-btn"
-                      data-testid="discovery-hex"
-                      onClick={() => handleCopyHex(targetMix.hex)}
-                    >
-                      {copiedNotice === targetMix.hex
-                        ? locale === 'id'
-                          ? 'Tersalin!'
-                          : 'Copied!'
-                        : targetMix.hex}
-                    </button>
-                  </div>
-                  <div>
-                    <h3>{closestColor.name}</h3>
-                    <small>
-                      RGB({targetMix.rgb.join(', ')}) · HSL({rgbToHsl(targetMix.rgb).h}°,{' '}
-                      {rgbToHsl(targetMix.rgb).s}%, {rgbToHsl(targetMix.rgb).l}%)
-                    </small>
-                  </div>
-
-                  <ul className="cz-recipe-list">
-                    {targetMix.ratios.map((r) => (
-                      <li key={r.pigmentId}>
-                        <span>{PIGMENTS[r.pigmentId].name[locale]}</span>
-                        <strong>{r.percent}% ({r.parts}×)</strong>
-                      </li>
-                    ))}
-                  </ul>
-
-                  <div className="cz-theory-box">
-                    <strong>
-                      {education.roleLabel} ·{' '}
-                      {education.temperature === 'warm'
-                        ? locale === 'id'
-                          ? 'Hangat'
-                          : 'Warm'
-                        : education.temperature === 'cool'
-                          ? locale === 'id'
-                            ? 'Sejuk'
-                            : 'Cool'
-                          : locale === 'id'
-                            ? 'Netral'
-                            : 'Neutral'}
-                    </strong>
-                    <span>{education.lesson}</span>
-                  </div>
-
-                  <button
-                    type="button"
-                    className="cz-btn-primary"
-                    onClick={handleSaveSwatch}
-                  >
-                    {locale === 'id' ? 'Simpan ke Buku Warna' : 'Save to Swatch Book'}
-                  </button>
-                  {saveNotice && <small>{saveNotice}</small>}
-                </>
-              ) : (
-                <p className="cz-swatch-empty">
-                  {locale === 'id'
-                    ? 'Teteskan cat lalu aduk dengan pisau palet (atau klik Quick Mix) sampai 100% untuk melihat nama warna dan teorinya!'
-                    : 'Squeeze paint drops onto the slab and stir to 100% (or click Quick Mix) to reveal its name, HEX, and color science!'}
-                </p>
-              )}
-            </div>
           )}
         </aside>
       </div>
 
-      <SwatchBookPanel
-        locale={locale}
-        swatches={saveState.swatches}
-        palettes={saveState.palettes}
-        onLoadRecipe={handleLoadRecipe}
-        onToggleFavorite={(id) =>
-          updateSaveState((prev) => ({
-            ...prev,
-            swatches: prev.swatches.map((s) =>
-              s.id === id ? { ...s, favorite: !s.favorite } : s,
-            ),
-          }))
-        }
-        onDeleteSwatch={(id) =>
-          updateSaveState((prev) => ({
-            ...prev,
-            swatches: prev.swatches.filter((s) => s.id !== id),
-          }))
-        }
-        onCopyHex={handleCopyHex}
-      />
+      {mode === 'studio' && (
+        <SwatchBookPanel
+          locale={locale}
+          swatches={saveState.swatches}
+          palettes={saveState.palettes}
+          onLoadRecipe={handleLoadRecipe}
+          onUseAsPaint={handleUseSwatchAsPaint}
+          onToggleFavorite={handleToggleFavorite}
+          onDeleteSwatch={handleDeleteSwatch}
+          onCopyHex={handleCopyHex}
+        />
+      )}
     </div>
   );
 }

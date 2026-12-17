@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, fireEvent } from '@testing-library/react';
 import { createStorageAdapter } from '../../../src/core/storage';
 import {
   COLORMIXING_STORAGE_KEY,
@@ -13,6 +13,7 @@ import { analyzeColorEducation } from '../../../src/games/colormixing/colorTheor
 import { mixPigments } from '../../../src/games/colormixing/pigmentEngine';
 import { CHALLENGES } from '../../../src/games/colormixing/challenges';
 import { ChallengePanel } from '../../../src/games/colormixing/ChallengePanel';
+import { SwatchBookPanel } from '../../../src/games/colormixing/SwatchBookPanel';
 
 describe('Swatch Book store and ChallengePanel', () => {
   beforeEach(() => {
@@ -144,5 +145,35 @@ describe('Swatch Book store and ChallengePanel', () => {
     expect(screen.getByText(/90%/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /refine for 3★/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /next challenge/i })).toBeInTheDocument();
+  });
+
+  it('lets user load a saved swatch onto the mixing slab via Use as Paint', () => {
+    const onUseAsPaint = vi.fn();
+    render(
+      <SwatchBookPanel
+        locale="en"
+        swatches={[
+          {
+            id: 'sw-1',
+            hex: '#2E8B57',
+            name: 'Forest Mint',
+            recipe: { cobalt: 1, yellow: 1 },
+            palette: 'Studio',
+            favorite: false,
+            createdAt: 10,
+          },
+        ]}
+        palettes={['Studio']}
+        onLoadRecipe={vi.fn()}
+        onUseAsPaint={onUseAsPaint}
+        onToggleFavorite={vi.fn()}
+        onDeleteSwatch={vi.fn()}
+        onCopyHex={vi.fn()}
+      />,
+    );
+
+    const useBtn = screen.getByRole('button', { name: /use as paint/i });
+    fireEvent.click(useBtn);
+    expect(onUseAsPaint).toHaveBeenCalledWith('#2E8B57', 'Forest Mint');
   });
 });
