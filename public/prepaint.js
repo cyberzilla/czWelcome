@@ -20,6 +20,21 @@
     if (typeof snap.presetBg === 'string' && snap.presetBg) {
       root.style.setProperty('--cz-prepaint-bg', snap.presetBg);
     }
+    if (typeof snap.accentColor === 'string' && /^#[0-9A-Fa-f]{6}$/.test(snap.accentColor)) {
+      root.style.setProperty('--cz-accent', snap.accentColor);
+    }
+    if (typeof snap.tabTitle === 'string' && snap.tabTitle.trim()) {
+      document.title = snap.tabTitle.trim().slice(0, 80);
+    }
+    if (typeof snap.faviconHref === 'string' && snap.faviconHref) {
+      let icon = document.querySelector("link[rel='icon']");
+      if (!icon && document.head) {
+        icon = document.createElement('link');
+        icon.setAttribute('rel', 'icon');
+        document.head.appendChild(icon);
+      }
+      if (icon) icon.setAttribute('href', snap.faviconHref);
+    }
   } catch {
     // Ignore corrupted prepaint snapshot so New Tab startup never fails
   }

@@ -3,13 +3,16 @@ import {
   DEFAULT_SETTINGS,
   createStorageAdapter,
   isValidSettings,
+  migrateSettings,
   syncPaintSnapshot,
 } from '../../src/core/storage';
-import { detectDefaultLocale, t } from '../../src/core/i18n';
+import { TRANSLATIONS, detectDefaultLocale, t } from '../../src/core/i18n';
+import { applyTabAppearance, renderEmojiFaviconDataUri } from '../../src/newtab/tabAppearance';
 
-describe('storage and i18n core', () => {
+describe('storage, v2 migration, tab appearance, and i18n core', () => {
   beforeEach(() => {
     window.localStorage.clear();
+    document.title = 'Initial';
   });
 
   it('reads and writes via localStorage when chrome storage is unavailable', async () => {
@@ -21,17 +24,20 @@ describe('storage and i18n core', () => {
     expect(await adapter.get('test_key', { ok: false })).toEqual({ ok: false });
   });
 
-  it('falls back to DEFAULT_SETTINGS when localStorage has corrupted JSON or invalid schema version', async () => {
+  it('falls back to DEFAULT_SETTINGS when localStorage has corrupted JSON or invalid schema', async () => {
     const adapter = createStorageAdapter(undefined);
-    window.localStorage.setItem('czw_settings_v1', '{bad');
-    expect(await adapter.get('czw_settings_v1', DEFAULT_SETTINGS, isValidSettings)).toEqual(DEFAULT_SETTINGS);
+    window.localStorage.setItem('czw_settings_v2', '{bad');
+    expect(await adapter.get('czw_settings_v2', DEFAULT_SETTINGS, isValidSettings)).toEqual(
+      DEFAULT_SETTINGS,
+    );
 
-    window.localStorage.setItem('czw_settings_v1', JSON.stringify({ version: 99 }));
-    expect(await adapter.get('czw_settings_v1', DEFAULT_SETTINGS, isValidSettings)).toEqual(DEFAULT_SETTINGS);
+    window.localStorage.setItem('czw_settings_v2', JSON.stringify({ version: 99 }));
+    expect(await adapter.get('czw_settings_v2', DEFAULT_SETTINGS, isValidSettings)).toEqual(
+      DEFAULT_SETTINGS,
+    );
 
-    // Reject partial nested objects and unsafe customUrl
     expect(isValidSettings({ ...DEFAULT_SETTINGS, background: {} })).toBe(false);
-    expect(isValidSettings({ ...DEFAULT_SETTINGS, hub: { shortcutVisible: true } })).toBe(false);
+    expect(isValidSettings({ ...DEFAULT_SETTINGS, tab: {} })).toBe(false);
     expect(
       isValidSettings({
         ...DEFAULT_SETTINGS,
@@ -48,6 +54,31 @@ describe('storage and i18n core', () => {
         },
       }),
     ).toBe(false);
+  });
+
+  it('migrates legacy v1 settings into v2 cleanly', () => {
+    const legacyV1 = {
+      version: 1,
+      locale: 'id',
+      themeMode: 'dark',
+      background: { kind: 'preset', presetId: 'starry-night', customUrl: '', blurPx: 12, dimPercent: 40 },
+      clock: { style: 'analog', hour24: false, showSeconds: true, userName: 'Nadia' },
+      search: { enabled: true, engineId: 'duckduckgo', customUrlTemplate: '', openInNewTab: true },
+      quickLinks: { columns: 6, faviconProxy: true },
+      weather: { enabled: false, unit: 'F', city: 'Bali', lat: -8.65, lon: 115.22 },
+      widgets: { notesEnabled: true, pomodoroEnabled: true, quotesEnabled: false },
+      hub: { shortcutVisible: true, shortcutPosition: 'bottom-right' },
+      customCss: '.test { opacity: 1; }',
+    };
+
+    const migrated = migrateSettings(legacyV1);
+    expect(migrated.version).toBe(2);
+    expect(migrated.locale).toBe('id');
+    expect(migrated.background.presetId).toBe('starry-night');
+    expect(migrated.clock.userName).toBe('Nadia');
+    expect(migrated.quotes.enabled).toBe(false);
+    expect(migrated.tab.title).toBe(DEFAULT_SETTINGS.tab.title);
+    expect(isValidSettings(migrated)).toBe(true);
   });
 
   it('prefers injected chrome.storage.local area when available', async () => {
@@ -67,32 +98,43 @@ describe('storage and i18n core', () => {
     };
 
     const adapter = createStorageAdapter(mockChromeArea);
-    await adapter.set('czw_settings_v1', DEFAULT_SETTINGS);
+    await adapter.set('czw_settings_v2', DEFAULT_SETTINGS);
     expect(mockChromeArea.set).toHaveBeenCalledTimes(1);
-    const loaded = await adapter.get('czw_settings_v1', DEFAULT_SETTINGS, isValidSettings);
+    const loaded = await adapter.get('czw_settings_v2', DEFAULT_SETTINGS, isValidSettings);
     expect(loaded).toEqual(DEFAULT_SETTINGS);
   });
 
-  it('writes prepaint snapshot to localStorage synchronously', () => {
-    syncPaintSnapshot(DEFAULT_SETTINGS);
-    const raw = window.localStorage.getItem('czw_paint_v1');
-    expect(raw).not.toBeNull();
-    const parsed = JSON.parse(raw!);
-    expect(parsed).toMatchObject({
-      themeMode: DEFAULT_SETTINGS.themeMode,
-      presetId: DEFAULT_SETTINGS.background.presetId,
-      blurPx: DEFAULT_SETTINGS.background.blurPx,
-      dimPercent: DEFAULT_SETTINGS.background.dimPercent,
-    });
+  it('writes prepaint snapshot including custom tab title/favicon and applies tab appearance', () => {
+    const customSettings = {
+      ...DEFAULT_SETTINGS,
+      tab: {
+        title: 'Studio Belajar Alya',
+        faviconKind: 'emoji' as const,
+        faviconEmoji: '🚀',
+        faviconUrl: '',
+      },
+    };
+    syncPaintSnapshot(customSettings);
+    const parsed = JSON.parse(window.localStorage.getItem('czw_paint_v1')!);
+    expect(parsed.tabTitle).toBe('Studio Belajar Alya');
+    expect(parsed.faviconHref).toContain('data:image/svg+xml');
+
+    applyTabAppearance(customSettings.tab, document);
+    expect(document.title).toBe('Studio Belajar Alya');
+    const iconLink = document.querySelector('link[rel="icon"]') as HTMLLinkElement | null;
+    expect(iconLink?.href).toContain('data:image/svg+xml');
+    expect(renderEmojiFaviconDataUri('🎨')).toContain('data:image/svg+xml');
   });
 
-  it('detects default locale and translates bilingual strings', () => {
+  it('detects default locale, translates bilingual strings, and contains zero em dashes (R-02)', () => {
     expect(detectDefaultLocale('id-ID')).toBe('id');
     expect(detectDefaultLocale('en-US')).toBe('en');
-    const idMorning = t('id', 'greeting.morning');
-    const enMorning = t('en', 'greeting.morning');
-    expect(idMorning.length).toBeGreaterThan(0);
-    expect(enMorning.length).toBeGreaterThan(0);
-    expect(idMorning).not.toBe(enMorning);
+    expect(t('id', 'greeting.morning')).not.toBe(t('en', 'greeting.morning'));
+
+    for (const dict of [TRANSLATIONS.en, TRANSLATIONS.id]) {
+      for (const value of Object.values(dict)) {
+        expect(value).not.toContain('—');
+      }
+    }
   });
 });

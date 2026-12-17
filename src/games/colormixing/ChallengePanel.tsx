@@ -115,8 +115,8 @@ export function ChallengePanel({
               {lastResult.passed
                 ? `${'★'.repeat(lastResult.stars)}${'☆'.repeat(3 - lastResult.stars)}`
                 : locale === 'id'
-                  ? 'Belum pas — coba lagi!'
-                  : 'Not quite yet — adjust and try again!'}
+                  ? 'Belum pas, coba lagi!'
+                  : 'Not quite yet, adjust and try again!'}
             </span>
           </div>
 

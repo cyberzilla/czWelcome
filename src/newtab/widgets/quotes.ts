@@ -92,8 +92,8 @@ const CURATED_QUOTES: QuoteEntry[] = [
   },
   {
     text: {
-      en: 'Notice the light, notice the shadows—both make the picture whole.',
-      id: 'Perhatikan cahaya dan bayangan—keduanya membuat gambar menjadi utuh.',
+      en: 'Notice the light, notice the shadows: both make the picture whole.',
+      id: 'Perhatikan cahaya dan bayangan, keduanya membuat gambar menjadi utuh.',
     },
     author: 'czWelcome',
   },

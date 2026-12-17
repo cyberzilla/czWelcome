@@ -2,32 +2,88 @@ export type Locale = 'id' | 'en';
 
 export type ThemeMode = 'auto' | 'light' | 'dark';
 
+export type FontPresetId = 'sans' | 'editorial' | 'rounded' | 'mono' | 'custom';
+
+export type UnsplashCollection =
+  | 'nature'
+  | 'minimal'
+  | 'mountains'
+  | 'ocean'
+  | 'night'
+  | 'architecture';
+
+export type BackgroundRotation = 'tab' | 'hour' | 'day' | 'pause';
+
+export type QuoteRotation = 'tab' | 'hour' | 'day';
+
 export interface AppSettings {
-  version: 1;
+  version: 2;
   locale: Locale;
   themeMode: ThemeMode;
+  tab: {
+    title: string;
+    faviconKind: 'default' | 'emoji' | 'url';
+    faviconEmoji: string;
+    faviconUrl: string;
+  };
+  appearance: {
+    fontPreset: FontPresetId;
+    customFontFamily: string;
+    accentColor: string;
+    clockScale: number;
+    textShadow: number;
+    glassOpacity: number;
+    glassBlur: number;
+    animationsEnabled: boolean;
+    hideSettingsButton: boolean;
+  };
+  layout: {
+    maxWidthPx: number;
+    verticalAlign: 'top' | 'center' | 'bottom';
+    elementGapPx: number;
+  };
   background: {
-    kind: 'preset' | 'url' | 'local';
+    kind: 'preset' | 'unsplash' | 'url' | 'local';
     presetId: string;
+    unsplashCollection: UnsplashCollection;
+    unsplashAccessKey: string;
+    unsplashQuery: string;
+    unsplashIndex: number;
+    rotation: BackgroundRotation;
     customUrl: string;
     blurPx: number;
     dimPercent: number;
+    motionEnabled: boolean;
+    parallaxStrength: number;
+    showCredit: boolean;
     localRevision?: number;
   };
   clock: {
+    enabled: boolean;
     style: 'digital' | 'analog';
     hour24: boolean;
     showSeconds: boolean;
+    showDate: boolean;
+    dateFormat: 'full' | 'short' | 'numeric';
+    showGreeting: boolean;
+    customGreeting: string;
     userName: string;
+    timezone: string;
   };
   search: {
     enabled: boolean;
     engineId: string;
     customUrlTemplate: string;
     openInNewTab: boolean;
+    placeholderOverride: string;
   };
   quickLinks: {
+    enabled: boolean;
     columns: number;
+    tileShape: 'squircle' | 'circle' | 'rounded' | 'square';
+    tileSize: 'sm' | 'md' | 'lg';
+    showLabels: boolean;
+    openInNewTab: boolean;
     faviconProxy: boolean;
   };
   weather: {
@@ -36,6 +92,14 @@ export interface AppSettings {
     city: string;
     lat: number | null;
     lon: number | null;
+  };
+  quotes: {
+    enabled: boolean;
+    source: 'curated' | 'custom' | 'url';
+    customQuotesText: string;
+    remoteUrl: string;
+    rotation: QuoteRotation;
+    showAuthor: boolean;
   };
   widgets: {
     notesEnabled: boolean;

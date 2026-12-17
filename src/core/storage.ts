@@ -1,43 +1,88 @@
 import { detectDefaultLocale } from './i18n';
+import { resolveFaviconHref } from '../newtab/tabAppearance';
 import type { AppSettings, ChromeStorageArea, StorageAdapter } from './types';
 
-export const SETTINGS_STORAGE_KEY = 'czw_settings_v1';
+export const SETTINGS_STORAGE_KEY = 'czw_settings_v2';
+export const LEGACY_SETTINGS_KEY_V1 = 'czw_settings_v1';
 export const PAINT_SNAPSHOT_KEY = 'czw_paint_v1';
 
 export const PRESET_GRADIENTS: Record<string, string> = {
-  'dawn-mist': 'linear-gradient(145deg, #2d3a5a 0%, #7d6b91 52%, #e8a87c 100%)',
-  'ocean-calm': 'linear-gradient(145deg, #102542 0%, #1d4e78 52%, #4a7c9b 100%)',
-  'alpine-dusk': 'linear-gradient(145deg, #1b2234 0%, #3d405b 50%, #81b29a 100%)',
+  'dawn-mist': 'linear-gradient(145deg, #2b3248 0%, #6d597a 52%, #e59866 100%)',
+  'ocean-calm': 'linear-gradient(145deg, #0f2035 0%, #1d4e78 52%, #3d7b99 100%)',
+  'alpine-dusk': 'linear-gradient(145deg, #1b2234 0%, #3d405b 50%, #6f9e88 100%)',
   'starry-night': 'linear-gradient(145deg, #090d16 0%, #162447 55%, #1f4068 100%)',
   'forest-canopy': 'linear-gradient(145deg, #14281d 0%, #2d5a3f 54%, #6a994e 100%)',
-  'warm-paper': 'linear-gradient(145deg, #ede4d4 0%, #dfd3be 55%, #c9b99b 100%)',
+  'warm-paper': 'linear-gradient(145deg, #f0e7d8 0%, #dfd3be 55%, #cbb89d 100%)',
 };
 
 export const DEFAULT_SETTINGS: AppSettings = {
-  version: 1,
+  version: 2,
   locale: detectDefaultLocale(),
   themeMode: 'auto',
+  tab: {
+    title: 'New Tab · czWelcome',
+    faviconKind: 'default',
+    faviconEmoji: '🎨',
+    faviconUrl: '',
+  },
+  appearance: {
+    fontPreset: 'sans',
+    customFontFamily: '',
+    accentColor: '#f59e0b',
+    clockScale: 1,
+    textShadow: 28,
+    glassOpacity: 18,
+    glassBlur: 18,
+    animationsEnabled: true,
+    hideSettingsButton: false,
+  },
+  layout: {
+    maxWidthPx: 760,
+    verticalAlign: 'center',
+    elementGapPx: 22,
+  },
   background: {
-    kind: 'preset',
+    kind: 'unsplash',
     presetId: 'ocean-calm',
+    unsplashCollection: 'nature',
+    unsplashAccessKey: '',
+    unsplashQuery: '',
+    unsplashIndex: 0,
+    rotation: 'tab',
     customUrl: '',
-    blurPx: 6,
+    blurPx: 4,
     dimPercent: 25,
+    motionEnabled: true,
+    parallaxStrength: 16,
+    showCredit: true,
+    localRevision: 0,
   },
   clock: {
+    enabled: true,
     style: 'digital',
     hour24: true,
     showSeconds: false,
+    showDate: true,
+    dateFormat: 'full',
+    showGreeting: true,
+    customGreeting: '',
     userName: '',
+    timezone: '',
   },
   search: {
     enabled: true,
     engineId: 'google',
     customUrlTemplate: '',
     openInNewTab: false,
+    placeholderOverride: '',
   },
   quickLinks: {
+    enabled: true,
     columns: 4,
+    tileShape: 'squircle',
+    tileSize: 'md',
+    showLabels: true,
+    openInNewTab: false,
     faviconProxy: false,
   },
   weather: {
@@ -46,6 +91,14 @@ export const DEFAULT_SETTINGS: AppSettings = {
     city: '',
     lat: null,
     lon: null,
+  },
+  quotes: {
+    enabled: true,
+    source: 'curated',
+    customQuotesText: '',
+    remoteUrl: '',
+    rotation: 'day',
+    showAuthor: true,
   },
   widgets: {
     notesEnabled: false,
@@ -78,40 +131,125 @@ export function isSafeHttpUrl(raw: string): boolean {
   }
 }
 
+export function isSafeUrlList(raw: string): boolean {
+  const lines = raw
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  return lines.every((line) => isSafeHttpUrl(line));
+}
+
+export function isValidHexColor(raw: string): boolean {
+  return /^#[0-9A-Fa-f]{6}$/.test(raw.trim());
+}
+
 export function isValidSettings(value: unknown): value is AppSettings {
-  if (!isObject(value) || value.version !== 1) return false;
+  if (!isObject(value) || value.version !== 2) return false;
   if (value.locale !== 'id' && value.locale !== 'en') return false;
   if (value.themeMode !== 'auto' && value.themeMode !== 'light' && value.themeMode !== 'dark') {
     return false;
   }
 
-  const { background, clock, search, quickLinks, weather, widgets, hub, customCss } = value;
-  if (!isObject(background) || !isObject(clock) || !isObject(search) || !isObject(quickLinks)) {
-    return false;
-  }
-  if (!isObject(weather) || !isObject(widgets) || !isObject(hub) || typeof customCss !== 'string') {
-    return false;
-  }
+  const { tab, appearance, layout, background, clock, search, quickLinks, weather, quotes, widgets, hub, customCss } =
+    value;
 
   if (
-    (background.kind !== 'preset' && background.kind !== 'url' && background.kind !== 'local') ||
-    typeof background.presetId !== 'string' ||
-    typeof background.customUrl !== 'string' ||
-    !isFiniteInRange(background.blurPx, 0, 24) ||
-    !isFiniteInRange(background.dimPercent, 0, 80) ||
-    (background.localRevision !== undefined && !isFiniteInRange(background.localRevision, 0, Number.MAX_SAFE_INTEGER))
+    !isObject(tab) ||
+    !isObject(appearance) ||
+    !isObject(layout) ||
+    !isObject(background) ||
+    !isObject(clock) ||
+    !isObject(search) ||
+    !isObject(quickLinks) ||
+    !isObject(weather) ||
+    !isObject(quotes) ||
+    !isObject(widgets) ||
+    !isObject(hub) ||
+    typeof customCss !== 'string'
   ) {
     return false;
   }
-  if (background.customUrl.trim() !== '' && !isSafeHttpUrl(background.customUrl)) {
+
+  if (
+    typeof tab.title !== 'string' ||
+    (tab.faviconKind !== 'default' && tab.faviconKind !== 'emoji' && tab.faviconKind !== 'url') ||
+    typeof tab.faviconEmoji !== 'string' ||
+    typeof tab.faviconUrl !== 'string' ||
+    (tab.faviconUrl.trim() !== '' && !isSafeHttpUrl(tab.faviconUrl))
+  ) {
     return false;
   }
 
   if (
+    (appearance.fontPreset !== 'sans' &&
+      appearance.fontPreset !== 'editorial' &&
+      appearance.fontPreset !== 'rounded' &&
+      appearance.fontPreset !== 'mono' &&
+      appearance.fontPreset !== 'custom') ||
+    typeof appearance.customFontFamily !== 'string' ||
+    typeof appearance.accentColor !== 'string' ||
+    !isValidHexColor(appearance.accentColor) ||
+    !isFiniteInRange(appearance.clockScale, 0.6, 1.8) ||
+    !isFiniteInRange(appearance.textShadow, 0, 80) ||
+    !isFiniteInRange(appearance.glassOpacity, 0, 90) ||
+    !isFiniteInRange(appearance.glassBlur, 0, 32) ||
+    typeof appearance.animationsEnabled !== 'boolean' ||
+    typeof appearance.hideSettingsButton !== 'boolean'
+  ) {
+    return false;
+  }
+
+  if (
+    !isFiniteInRange(layout.maxWidthPx, 520, 1200) ||
+    (layout.verticalAlign !== 'top' && layout.verticalAlign !== 'center' && layout.verticalAlign !== 'bottom') ||
+    !isFiniteInRange(layout.elementGapPx, 8, 48)
+  ) {
+    return false;
+  }
+
+  if (
+    (background.kind !== 'preset' &&
+      background.kind !== 'unsplash' &&
+      background.kind !== 'url' &&
+      background.kind !== 'local') ||
+    typeof background.presetId !== 'string' ||
+    (background.unsplashCollection !== 'nature' &&
+      background.unsplashCollection !== 'minimal' &&
+      background.unsplashCollection !== 'mountains' &&
+      background.unsplashCollection !== 'ocean' &&
+      background.unsplashCollection !== 'night' &&
+      background.unsplashCollection !== 'architecture') ||
+    typeof background.unsplashAccessKey !== 'string' ||
+    typeof background.unsplashQuery !== 'string' ||
+    !isFiniteInRange(background.unsplashIndex, 0, 10000) ||
+    (background.rotation !== 'tab' &&
+      background.rotation !== 'hour' &&
+      background.rotation !== 'day' &&
+      background.rotation !== 'pause') ||
+    typeof background.customUrl !== 'string' ||
+    (background.customUrl.trim() !== '' && !isSafeUrlList(background.customUrl)) ||
+    !isFiniteInRange(background.blurPx, 0, 24) ||
+    !isFiniteInRange(background.dimPercent, 0, 80) ||
+    typeof background.motionEnabled !== 'boolean' ||
+    !isFiniteInRange(background.parallaxStrength, 0, 40) ||
+    typeof background.showCredit !== 'boolean' ||
+    (background.localRevision !== undefined &&
+      !isFiniteInRange(background.localRevision, 0, Number.MAX_SAFE_INTEGER))
+  ) {
+    return false;
+  }
+
+  if (
+    typeof clock.enabled !== 'boolean' ||
     (clock.style !== 'digital' && clock.style !== 'analog') ||
     typeof clock.hour24 !== 'boolean' ||
     typeof clock.showSeconds !== 'boolean' ||
-    typeof clock.userName !== 'string'
+    typeof clock.showDate !== 'boolean' ||
+    (clock.dateFormat !== 'full' && clock.dateFormat !== 'short' && clock.dateFormat !== 'numeric') ||
+    typeof clock.showGreeting !== 'boolean' ||
+    typeof clock.customGreeting !== 'string' ||
+    typeof clock.userName !== 'string' ||
+    typeof clock.timezone !== 'string'
   ) {
     return false;
   }
@@ -120,12 +258,24 @@ export function isValidSettings(value: unknown): value is AppSettings {
     typeof search.enabled !== 'boolean' ||
     typeof search.engineId !== 'string' ||
     typeof search.customUrlTemplate !== 'string' ||
-    typeof search.openInNewTab !== 'boolean'
+    typeof search.openInNewTab !== 'boolean' ||
+    typeof search.placeholderOverride !== 'string'
   ) {
     return false;
   }
 
-  if (!isFiniteInRange(quickLinks.columns, 4, 8) || typeof quickLinks.faviconProxy !== 'boolean') {
+  if (
+    typeof quickLinks.enabled !== 'boolean' ||
+    !isFiniteInRange(quickLinks.columns, 4, 8) ||
+    (quickLinks.tileShape !== 'squircle' &&
+      quickLinks.tileShape !== 'circle' &&
+      quickLinks.tileShape !== 'rounded' &&
+      quickLinks.tileShape !== 'square') ||
+    (quickLinks.tileSize !== 'sm' && quickLinks.tileSize !== 'md' && quickLinks.tileSize !== 'lg') ||
+    typeof quickLinks.showLabels !== 'boolean' ||
+    typeof quickLinks.openInNewTab !== 'boolean' ||
+    typeof quickLinks.faviconProxy !== 'boolean'
+  ) {
     return false;
   }
 
@@ -137,6 +287,18 @@ export function isValidSettings(value: unknown): value is AppSettings {
     typeof weather.city !== 'string' ||
     !validLat ||
     !validLon
+  ) {
+    return false;
+  }
+
+  if (
+    typeof quotes.enabled !== 'boolean' ||
+    (quotes.source !== 'curated' && quotes.source !== 'custom' && quotes.source !== 'url') ||
+    typeof quotes.customQuotesText !== 'string' ||
+    typeof quotes.remoteUrl !== 'string' ||
+    (quotes.remoteUrl.trim() !== '' && !isSafeHttpUrl(quotes.remoteUrl)) ||
+    (quotes.rotation !== 'tab' && quotes.rotation !== 'hour' && quotes.rotation !== 'day') ||
+    typeof quotes.showAuthor !== 'boolean'
   ) {
     return false;
   }
@@ -159,14 +321,108 @@ export function isValidSettings(value: unknown): value is AppSettings {
   return true;
 }
 
+export function migrateSettings(raw: unknown): AppSettings {
+  if (isValidSettings(raw)) return raw;
+  if (!isObject(raw)) return DEFAULT_SETTINGS;
+
+  if (raw.version === 1) {
+    const bg = isObject(raw.background) ? raw.background : {};
+    const cl = isObject(raw.clock) ? raw.clock : {};
+    const sr = isObject(raw.search) ? raw.search : {};
+    const ql = isObject(raw.quickLinks) ? raw.quickLinks : {};
+    const wt = isObject(raw.weather) ? raw.weather : {};
+    const wd = isObject(raw.widgets) ? raw.widgets : {};
+    const hb = isObject(raw.hub) ? raw.hub : {};
+
+    const quotesEnabled =
+      typeof wd.quotesEnabled === 'boolean' ? wd.quotesEnabled : DEFAULT_SETTINGS.quotes.enabled;
+
+    const candidate: AppSettings = {
+      ...DEFAULT_SETTINGS,
+      locale: raw.locale === 'id' || raw.locale === 'en' ? raw.locale : DEFAULT_SETTINGS.locale,
+      themeMode:
+        raw.themeMode === 'auto' || raw.themeMode === 'light' || raw.themeMode === 'dark'
+          ? raw.themeMode
+          : DEFAULT_SETTINGS.themeMode,
+      background: {
+        ...DEFAULT_SETTINGS.background,
+        kind:
+          bg.kind === 'preset' || bg.kind === 'url' || bg.kind === 'local'
+            ? bg.kind
+            : DEFAULT_SETTINGS.background.kind,
+        presetId:
+          typeof bg.presetId === 'string' ? bg.presetId : DEFAULT_SETTINGS.background.presetId,
+        customUrl:
+          typeof bg.customUrl === 'string' && isSafeUrlList(bg.customUrl)
+            ? bg.customUrl
+            : '',
+        blurPx: isFiniteInRange(bg.blurPx, 0, 24)
+          ? bg.blurPx
+          : DEFAULT_SETTINGS.background.blurPx,
+        dimPercent: isFiniteInRange(bg.dimPercent, 0, 80)
+          ? bg.dimPercent
+          : DEFAULT_SETTINGS.background.dimPercent,
+        localRevision: isFiniteInRange(bg.localRevision, 0, Number.MAX_SAFE_INTEGER)
+          ? bg.localRevision
+          : 0,
+      },
+      clock: {
+        ...DEFAULT_SETTINGS.clock,
+        style: cl.style === 'digital' || cl.style === 'analog' ? cl.style : 'digital',
+        hour24: typeof cl.hour24 === 'boolean' ? cl.hour24 : true,
+        showSeconds: typeof cl.showSeconds === 'boolean' ? cl.showSeconds : false,
+        userName: typeof cl.userName === 'string' ? cl.userName : '',
+      },
+      search: {
+        ...DEFAULT_SETTINGS.search,
+        enabled: typeof sr.enabled === 'boolean' ? sr.enabled : true,
+        engineId: typeof sr.engineId === 'string' ? sr.engineId : 'google',
+        customUrlTemplate: typeof sr.customUrlTemplate === 'string' ? sr.customUrlTemplate : '',
+        openInNewTab: typeof sr.openInNewTab === 'boolean' ? sr.openInNewTab : false,
+      },
+      quickLinks: {
+        ...DEFAULT_SETTINGS.quickLinks,
+        columns: isFiniteInRange(ql.columns, 4, 8) ? ql.columns : 4,
+        faviconProxy: typeof ql.faviconProxy === 'boolean' ? ql.faviconProxy : false,
+      },
+      weather: {
+        enabled: typeof wt.enabled === 'boolean' ? wt.enabled : true,
+        unit: wt.unit === 'C' || wt.unit === 'F' ? wt.unit : 'C',
+        city: typeof wt.city === 'string' ? wt.city : '',
+        lat: wt.lat === null || isFiniteInRange(wt.lat, -90, 90) ? wt.lat : null,
+        lon: wt.lon === null || isFiniteInRange(wt.lon, -180, 180) ? wt.lon : null,
+      },
+      quotes: {
+        ...DEFAULT_SETTINGS.quotes,
+        enabled: quotesEnabled,
+      },
+      widgets: {
+        notesEnabled: typeof wd.notesEnabled === 'boolean' ? wd.notesEnabled : false,
+        pomodoroEnabled: typeof wd.pomodoroEnabled === 'boolean' ? wd.pomodoroEnabled : false,
+        quotesEnabled,
+      },
+      hub: {
+        shortcutVisible: typeof hb.shortcutVisible === 'boolean' ? hb.shortcutVisible : true,
+        shortcutPosition:
+          hb.shortcutPosition === 'bottom-left' || hb.shortcutPosition === 'bottom-right'
+            ? hb.shortcutPosition
+            : 'bottom-left',
+      },
+      customCss: typeof raw.customCss === 'string' ? raw.customCss : '',
+    };
+
+    return isValidSettings(candidate) ? candidate : DEFAULT_SETTINGS;
+  }
+
+  return DEFAULT_SETTINGS;
+}
+
 function resolveDefaultChromeStorage(): ChromeStorageArea | undefined {
   const g = globalThis as { chrome?: { storage?: { local?: ChromeStorageArea } } };
   return g.chrome?.storage?.local;
 }
 
-export function createStorageAdapter(
-  chromeStorage?: ChromeStorageArea,
-): StorageAdapter {
+export function createStorageAdapter(chromeStorage?: ChromeStorageArea): StorageAdapter {
   const area = arguments.length > 0 ? chromeStorage : resolveDefaultChromeStorage();
 
   return {
@@ -224,6 +480,22 @@ export function createStorageAdapter(
   };
 }
 
+export async function loadSettingsWithMigration(storage: StorageAdapter): Promise<AppSettings> {
+  const v2Raw = await storage.get<unknown>(SETTINGS_STORAGE_KEY, undefined);
+  if (isValidSettings(v2Raw)) {
+    return v2Raw;
+  }
+
+  const v1Raw = await storage.get<unknown>(LEGACY_SETTINGS_KEY_V1, undefined);
+  if (v1Raw !== undefined) {
+    const migrated = migrateSettings(v1Raw);
+    await storage.set(SETTINGS_STORAGE_KEY, migrated);
+    return migrated;
+  }
+
+  return DEFAULT_SETTINGS;
+}
+
 export function syncPaintSnapshot(settings: AppSettings): void {
   try {
     if (typeof window === 'undefined' || !window.localStorage) return;
@@ -234,6 +506,9 @@ export function syncPaintSnapshot(settings: AppSettings): void {
       presetBg,
       blurPx: settings.background.blurPx,
       dimPercent: settings.background.dimPercent,
+      accentColor: settings.appearance.accentColor,
+      tabTitle: settings.tab.title,
+      faviconHref: resolveFaviconHref(settings.tab),
     };
     window.localStorage.setItem(PAINT_SNAPSHOT_KEY, JSON.stringify(snapshot));
   } catch {

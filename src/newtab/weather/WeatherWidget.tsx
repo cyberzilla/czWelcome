@@ -77,7 +77,7 @@ export function WeatherWidget({
     return (
       <button type="button" className="cz-weather-pill" onClick={onOpenSettingsCity}>
         <span>⛅</span>
-        <span>{weather.city || '—'}</span>
+        <span>{weather.city || '...'}</span>
       </button>
     );
   }

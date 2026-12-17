@@ -96,20 +96,20 @@ export function generateChallengeHint(
   if (Math.abs(da) >= Math.abs(db)) {
     if (da > 0) {
       return locale === 'id'
-        ? 'Masih kurang hangat kemerahan — coba tambah Merah Karmin atau Magenta.'
-        : 'Needs a warmer red/magenta push — try Crimson Red or Magenta Rose.';
+        ? 'Masih kurang hangat kemerahan, coba tambah Merah Karmin atau Magenta.'
+        : 'Needs a warmer red/magenta push. Try Crimson Red or Magenta Rose.';
     }
     return locale === 'id'
-      ? 'Terlalu kemerahan — seimbangkan dengan nuansa Biru atau Kuning untuk menarik ke arah hijau/sejuk.'
-      : 'Too red/warm — shift cooler toward green by adding Cyan or Yellow + Blue.';
+      ? 'Terlalu kemerahan. Seimbangkan dengan Biru atau Kuning untuk menarik ke arah hijau.'
+      : 'Too red/warm. Shift cooler toward green by adding Cyan or Yellow + Blue.';
   }
 
   if (db > 0) {
     return locale === 'id'
-      ? 'Butuh lebih banyak unsur hangat kekuningan — tambah Kuning Kadmium atau Cokelat Sienna.'
-      : 'Needs more sunny yellow warmth — try adding Cadmium Yellow or Burnt Sienna.';
+      ? 'Butuh lebih banyak unsur hangat kekuningan. Tambah Kuning Kadmium atau Cokelat Sienna.'
+      : 'Needs more sunny yellow warmth. Try adding Cadmium Yellow or Burnt Sienna.';
   }
   return locale === 'id'
-    ? 'Terlalu kekuningan — tambahkan Biru Kobalt atau Biru Sian untuk menyejukkan warna.'
-    : 'Too yellow — add Cobalt Blue or Cerulean Cyan to shift cooler.';
+    ? 'Terlalu kekuningan. Tambahkan Biru Kobalt atau Biru Sian untuk menyejukkan warna.'
+    : 'Too yellow. Add Cobalt Blue or Cerulean Cyan to shift cooler.';
 }
