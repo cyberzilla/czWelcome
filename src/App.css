@@ -13,6 +13,7 @@
   position: relative;
   z-index: 1;
   min-height: 100dvh;
+  overflow-x: clip;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -604,9 +605,10 @@ html[dir='rtl'] .cz-newtab.is-settings-open .cz-topbar-actions {
 .cz-link-controls {
   position: absolute;
   top: 4px;
-  right: 4px;
+  inset-inline-end: 4px;
   display: flex;
-  gap: 4px;
+  justify-content: flex-end;
+  gap: 2px;
   opacity: 0.92;
   pointer-events: auto;
   transition: opacity 150ms ease;
@@ -1505,8 +1507,44 @@ html[data-theme='light'] .cz-hub-overlay::-webkit-scrollbar-thumb:hover {
 .cz-settings-group {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 14px;
   animation: czFadeIn 180ms ease both;
+}
+
+.cz-settings-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 18px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+html[data-theme='light'] .cz-settings-section {
+  border-color: rgba(15, 23, 42, 0.08);
+  background: rgba(255, 255, 255, 0.42);
+}
+
+.cz-section-title {
+  margin: 0 2px 2px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--cz-text-muted);
+}
+
+html[dir='rtl'] .cz-section-title {
+  letter-spacing: 0;
+  text-transform: none;
+  font-size: 0.8rem;
+}
+
+.cz-section-items {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
 }
 
 .cz-setting-row,
@@ -1969,5 +2007,10 @@ html[dir='rtl'] .cz-settings-drawer {
   }
   .cz-quicklinks-grid {
     grid-template-columns: repeat(3, minmax(64px, 1fr));
+  }
+  .cz-link-controls {
+    max-width: 90px;
+    flex-wrap: wrap;
+    gap: 0;
   }
 }

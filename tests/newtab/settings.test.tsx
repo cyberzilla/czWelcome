@@ -54,9 +54,15 @@ describe('Settings v2, Full Customizability, Expressive Motion, and Backup', () 
       />,
     );
 
-    // Tab 1: Theme & Motion -> Accent Color & Expressive Animations
+    // Tab 1: General & Look -> Animations, Font Family & Browser Tab Title
     fireEvent.click(screen.getByRole('checkbox', { name: /expressive ui animations/i }));
     expect(onUpdateSettings.mock.calls.at(-1)?.[0].appearance.animationsEnabled).toBe(false);
+
+    fireEvent.change(screen.getByLabelText(/font family/i), { target: { value: 'editorial' } });
+    expect(onUpdateSettings.mock.calls.at(-1)?.[0].appearance.fontPreset).toBe('editorial');
+
+    fireEvent.change(screen.getByLabelText(/browser tab title/i), { target: { value: 'Alya Workspace' } });
+    expect(onUpdateSettings.mock.calls.at(-1)?.[0].tab.title).toBe('Alya Workspace');
 
     // Tab 2: Background & Unsplash -> Collection & Blur
     fireEvent.click(screen.getByRole('button', { name: /background & unsplash/i }));
@@ -66,21 +72,23 @@ describe('Settings v2, Full Customizability, Expressive Motion, and Backup', () 
     fireEvent.change(screen.getByLabelText(/backdrop blur/i), { target: { value: '12' } });
     expect(onUpdateSettings.mock.calls.at(-1)?.[0].background.blurPx).toBe(12);
 
-    // Tab 3: Clock, Font & Tab -> Font Family & Browser Tab Title
-    fireEvent.click(screen.getByRole('button', { name: /clock, font & tab/i }));
-    fireEvent.change(screen.getByLabelText(/font family/i), { target: { value: 'editorial' } });
-    expect(onUpdateSettings.mock.calls.at(-1)?.[0].appearance.fontPreset).toBe('editorial');
-
-    fireEvent.change(screen.getByLabelText(/browser tab title/i), { target: { value: 'Alya Workspace' } });
-    expect(onUpdateSettings.mock.calls.at(-1)?.[0].tab.title).toBe('Alya Workspace');
+    // Tab 3: Clock & Greeting -> Clock Style
+    fireEvent.click(screen.getByRole('button', { name: /clock & greeting/i }));
+    fireEvent.change(screen.getByLabelText(/clock style/i), { target: { value: 'analog' } });
+    expect(onUpdateSettings.mock.calls.at(-1)?.[0].clock.style).toBe('analog');
 
     // Tab 5: Quotes & Widgets -> Remote Quote URL
     fireEvent.click(screen.getByRole('button', { name: /quotes & widgets/i }));
     fireEvent.change(screen.getByLabelText(/quotes source/i), { target: { value: 'url' } });
     expect(onUpdateSettings.mock.calls.at(-1)?.[0].quotes.source).toBe('url');
 
-    // Tab 6: Games & Backup -> Switching language updates localized QuranicQuotes URL
-    fireEvent.click(screen.getByRole('button', { name: /games & backup/i }));
+    // Tab 6: Games & System -> Edu Games shortcut visibility
+    fireEvent.click(screen.getByRole('button', { name: /games & system/i }));
+    fireEvent.click(screen.getByRole('checkbox', { name: /show edu games shortcut pill/i }));
+    expect(onUpdateSettings.mock.calls.at(-1)?.[0].hub.shortcutVisible).toBe(false);
+
+    // Switching language in General & Look updates localized QuranicQuotes URL
+    fireEvent.click(screen.getByRole('button', { name: /general & look/i }));
     fireEvent.change(screen.getByLabelText(/language/i), { target: { value: 'ar' } });
     expect(onUpdateSettings.mock.calls.at(-1)?.[0].locale).toBe('ar');
     expect(onUpdateSettings.mock.calls.at(-1)?.[0].quotes.remoteUrl).toBe(
