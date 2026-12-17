@@ -1,9 +1,26 @@
+@font-face {
+  font-family: 'Droid Arabic Kufi';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('./DroidKufi-Regular.woff') format('woff');
+}
+
+@font-face {
+  font-family: 'Droid Arabic Kufi';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('./DroidKufi-Bold.woff') format('woff');
+}
+
 :root {
   color-scheme: dark;
-  --cz-font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  --cz-font-editorial: Georgia, "Times New Roman", serif;
-  --cz-font-rounded: "Nunito", "Quicksand", ui-rounded, "SF Pro Rounded", sans-serif;
+  --cz-font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Droid Arabic Kufi", sans-serif;
+  --cz-font-editorial: Georgia, "Times New Roman", "Droid Arabic Kufi", serif;
+  --cz-font-rounded: "Nunito", "Quicksand", ui-rounded, "SF Pro Rounded", "Droid Arabic Kufi", sans-serif;
   --cz-font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --cz-font-arabic: "Droid Arabic Kufi", var(--cz-font-sans);
 
   --cz-active-font: var(--cz-font-sans);
   --cz-bg-blur: 4px;
@@ -78,6 +95,17 @@ body,
   font-family: var(--cz-active-font);
   color: var(--cz-text-primary);
   background: var(--cz-prepaint-bg);
+}
+
+html[lang='ar'] body,
+html[lang='ar'] #root,
+html[lang='ar'] input,
+html[lang='ar'] select,
+html[lang='ar'] textarea,
+html[lang='ar'] button,
+[lang='ar'],
+[dir='rtl'] {
+  font-family: "Droid Arabic Kufi", var(--cz-active-font);
 }
 
 a[href],
