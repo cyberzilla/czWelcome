@@ -3,12 +3,20 @@ import type { ChangeEvent, ReactNode } from 'react';
 import {
   IconClock,
   IconClose,
+  IconExternalLink,
+  IconGitHub,
   IconGrid,
   IconImage,
   IconPalette,
   IconQuote,
   IconSliders,
 } from '../../components/Icons';
+import {
+  APP_VERSION,
+  GITHUB_RELEASE_TAG_URL,
+  GITHUB_REPO_SLUG,
+  GITHUB_REPO_URL,
+} from '../../core/appInfo';
 import { t } from '../../core/i18n';
 import { clearWallpaperBlob, saveWallpaperBlob } from '../../core/mediaDb';
 import { createStorageAdapter } from '../../core/storage';
@@ -235,18 +243,41 @@ export function SettingsDrawer({
         <header className="cz-drawer-header">
           <div className="cz-drawer-heading">
             <h2>{t(loc, 'settings.title')}</h2>
-            <span className="cz-drawer-subtitle">
-              {loc === 'id' ? 'Kustomisasi real-time' : loc === 'ar' ? 'تخصيص فوري' : 'Live customization'}
-            </span>
+            <div className="cz-drawer-meta">
+              <span className="cz-drawer-subtitle">
+                {loc === 'id' ? 'Kustomisasi real-time' : loc === 'ar' ? 'تخصيص فوري' : 'Live customization'}
+              </span>
+              <a
+                className="cz-version-chip"
+                href={GITHUB_RELEASE_TAG_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                title={t(loc, 'settings.version')}
+              >
+                v{APP_VERSION}
+              </a>
+            </div>
           </div>
-          <button
-            type="button"
-            className="cz-btn-ghost cz-drawer-close"
-            onClick={onClose}
-            aria-label={t(loc, 'settings.close')}
-          >
-            <IconClose size={16} />
-          </button>
+          <div className="cz-drawer-actions">
+            <a
+              className="cz-btn-ghost cz-drawer-close"
+              href={GITHUB_REPO_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label={t(loc, 'settings.github')}
+              title={GITHUB_REPO_SLUG}
+            >
+              <IconGitHub size={16} />
+            </a>
+            <button
+              type="button"
+              className="cz-btn-ghost cz-drawer-close"
+              onClick={onClose}
+              aria-label={t(loc, 'settings.close')}
+            >
+              <IconClose size={16} />
+            </button>
+          </div>
         </header>
 
         <nav className="cz-drawer-tabs" aria-label="Settings sections">
@@ -1496,6 +1527,34 @@ export function SettingsDrawer({
                     {backupNotice.text}
                   </p>
                 )}
+              </SettingsSection>
+
+              <SettingsSection title={t(loc, 'settings.section.about')}>
+                <div className="cz-setting-row">
+                  <span>{t(loc, 'settings.version')}</span>
+                  <a
+                    className="cz-about-pill"
+                    href={GITHUB_RELEASE_TAG_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    <span>v{APP_VERSION}</span>
+                    <IconExternalLink size={12} />
+                  </a>
+                </div>
+                <div className="cz-setting-row">
+                  <span>{t(loc, 'settings.github')}</span>
+                  <a
+                    className="cz-about-pill"
+                    href={GITHUB_REPO_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    <IconGitHub size={14} />
+                    <span>{GITHUB_REPO_SLUG}</span>
+                    <IconExternalLink size={12} />
+                  </a>
+                </div>
               </SettingsSection>
             </div>
           )}

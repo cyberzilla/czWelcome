@@ -1,0 +1,97 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version (e.g. 0.0.2 or v0.0.2)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Determine release version
+        id: meta
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            RAW="${{ github.event.inputs.version }}"
+          else
+            RAW="${GITHUB_REF_NAME}"
+          fi
+          CLEAN="${RAW#v}"
+          echo "version=${CLEAN}" >> "$GITHUB_OUTPUT"
+          echo "tag=v${CLEAN}" >> "$GITHUB_OUTPUT"
+
+      - name: Sync version across package.json, lockfile, and manifest.json
+        run: |
+          node scripts/sync-version.mjs "${{ steps.meta.outputs.version }}"
+          node scripts/sync-version.mjs --check "${{ steps.meta.outputs.version }}"
+          if [ "${{ github.event_name }}" = "push" ] && ! git diff --quiet package.json package-lock.json public/manifest.json; then
+            echo "::error::Tag ${{ steps.meta.outputs.tag }} does not match version files! Run 'node scripts/sync-version.mjs ${{ steps.meta.outputs.version }}' before tagging, or trigger Release via workflow_dispatch."
+            git diff --stat package.json package-lock.json public/manifest.json
+            exit 1
+          fi
+
+      - name: Run typecheck, unit tests, and build
+        run: |
+          npm run typecheck
+          npm test
+          npm run build
+
+      - name: Commit & tag when triggered via workflow_dispatch
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if ! git diff --quiet package.json package-lock.json public/manifest.json; then
+            git add package.json package-lock.json public/manifest.json
+            git commit -m "chore(release): bump version to ${{ steps.meta.outputs.tag }}"
+            git push origin HEAD:main
+          fi
+          if ! git rev-parse "${{ steps.meta.outputs.tag }}" >/dev/null 2>&1; then
+            git tag "${{ steps.meta.outputs.tag }}"
+            git push origin "${{ steps.meta.outputs.tag }}"
+          fi
+
+      - name: Package Chromium extension archive
+        run: |
+          mkdir -p release
+          ZIP_NAME="czWelcome-${{ steps.meta.outputs.tag }}-extension.zip"
+          (cd dist && zip -r "../release/${ZIP_NAME}" .)
+          echo "zip_path=release/${ZIP_NAME}" >> "$GITHUB_ENV"
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${{ env.zip_path }}" --clobber
+          else
+            gh release create "$TAG" "${{ env.zip_path }}" \
+              --title "czWelcome ${TAG}" \
+              --generate-notes
+          fi

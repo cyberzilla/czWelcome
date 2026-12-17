@@ -82,10 +82,20 @@ describe('Settings v2, Full Customizability, Expressive Motion, and Backup', () 
     fireEvent.change(screen.getByLabelText(/quotes source/i), { target: { value: 'url' } });
     expect(onUpdateSettings.mock.calls.at(-1)?.[0].quotes.source).toBe('url');
 
-    // Tab 6: Games & System -> Edu Games shortcut visibility
+    // Tab 6: Games & System -> Edu Games shortcut visibility & About & Version links
     fireEvent.click(screen.getByRole('button', { name: /games & system/i }));
     fireEvent.click(screen.getByRole('checkbox', { name: /show edu games shortcut pill/i }));
     expect(onUpdateSettings.mock.calls.at(-1)?.[0].hub.shortcutVisible).toBe(false);
+
+    const repoLinks = screen.getAllByRole('link', { name: /github repository|cyberzilla\/czwelcome/i });
+    expect(repoLinks.length).toBeGreaterThanOrEqual(1);
+    expect(repoLinks[0]).toHaveAttribute('href', 'https://github.com/cyberzilla/czWelcome');
+    const versionLinks = screen.getAllByRole('link', { name: /^v0\.0\.1$/i });
+    expect(versionLinks.length).toBeGreaterThanOrEqual(1);
+    expect(versionLinks[0]).toHaveAttribute(
+      'href',
+      'https://github.com/cyberzilla/czWelcome/releases/tag/v0.0.1',
+    );
 
     // Switching language in General & Look updates localized QuranicQuotes URL
     fireEvent.click(screen.getByRole('button', { name: /general & look/i }));

@@ -1339,9 +1339,51 @@ html[data-theme='light'] .cz-settings-drawer {
   letter-spacing: -0.015em;
 }
 
+.cz-drawer-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 .cz-drawer-subtitle {
   font-size: 0.75rem;
   color: var(--cz-text-muted);
+}
+
+.cz-version-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--cz-text-primary);
+  font-family: var(--cz-font-mono);
+  font-size: 0.68rem;
+  font-weight: 600;
+  text-decoration: none;
+  transition: background 180ms ease, border-color 180ms ease;
+}
+
+.cz-version-chip:hover {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: var(--cz-focus-ring);
+}
+
+html[data-theme='light'] .cz-version-chip {
+  border-color: rgba(15, 23, 42, 0.14);
+  background: rgba(15, 23, 42, 0.06);
+}
+
+html[data-theme='light'] .cz-version-chip:hover {
+  background: rgba(15, 23, 42, 0.12);
+}
+
+.cz-drawer-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
 }
 
 .cz-drawer-close {
@@ -1349,6 +1391,28 @@ html[data-theme='light'] .cz-settings-drawer {
   min-height: 44px;
   padding: 0;
   border-radius: 50%;
+}
+
+.cz-about-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--cz-glass-border);
+  background: var(--cz-surface-subtle);
+  color: var(--cz-text-primary);
+  font-size: 0.8rem;
+  font-weight: 600;
+  text-decoration: none;
+  transition: background 180ms ease, border-color 180ms ease, transform 180ms ease;
+}
+
+.cz-about-pill:hover {
+  background: var(--cz-surface-subtle-hover);
+  border-color: var(--cz-focus-ring);
+  transform: translateY(-1px);
 }
 
 .cz-drawer-tabs {
