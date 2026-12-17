@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { IconClose } from '../../components/Icons';
 import type { Locale } from '../../core/types';
 import { sortAndFilterSwatches } from './colormixingStore';
 import type { SwatchEntry } from './colormixingStore';
@@ -128,7 +129,7 @@ export function SwatchBookPanel({
                   aria-label={locale === 'id' ? 'Hapus warna' : 'Delete swatch'}
                   onClick={() => onDeleteSwatch(swatch.id)}
                 >
-                  ×
+                  <IconClose size={14} />
                 </button>
               </div>
             </article>

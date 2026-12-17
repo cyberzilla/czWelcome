@@ -113,7 +113,7 @@ export function ClockGreeting({ clock, locale, now }: ClockGreetingProps) {
             role="img"
             aria-label={locale === 'id' ? 'Jam analog' : 'Analog clock'}
           >
-            <circle cx="60" cy="60" r="54" fill="var(--cz-glass-bg)" stroke="var(--cz-glass-border)" strokeWidth="2.5" />
+            <circle cx="60" cy="60" r="54" fill="var(--cz-hud-bg)" stroke="var(--cz-hud-border)" strokeWidth="1.75" />
             {[0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330].map((deg) => (
               <line
                 key={deg}

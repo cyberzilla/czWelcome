@@ -1,3 +1,4 @@
+import { IconSparkles } from '../components/Icons';
 import { t } from '../core/i18n';
 import type { Locale } from '../core/types';
 
@@ -24,7 +25,7 @@ export function GameShortcutPill({
       title="Shortcut: G"
     >
       <span className="cz-hub-pill-icon" aria-hidden="true">
-        🎨
+        <IconSparkles size={15} />
       </span>
       <span>{t(locale, 'hub.pill')}</span>
     </button>

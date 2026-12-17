@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { IconArrowLeft, IconArrowRight } from '../components/Icons';
 import { t } from '../core/i18n';
 import type { Locale } from '../core/types';
 import { GAME_REGISTRY } from '../games/registry';
@@ -41,8 +42,9 @@ export function GameHubOverlay({
             <h1>{t(locale, 'hub.title')}</h1>
             <p>{t(locale, 'hub.subtitle')}</p>
           </div>
-          <button type="button" className="cz-btn-ghost" onClick={onClose}>
-            ← {t(locale, 'hub.backToNewTab')}
+          <button type="button" className="cz-btn-ghost cz-hub-back-btn" onClick={onClose}>
+            <IconArrowLeft size={15} className="cz-arrow-slide-left" />
+            <span>{t(locale, 'hub.backToNewTab')}</span>
           </button>
         </header>
 
@@ -63,10 +65,11 @@ export function GameHubOverlay({
                 <p>{game.subtitle[locale]}</p>
                 <button
                   type="button"
-                  className="cz-btn-primary"
+                  className="cz-btn-primary cz-hub-play-btn"
                   onClick={() => onSelectGame(game)}
                 >
-                  {t(locale, 'hub.playNow')}
+                  <span>{t(locale, 'hub.playNow')}</span>
+                  <IconArrowRight size={15} className="cz-arrow-slide-right" />
                 </button>
               </div>
             </article>

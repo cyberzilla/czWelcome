@@ -1,3 +1,4 @@
+import { IconArrowRight } from '../../components/Icons';
 import type { Locale } from '../../core/types';
 import type { AttemptEvaluation, ChallengeStats } from './challengeLogic';
 import { CHALLENGES } from './challenges';
@@ -131,7 +132,8 @@ export function ChallengePanel({
                 </button>
               )}
               <button type="button" className="cz-btn-primary" onClick={onNextChallenge}>
-                {locale === 'id' ? 'Tantangan Berikutnya →' : 'Next Challenge →'}
+                <span>{locale === 'id' ? 'Tantangan Berikutnya' : 'Next Challenge'}</span>
+                <IconArrowRight size={15} className="cz-arrow-slide-right" />
               </button>
             </div>
           )}

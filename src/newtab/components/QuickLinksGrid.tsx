@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { CSSProperties } from 'react';
+import { IconArrowLeft, IconArrowRight, IconClose, IconPencil, IconPlus } from '../../components/Icons';
 import { t } from '../../core/i18n';
 import type { AppSettings, Locale } from '../../core/types';
 import { getMonogram, resolveFaviconUrl } from '../quickLinks';
@@ -95,7 +96,7 @@ export function QuickLinksGrid({
                     aria-label={t(locale, 'quickLinks.moveLeft')}
                     onClick={() => onReorder(link.id, -1)}
                   >
-                    ←
+                    <IconArrowLeft size={13} />
                   </button>
                 )}
                 {idx < links.length - 1 && (
@@ -104,7 +105,7 @@ export function QuickLinksGrid({
                     aria-label={t(locale, 'quickLinks.moveRight')}
                     onClick={() => onReorder(link.id, 1)}
                   >
-                    →
+                    <IconArrowRight size={13} />
                   </button>
                 )}
                 <button
@@ -115,14 +116,14 @@ export function QuickLinksGrid({
                     setModalOpen(true);
                   }}
                 >
-                  ✎
+                  <IconPencil size={13} />
                 </button>
                 <button
                   type="button"
                   aria-label={t(locale, 'quickLinks.delete')}
                   onClick={() => onDelete(link.id)}
                 >
-                  ×
+                  <IconClose size={13} />
                 </button>
               </div>
             </div>
@@ -137,7 +138,9 @@ export function QuickLinksGrid({
             setModalOpen(true);
           }}
         >
-          <div className="cz-link-squircle cz-link-squircle-add">+</div>
+          <div className="cz-link-squircle cz-link-squircle-add">
+            <IconPlus size={18} />
+          </div>
           {showLabels && <span className="cz-link-label">{t(locale, 'quickLinks.add')}</span>}
         </button>
       </div>

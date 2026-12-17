@@ -64,24 +64,55 @@
 .cz-copy-inline-btn,
 .cz-swatch-use-btn,
 .cz-swatch-actions button,
-.cz-challenge-nav button,
-.cz-challenge-check-btn,
+.cz-challenge-pills button,
+.cz-check-btn,
 .cz-tier-tabs button,
-.cz-challenge-actions button,
+.cz-eval-actions button,
 .cz-chip-toggle {
+  position: relative;
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
   min-height: 44px;
   font-family: inherit;
   cursor: pointer;
+  transition:
+    transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    background 200ms ease,
+    border-color 200ms ease,
+    box-shadow 200ms ease;
 }
 
-.cz-cm-back-btn,
-.cz-cm-mute-btn {
+.cz-cm-back-btn {
   padding: 0 16px;
-  border-radius: 14px;
+  border-radius: 999px;
   border: 1px solid var(--cz-cm-panel-border);
-  background: var(--cz-cm-card-bg);
+  background: transparent;
   color: var(--cz-cm-text);
-  font-weight: 700;
+  font-weight: 600;
+}
+
+.cz-cm-mute-btn {
+  width: 44px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid var(--cz-cm-panel-border);
+  background: transparent;
+  color: var(--cz-cm-text);
+  font-weight: 600;
+}
+
+.cz-cm-back-btn:hover,
+.cz-cm-mute-btn:hover {
+  background: rgba(120, 100, 72, 0.1);
+  transform: translateY(-1.5px);
+}
+
+.cz-cm-back-btn:active,
+.cz-cm-mute-btn:active {
+  transform: scale(0.97);
 }
 
 .cz-cm-title {
@@ -106,23 +137,34 @@
 .cz-cm-mode-tabs {
   display: inline-flex;
   padding: 4px;
-  border-radius: 14px;
-  background: var(--cz-cm-chip-bg);
+  border-radius: 999px;
+  border: 1px solid var(--cz-cm-panel-border);
+  background: transparent;
   gap: 4px;
 }
 
 .cz-cm-tab {
-  padding: 0 14px;
-  border: none;
-  border-radius: 10px;
+  padding: 0 16px;
+  border: 1px solid transparent;
+  border-radius: 999px;
   background: transparent;
   color: var(--cz-cm-text);
   font-weight: 600;
 }
 
+.cz-cm-tab:hover:not(.is-active) {
+  background: rgba(120, 100, 72, 0.08);
+}
+
 .cz-cm-tab.is-active {
-  background: var(--cz-cm-card-bg);
-  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.12);
+  background: rgba(154, 52, 18, 0.1);
+  border-color: var(--cz-cm-accent);
+  color: #7c2d12;
+}
+
+:root[data-theme='dark'] .cz-cm-tab.is-active {
+  background: rgba(245, 158, 11, 0.14);
+  color: #fef3c7;
 }
 
 .cz-cm-notice {
@@ -172,20 +214,26 @@
 .cz-tube-btn {
   display: flex;
   align-items: center;
+  justify-content: flex-start;
   gap: 8px;
-  padding: 8px 10px;
-  border-radius: 14px;
+  padding: 8px 11px;
+  border-radius: 999px;
   border: 1px solid var(--cz-cm-panel-border);
-  background: var(--cz-cm-chip-bg);
+  background: transparent;
   color: var(--cz-cm-text);
   font-weight: 600;
   font-size: 0.8rem;
   text-align: left;
-  transition: transform 120ms ease;
 }
 
 .cz-tube-btn:hover:not(:disabled) {
   transform: translateY(-2px);
+  background: rgba(120, 100, 72, 0.08);
+  border-color: rgba(120, 100, 72, 0.45);
+}
+
+.cz-tube-btn:active:not(:disabled) {
+  transform: scale(0.96);
 }
 
 .cz-tube-btn:disabled {
@@ -282,12 +330,18 @@
 
 .cz-copy-inline-btn {
   padding: 6px 12px;
-  border-radius: 10px;
+  border-radius: 999px;
   border: 1px solid var(--cz-cm-panel-border);
-  background: var(--cz-cm-chip-bg);
+  background: transparent;
   color: var(--cz-cm-text);
   font-weight: 600;
   font-size: 0.8rem;
+}
+
+.cz-copy-inline-btn:hover,
+.cz-inspiration-chip:hover {
+  background: rgba(120, 100, 72, 0.1);
+  transform: translateY(-1px);
 }
 
 .cz-ratio-pills {
@@ -336,12 +390,26 @@
 
 .cz-save-swatch-btn {
   width: 100%;
-  padding: 10px 14px;
-  border-radius: 14px;
-  border: none;
-  background: var(--cz-cm-accent);
-  color: var(--cz-cm-accent-text);
+  padding: 10px 16px;
+  border-radius: 999px;
+  border: 1.5px solid var(--cz-cm-accent);
+  background: rgba(154, 52, 18, 0.08);
+  color: #7c2d12;
   font-weight: 700;
+}
+
+.cz-save-swatch-btn:hover {
+  background: rgba(154, 52, 18, 0.16);
+  transform: translateY(-1.5px);
+}
+
+:root[data-theme='dark'] .cz-save-swatch-btn {
+  background: rgba(245, 158, 11, 0.12);
+  color: #fef3c7;
+}
+
+:root[data-theme='dark'] .cz-save-swatch-btn:hover {
+  background: rgba(245, 158, 11, 0.22);
 }
 
 /* Swatch Book Panel */
@@ -375,12 +443,14 @@
 
 .cz-swatch-filters select {
   min-height: 44px;
-  padding: 0 10px;
-  border-radius: 10px;
+  padding: 0 14px;
+  border-radius: 999px;
   border: 1px solid var(--cz-cm-panel-border);
-  background: var(--cz-cm-chip-bg);
+  background: transparent;
   color: var(--cz-cm-text);
   font: inherit;
+  font-size: 0.85rem;
+  font-weight: 500;
 }
 
 .cz-swatch-grid {
@@ -444,20 +514,26 @@
 }
 
 .cz-swatch-use-btn {
-  padding: 0 10px;
-  border-radius: 10px;
+  padding: 0 12px;
+  border-radius: 999px;
   border: 1px solid var(--cz-cm-panel-border);
-  background: var(--cz-cm-chip-bg);
+  background: transparent;
   color: var(--cz-cm-text);
   font-size: 0.76rem;
-  font-weight: 700;
+  font-weight: 600;
+}
+
+.cz-swatch-use-btn:hover,
+.cz-swatch-actions button[aria-label]:hover {
+  background: rgba(120, 100, 72, 0.1);
+  transform: translateY(-1px);
 }
 
 .cz-swatch-actions button[aria-label] {
   min-width: 44px;
-  border-radius: 10px;
+  border-radius: 999px;
   border: 1px solid var(--cz-cm-panel-border);
-  background: var(--cz-cm-card-bg);
+  background: transparent;
   color: var(--cz-cm-text);
   font-weight: 700;
 }
@@ -486,21 +562,36 @@
 .cz-chip-toggle,
 .cz-eval-actions button {
   min-height: 44px;
-  padding: 8px 10px;
-  border-radius: 12px;
+  padding: 8px 12px;
+  border-radius: 999px;
   border: 1px solid var(--cz-cm-panel-border);
-  background: var(--cz-cm-chip-bg);
+  background: transparent;
   color: var(--cz-cm-text);
   font-weight: 600;
   font-size: 0.8rem;
 }
 
+.cz-tier-tabs button:hover:not(.is-active),
+.cz-challenge-pills button:hover:not(.is-active),
+.cz-chip-toggle:hover:not(.is-active),
+.cz-eval-actions button:hover {
+  background: rgba(120, 100, 72, 0.1);
+  transform: translateY(-1px);
+}
+
 .cz-tier-tabs button.is-active,
 .cz-challenge-pills button.is-active,
 .cz-chip-toggle.is-active {
-  background: var(--cz-cm-accent);
-  color: var(--cz-cm-accent-text);
-  border-color: transparent;
+  background: rgba(154, 52, 18, 0.1);
+  color: #7c2d12;
+  border-color: var(--cz-cm-accent);
+}
+
+:root[data-theme='dark'] .cz-tier-tabs button.is-active,
+:root[data-theme='dark'] .cz-challenge-pills button.is-active,
+:root[data-theme='dark'] .cz-chip-toggle.is-active {
+  background: rgba(245, 158, 11, 0.14);
+  color: #fef3c7;
 }
 
 .cz-challenge-stats-row {
@@ -565,16 +656,30 @@
 .cz-check-btn {
   width: 100%;
   min-height: 44px;
-  padding: 10px 14px;
-  border-radius: 14px;
-  border: none;
-  background: var(--cz-cm-accent);
-  color: var(--cz-cm-accent-text);
+  padding: 10px 16px;
+  border-radius: 999px;
+  border: 1.5px solid var(--cz-cm-accent);
+  background: rgba(154, 52, 18, 0.08);
+  color: #7c2d12;
   font-weight: 700;
 }
 
+.cz-check-btn:hover:not(:disabled) {
+  background: rgba(154, 52, 18, 0.16);
+  transform: translateY(-1.5px);
+}
+
+:root[data-theme='dark'] .cz-check-btn {
+  background: rgba(245, 158, 11, 0.12);
+  color: #fef3c7;
+}
+
+:root[data-theme='dark'] .cz-check-btn:hover:not(:disabled) {
+  background: rgba(245, 158, 11, 0.22);
+}
+
 .cz-check-btn:disabled {
-  opacity: 0.45;
+  opacity: 0.42;
   cursor: not-allowed;
 }
 
@@ -617,8 +722,26 @@
 
 .cz-cm-root button:focus-visible,
 .cz-cm-root select:focus-visible {
-  outline: 3px solid var(--cz-cm-accent);
+  outline: 2px solid var(--cz-cm-accent);
   outline-offset: 2px;
+}
+
+.cz-save-swatch-btn::after,
+.cz-check-btn::after,
+.cz-cm-back-btn::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(115deg, transparent 20%, rgba(255, 255, 255, 0.24) 50%, transparent 80%);
+  transform: translateX(-110%);
+  transition: transform 520ms cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+}
+
+.cz-save-swatch-btn:hover::after,
+.cz-check-btn:hover:not(:disabled)::after,
+.cz-cm-back-btn:hover::after {
+  transform: translateX(110%);
 }
 
 @media (max-width: 960px) {
@@ -643,7 +766,23 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .cz-tube-btn {
-    transition: none;
+  .cz-cm-back-btn,
+  .cz-cm-mute-btn,
+  .cz-cm-tab,
+  .cz-tube-btn,
+  .cz-inspiration-chip,
+  .cz-save-swatch-btn,
+  .cz-copy-inline-btn,
+  .cz-swatch-use-btn,
+  .cz-swatch-actions button,
+  .cz-challenge-pills button,
+  .cz-check-btn,
+  .cz-tier-tabs button,
+  .cz-eval-actions button,
+  .cz-chip-toggle,
+  .cz-save-swatch-btn::after,
+  .cz-check-btn::after,
+  .cz-cm-back-btn::after {
+    transition: none !important;
   }
 }

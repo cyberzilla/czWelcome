@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { IconArrowLeft, IconVolume } from '../../components/Icons';
 import type { Locale } from '../../core/types';
 import { createStorageAdapter } from '../../core/storage';
 import { hexToRgb } from './colorSpace';
@@ -491,7 +492,8 @@ export function ColormixingGame({ locale, onExit }: ColormixingGameProps) {
             onClick={onExit}
             aria-label={locale === 'id' ? 'Kembali ke New Tab' : 'Back to New Tab'}
           >
-            &larr; {locale === 'id' ? 'Kembali' : 'Back'}
+            <IconArrowLeft size={15} className="cz-arrow-slide-left" />
+            <span>{locale === 'id' ? 'Kembali' : 'Back'}</span>
           </button>
           <div>
             <h1 className="cz-cm-title">Colormixing Studio</h1>
@@ -537,7 +539,7 @@ export function ColormixingGame({ locale, onExit }: ColormixingGameProps) {
             }
             onClick={() => setSaveState((prev) => ({ ...prev, muted: !prev.muted }))}
           >
-            {saveState.muted ? '🔇' : '🔊'}
+            <IconVolume muted={saveState.muted} size={16} />
           </button>
         </div>
       </header>

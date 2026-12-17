@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { IconRefresh } from '../../components/Icons';
 import { t } from '../../core/i18n';
 import { createStorageAdapter } from '../../core/storage';
 import type { AppSettings, Locale, StorageAdapter } from '../../core/types';
@@ -89,7 +90,7 @@ export function QuoteFooter({
           aria-label={t(locale, 'quotes.next')}
           title={t(locale, 'quotes.next')}
         >
-          ↻
+          <IconRefresh size={14} className="cz-quote-refresh-icon" />
         </button>
       </blockquote>
       {loading && (

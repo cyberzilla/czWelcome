@@ -2,6 +2,7 @@ import { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import type { CSSProperties, MouseEvent } from 'react';
 import { t } from './core/i18n';
 import { makeUniqueId } from './core/id';
+import { IconPause, IconPlay, IconRefresh, IconSettings } from './components/Icons';
 import {
   DEFAULT_SETTINGS,
   SETTINGS_STORAGE_KEY,
@@ -268,18 +269,18 @@ export function App() {
             {settings.background.motionEnabled && (
               <button
                 type="button"
-                className="cz-icon-pill"
+                className="cz-icon-pill cz-icon-motion"
                 aria-label={t(loc, motionPaused ? 'bg.playMotion' : 'bg.pauseMotion')}
                 title={t(loc, motionPaused ? 'bg.playMotion' : 'bg.pauseMotion')}
                 onClick={() => setMotionPaused((p) => !p)}
               >
-                {motionPaused ? '▶' : '⏸'}
+                {motionPaused ? <IconPlay size={15} /> : <IconPause size={15} />}
               </button>
             )}
             {(settings.background.kind === 'unsplash' || settings.background.kind === 'url') && (
               <button
                 type="button"
-                className="cz-icon-pill"
+                className="cz-icon-pill cz-icon-refresh"
                 aria-label={t(loc, 'bg.nextPhoto')}
                 title={t(loc, 'bg.nextPhoto')}
                 onClick={() =>
@@ -292,7 +293,7 @@ export function App() {
                   })
                 }
               >
-                ↻
+                <IconRefresh size={15} />
               </button>
             )}
             {!settings.appearance.hideSettingsButton && (
@@ -305,7 +306,8 @@ export function App() {
                   setSettingsOpen(true);
                 }}
               >
-                ⚙ {t(loc, 'settings.title')}
+                <IconSettings size={15} className="cz-gear-icon" />
+                <span>{t(loc, 'settings.title')}</span>
               </button>
             )}
           </div>

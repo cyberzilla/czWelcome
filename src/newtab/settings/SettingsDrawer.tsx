@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ChangeEvent } from 'react';
+import { IconClose } from '../../components/Icons';
 import { t } from '../../core/i18n';
 import { clearWallpaperBlob, saveWallpaperBlob } from '../../core/mediaDb';
 import { createStorageAdapter } from '../../core/storage';
@@ -199,11 +200,11 @@ export function SettingsDrawer({
           <h2>{t(loc, 'settings.title')}</h2>
           <button
             type="button"
-            className="cz-btn-ghost"
+            className="cz-btn-ghost cz-drawer-close"
             onClick={onClose}
             aria-label={t(loc, 'settings.close')}
           >
-            ×
+            <IconClose size={16} />
           </button>
         </header>
 

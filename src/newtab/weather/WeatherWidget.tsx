@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { IconWeatherGlyph } from '../../components/Icons';
 import { t } from '../../core/i18n';
 import type { TranslationKey } from '../../core/i18n';
 import type { AppSettings, Locale, StorageAdapter } from '../../core/types';
@@ -15,14 +16,16 @@ export interface WeatherWidgetProps {
   onOpenSettingsCity: () => void;
 }
 
-function getWmoSummaryKey(code: number): { key: TranslationKey; glyph: string } {
-  if (code === 0) return { key: 'weather.clear', glyph: '☀' };
-  if (code <= 3) return { key: 'weather.cloudy', glyph: '⛅' };
-  if (code === 45 || code === 48) return { key: 'weather.fog', glyph: '🌫' };
-  if ((code >= 51 && code <= 67) || (code >= 80 && code <= 82)) return { key: 'weather.rain', glyph: '🌧' };
-  if (code >= 71 && code <= 77) return { key: 'weather.snow', glyph: '❄' };
-  if (code >= 95) return { key: 'weather.storm', glyph: '⛈' };
-  return { key: 'weather.cloudy', glyph: '⛅' };
+type WeatherGlyphKind = 'sun' | 'cloud' | 'fog' | 'rain' | 'snow' | 'storm';
+
+function getWmoSummaryKey(code: number): { key: TranslationKey; kind: WeatherGlyphKind } {
+  if (code === 0) return { key: 'weather.clear', kind: 'sun' };
+  if (code <= 3) return { key: 'weather.cloudy', kind: 'cloud' };
+  if (code === 45 || code === 48) return { key: 'weather.fog', kind: 'fog' };
+  if ((code >= 51 && code <= 67) || (code >= 80 && code <= 82)) return { key: 'weather.rain', kind: 'rain' };
+  if (code >= 71 && code <= 77) return { key: 'weather.snow', kind: 'snow' };
+  if (code >= 95) return { key: 'weather.storm', kind: 'storm' };
+  return { key: 'weather.cloudy', kind: 'cloud' };
 }
 
 export function WeatherWidget({
@@ -67,7 +70,7 @@ export function WeatherWidget({
   if (weather.lat === null || weather.lon === null) {
     return (
       <button type="button" className="cz-weather-pill cz-weather-prompt" onClick={onOpenSettingsCity}>
-        <span>⛅</span>
+        <IconWeatherGlyph kind="cloud" size={15} />
         <span>{t(locale, 'weather.setCity')}</span>
       </button>
     );
@@ -76,7 +79,7 @@ export function WeatherWidget({
   if (!data) {
     return (
       <button type="button" className="cz-weather-pill" onClick={onOpenSettingsCity}>
-        <span>⛅</span>
+        <IconWeatherGlyph kind="cloud" size={15} />
         <span>{weather.city || '...'}</span>
       </button>
     );
@@ -91,7 +94,9 @@ export function WeatherWidget({
       onClick={onOpenSettingsCity}
       title={data.cityName}
     >
-      <span className="cz-weather-glyph" aria-hidden="true">{wmo.glyph}</span>
+      <span className="cz-weather-glyph" aria-hidden="true">
+        <IconWeatherGlyph kind={wmo.kind} size={15} />
+      </span>
       <span className="cz-weather-temp">{formatTemp(data.tempC, weather.unit)}</span>
       <span className="cz-weather-meta">
         {data.cityName} · {t(locale, wmo.key)}

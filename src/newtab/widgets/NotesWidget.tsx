@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
+import { IconClose } from '../../components/Icons';
 import { makeUniqueId } from '../../core/id';
 import { t } from '../../core/i18n';
 import type { Locale, StorageAdapter } from '../../core/types';
@@ -104,7 +105,7 @@ export function NotesWidget({ storage, locale }: { storage: StorageAdapter; loca
               aria-label={`Delete ${item.text}`}
               onClick={() => commitItems((prev) => prev.filter((x) => x.id !== item.id))}
             >
-              ×
+              <IconClose size={14} />
             </button>
           </li>
         ))}
