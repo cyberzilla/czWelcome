@@ -515,6 +515,7 @@ export function ColormixingGame({ locale, onExit }: ColormixingGameProps) {
     <div
       className="cz-cm-root"
       aria-label={pickText(locale, 'Color Mixing Studio', 'Studio Pencampur Warna', 'استوديو مزج الألوان')}
+      onContextMenu={(e) => e.preventDefault()}
     >
       <header className="cz-cm-header">
         <div className="cz-cm-brand">

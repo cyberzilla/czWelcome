@@ -83,20 +83,21 @@ export function createPaintGridSimulation(width = 72, height = 54): PaintSimulat
       for (let x = 0; x < width; x++) {
         const dist = Math.hypot(x - cx, y - cy);
         if (dist > rPx) continue;
-        const falloff = Math.pow(1 - dist / rPx, 0.55);
+        const rNorm = dist / rPx;
+        const dome = Math.pow(Math.max(0, 1 - rNorm * rNorm), 1.15);
         const idx = (y * width + x) * 8;
         const oldAlpha = bufA[idx + 7];
         if (oldAlpha < 0.02) {
           for (let k = 0; k < 7; k++) {
             bufA[idx + k] = bands[k];
           }
-          bufA[idx + 7] = Math.min(1, 0.9 * falloff + 0.15);
+          bufA[idx + 7] = Math.min(1, dome);
         } else {
-          const blendT = Math.min(0.9, falloff * 0.85);
+          const blendT = Math.min(0.92, 0.28 + 0.64 * dome);
           for (let k = 0; k < 7; k++) {
             bufA[idx + k] = kmMixBand(bufA[idx + k], bands[k], blendT);
           }
-          bufA[idx + 7] = Math.min(1, Math.max(oldAlpha, falloff));
+          bufA[idx + 7] = Math.min(1, Math.max(oldAlpha, dome));
         }
       }
     }

@@ -171,6 +171,38 @@ export function App() {
     return () => document.removeEventListener('keydown', handleGlobalKeys);
   }, [activeGame, settingsOpen, hubOpen]);
 
+  useEffect(() => {
+    const nonTextInputTypes = new Set([
+      'button',
+      'checkbox',
+      'color',
+      'file',
+      'hidden',
+      'image',
+      'radio',
+      'range',
+      'reset',
+      'submit',
+    ]);
+
+    const handleContextMenu = (event: globalThis.MouseEvent) => {
+      const target = event.target;
+      if (target instanceof HTMLTextAreaElement) {
+        if (!target.disabled && !target.readOnly) return;
+      } else if (target instanceof HTMLInputElement) {
+        if (!target.disabled && !target.readOnly && !nonTextInputTypes.has(target.type)) {
+          return;
+        }
+      } else if (target instanceof HTMLElement && target.isContentEditable) {
+        return;
+      }
+      event.preventDefault();
+    };
+
+    document.addEventListener('contextmenu', handleContextMenu);
+    return () => document.removeEventListener('contextmenu', handleContextMenu);
+  }, []);
+
   const updateSettings = (next: AppSettings) => {
     setSettings(next);
     syncPaintSnapshot(next);
@@ -222,7 +254,7 @@ export function App() {
           motionPaused={motionPaused}
           onErrorChange={setBgError}
         />
-        <main className="cz-game-stage">
+        <main className="cz-game-stage" onContextMenu={(e) => e.preventDefault()}>
           <Suspense fallback={<div className="cz-hub-overlay">{t(loc, 'hub.loading')}</div>}>
             <LazyGameComponent
               locale={loc}

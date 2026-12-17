@@ -112,5 +112,16 @@ describe('MixingSlabCanvas and Web Audio FX', () => {
     fireEvent.keyDown(canvas, { key: 'ArrowRight' });
     fireEvent.keyDown(canvas, { key: ' ' });
     expect(onStatsChange).toHaveBeenCalled();
+
+    // Disables browser context menu on the slab and ignores secondary right-click drags
+    const ctxEvent = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 });
+    const notDefaultPrevented = canvas.dispatchEvent(ctxEvent);
+    expect(notDefaultPrevented).toBe(false);
+
+    onStatsChange.mockClear();
+    fireEvent.pointerDown(canvas, { clientX: 180, clientY: 165, pointerId: 2, pointerType: 'mouse', button: 2 });
+    fireEvent.pointerMove(canvas, { clientX: 280, clientY: 165, pointerId: 2, pointerType: 'mouse', button: 2 });
+    fireEvent.pointerUp(canvas, { clientX: 280, clientY: 165, pointerId: 2, pointerType: 'mouse', button: 2 });
+    expect(onStatsChange).not.toHaveBeenCalled();
   });
 });

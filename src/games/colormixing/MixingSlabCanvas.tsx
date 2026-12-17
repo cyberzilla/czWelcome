@@ -8,8 +8,9 @@ import type { PaintSimulation, PaintStats } from './paintSimTypes';
 import { createWebgl2PaintSimulation } from './paintWebglEngine';
 import './MixingSlabCanvas.css';
 
-const SLAB_LOGICAL_WIDTH = 440;
-const SLAB_LOGICAL_HEIGHT = 330;
+const SLAB_LOGICAL_WIDTH = 880;
+const SLAB_LOGICAL_HEIGHT = 660;
+const STATS_THROTTLE_MS = 120;
 
 export interface SlabCommand {
   seq: number;
@@ -43,10 +44,6 @@ function clamp01(v: number): number {
   return Math.max(0, Math.min(1, v));
 }
 
-function getPreferredRenderScale(simBackend: 'webgl2' | 'grid2d'): number {
-  return simBackend === 'webgl2' ? 1 : 0.7;
-}
-
 export function MixingSlabCanvas({
   dabCount,
   maxDabs = MAX_DABS,
@@ -57,37 +54,100 @@ export function MixingSlabCanvas({
   onWipe,
 }: MixingSlabCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const knifeRef = useRef<HTMLDivElement>(null);
   const simRef = useRef<PaintSimulation | null>(null);
   const appliedSeqRef = useRef(0);
   const onStatsChangeRef = useRef(onStatsChange);
   onStatsChangeRef.current = onStatsChange;
 
   const draggingRef = useRef(false);
+  const hasPaintRef = useRef(false);
   const lastPtRef = useRef<{ nx: number; ny: number }>({ nx: 0.35, ny: 0.5 });
+  const pendingSegmentsRef = useRef<Array<{ x0: number; y0: number; x1: number; y1: number }>>([]);
+  const rafIdRef = useRef<number | null>(null);
+  const lastStatsAtRef = useRef(0);
+  const knifePoseRef = useRef<{ nx: number; ny: number; angleDeg: number }>({
+    nx: 0.5,
+    ny: 0.5,
+    angleDeg: -26,
+  });
   const keyStrokeStepRef = useRef(0);
 
   const [stats, setStats] = useState<PaintStats>(EMPTY_STATS);
   const [backend, setBackend] = useState<'webgl2' | 'grid2d'>('grid2d');
-  const [knifeState, setKnifeState] = useState<{
-    nx: number;
-    ny: number;
-    angleDeg: number;
-    active: boolean;
-  }>({
-    nx: 0.5,
-    ny: 0.5,
-    angleDeg: -26,
-    active: false,
-  });
+  const [isPressing, setIsPressing] = useState(false);
+
+  const syncKnifeDom = (nx: number, ny: number, angleDeg: number) => {
+    knifePoseRef.current = { nx, ny, angleDeg };
+    const el = knifeRef.current;
+    if (!el) return;
+    el.style.left = `${nx * 100}%`;
+    el.style.top = `${ny * 100}%`;
+    el.style.transform = `translate(-16%, -82%) rotate(${angleDeg}deg)`;
+  };
+
+  const publishStats = (nextStats: PaintStats) => {
+    hasPaintRef.current = nextStats.hasPaint;
+    setStats(nextStats);
+    onStatsChangeRef.current(nextStats);
+  };
+
+  const flushPendingStrokes = (forceStats: boolean) => {
+    const sim = simRef.current;
+    const canvas = canvasRef.current;
+    if (!sim || !canvas) return;
+
+    const queue = pendingSegmentsRef.current;
+    const hadStrokes = queue.length > 0;
+    if (hadStrokes) {
+      for (const seg of queue) {
+        const dx = seg.x1 - seg.x0;
+        const dy = seg.y1 - seg.y0;
+        const dist = Math.hypot(dx, dy);
+        if (dist < 0.0015) continue;
+        const subSteps = Math.min(3, Math.max(1, Math.ceil(dist / 0.1)));
+        for (let i = 0; i < subSteps; i++) {
+          const t0 = i / subSteps;
+          const t1 = (i + 1) / subSteps;
+          sim.smearStroke(
+            seg.x0 + dx * t0,
+            seg.y0 + dy * t0,
+            seg.x0 + dx * t1,
+            seg.y0 + dy * t1,
+            0.145,
+          );
+        }
+      }
+      queue.length = 0;
+      sim.render(canvas);
+    }
+
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (forceStats || (hadStrokes && now - lastStatsAtRef.current >= STATS_THROTTLE_MS)) {
+      lastStatsAtRef.current = now;
+      publishStats(sim.sampleStats());
+    }
+  };
+
+  const scheduleFrame = () => {
+    if (rafIdRef.current !== null) return;
+    if (typeof requestAnimationFrame !== 'function') {
+      flushPendingStrokes(false);
+      return;
+    }
+    rafIdRef.current = requestAnimationFrame(() => {
+      rafIdRef.current = null;
+      flushPendingStrokes(false);
+    });
+  };
 
   const emitAndRender = () => {
     const sim = simRef.current;
     const canvas = canvasRef.current;
     if (!sim || !canvas) return;
     sim.render(canvas);
-    const nextStats = sim.sampleStats();
-    setStats(nextStats);
-    onStatsChangeRef.current(nextStats);
+    lastStatsAtRef.current = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    publishStats(sim.sampleStats());
   };
 
   // Initialize GPU WebGL2 simulation (falling back cleanly to 2D spatial advection grid in headless/jsdom)
@@ -97,17 +157,31 @@ export function MixingSlabCanvas({
     const sim = createWebgl2PaintSimulation(canvas) ?? createPaintGridSimulation(72, 54);
     simRef.current = sim;
     appliedSeqRef.current = 0;
+    pendingSegmentsRef.current = [];
     setBackend(sim.backend);
     sim.render(canvas);
 
     return () => {
+      if (rafIdRef.current !== null && typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(rafIdRef.current);
+        rafIdRef.current = null;
+      }
       sim.dispose();
       if (simRef.current === sim) {
         simRef.current = null;
       }
       appliedSeqRef.current = 0;
+      pendingSegmentsRef.current = [];
     };
   }, []);
+
+  // Re-sync initial DOM pose when the palette knife first mounts
+  useEffect(() => {
+    if (stats.hasPaint) {
+      const { nx, ny, angleDeg } = knifePoseRef.current;
+      syncKnifeDom(nx, ny, angleDeg);
+    }
+  }, [stats.hasPaint]);
 
   // Process ordered pigment drops, Toss Half, and Wipe commands in <StrictMode>-safe monotonic order
   useEffect(() => {
@@ -122,16 +196,18 @@ export function MixingSlabCanvas({
       changed = true;
 
       if (cmd.kind === 'clear') {
+        pendingSegmentsRef.current.length = 0;
         sim.clear();
         lastPtRef.current = { nx: 0.35, ny: 0.5 };
       } else if (cmd.kind === 'tossHalf') {
+        pendingSegmentsRef.current.length = 0;
         sim.tossHalf();
       } else if (cmd.kind === 'splat' && cmd.hex) {
         sim.splatDab(
           cmd.nx ?? 0.5,
           cmd.ny ?? 0.5,
           cmd.hex,
-          cmd.radius ?? 0.125,
+          cmd.radius ?? 0.135,
           cmd.spectral,
         );
       }
@@ -146,8 +222,8 @@ export function MixingSlabCanvas({
     const canvas = canvasRef.current;
     if (!canvas) {
       return {
-        nx: clamp01(event.clientX / SLAB_LOGICAL_WIDTH),
-        ny: clamp01(event.clientY / SLAB_LOGICAL_HEIGHT),
+        nx: clamp01(event.clientX / 440),
+        ny: clamp01(event.clientY / 330),
       };
     }
     const rect = canvas.getBoundingClientRect();
@@ -158,46 +234,16 @@ export function MixingSlabCanvas({
       };
     }
     return {
-      nx: clamp01(event.clientX / SLAB_LOGICAL_WIDTH),
-      ny: clamp01(event.clientY / SLAB_LOGICAL_HEIGHT),
+      nx: clamp01(event.clientX / 440),
+      ny: clamp01(event.clientY / 330),
     };
   };
 
-  const smearSegment = (
-    from: { nx: number; ny: number },
-    to: { nx: number; ny: number },
-    active: boolean,
-  ) => {
-    const sim = simRef.current;
-    if (!sim) return;
-
-    const dx = to.nx - from.nx;
-    const dy = to.ny - from.ny;
-    const dist = Math.hypot(dx, dy);
-    if (dist < 0.002) return;
-
-    // Subdivide rapid cursor sweeps smoothly without stalling synchronous pointer events
-    const subSteps = Math.min(4, Math.max(1, Math.ceil(dist / 0.14)));
-    for (let i = 0; i < subSteps; i++) {
-      const t0 = i / subSteps;
-      const t1 = (i + 1) / subSteps;
-      sim.smearStroke(
-        from.nx + dx * t0,
-        from.ny + dy * t0,
-        from.nx + dx * t1,
-        from.ny + dy * t1,
-        0.135 * (getPreferredRenderScale(sim.backend) > 0 ? 1 : 1),
-      );
-    }
-
-    const angleDeg = Math.max(-68, Math.min(42, (Math.atan2(dy, dx) * 180) / Math.PI * 0.35 - 24));
-    setKnifeState({ nx: to.nx, ny: to.ny, angleDeg, active });
-    emitAndRender();
-  };
-
   const handlePointerDown = (event: PointerEvent<HTMLCanvasElement>) => {
-    if (!stats.hasPaint) return;
+    if (!hasPaintRef.current) return;
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
     draggingRef.current = true;
+    setIsPressing(true);
     try {
       event.currentTarget.setPointerCapture(event.pointerId);
     } catch {
@@ -205,62 +251,89 @@ export function MixingSlabCanvas({
     }
     const pt = toNormalizedCoords(event);
     lastPtRef.current = pt;
-    setKnifeState((prev) => ({ ...prev, nx: pt.nx, ny: pt.ny, active: true }));
+    syncKnifeDom(pt.nx, pt.ny, knifePoseRef.current.angleDeg);
   };
 
   const handlePointerMove = (event: PointerEvent<HTMLCanvasElement>) => {
+    if (!hasPaintRef.current) return;
     const pt = toNormalizedCoords(event);
-    if (!draggingRef.current || !stats.hasPaint) {
-      if (stats.hasPaint) {
-        setKnifeState((prev) => ({ ...prev, nx: pt.nx, ny: pt.ny }));
-      }
+
+    if (!draggingRef.current) {
+      syncKnifeDom(pt.nx, pt.ny, knifePoseRef.current.angleDeg);
       return;
     }
 
     const prev = lastPtRef.current;
+    const dx = pt.nx - prev.nx;
+    const dy = pt.ny - prev.ny;
+    const dist = Math.hypot(dx, dy);
+    if (dist < 0.002) {
+      syncKnifeDom(pt.nx, pt.ny, knifePoseRef.current.angleDeg);
+      return;
+    }
+
     lastPtRef.current = pt;
-    smearSegment(prev, pt, true);
+    const angleDeg = Math.max(-68, Math.min(42, ((Math.atan2(dy, dx) * 180) / Math.PI) * 0.35 - 24));
+    syncKnifeDom(pt.nx, pt.ny, angleDeg);
+    pendingSegmentsRef.current.push({ x0: prev.nx, y0: prev.ny, x1: pt.nx, y1: pt.ny });
+
+    if (simRef.current?.backend === 'webgl2') {
+      scheduleFrame();
+    } else {
+      flushPendingStrokes(true);
+    }
   };
 
   const handlePointerUp = () => {
     if (!draggingRef.current) return;
     draggingRef.current = false;
-    setKnifeState((prev) => ({ ...prev, active: false }));
-    emitAndRender();
+    setIsPressing(false);
+    if (rafIdRef.current !== null && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(rafIdRef.current);
+      rafIdRef.current = null;
+    }
+    flushPendingStrokes(true);
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLCanvasElement>) => {
-    if (!stats.hasPaint) return;
+    if (!hasPaintRef.current) return;
 
     const prev = lastPtRef.current;
-    let next: { nx: number; ny: number } | null = null;
+    let startPt = prev;
+    let endPt: { nx: number; ny: number } | null = null;
 
     if (event.key === ' ' || event.key === 'Spacebar') {
       event.preventDefault();
       const idx = keyStrokeStepRef.current++;
       const angle = idx * 0.85;
-      const startPt = {
+      startPt = {
         nx: 0.5 - Math.cos(angle) * 0.23,
         ny: 0.5 - Math.sin(angle * 1.4) * 0.14,
       };
-      const endPt = {
+      endPt = {
         nx: 0.5 + Math.cos(angle) * 0.23,
         ny: 0.5 + Math.sin(angle * 1.4) * 0.14,
       };
-      lastPtRef.current = endPt;
-      smearSegment(startPt, endPt, false);
-      return;
+    } else if (event.key === 'ArrowRight') {
+      endPt = { nx: Math.min(0.84, prev.nx + 0.14), ny: prev.ny };
+    } else if (event.key === 'ArrowLeft') {
+      endPt = { nx: Math.max(0.16, prev.nx - 0.14), ny: prev.ny };
+    } else if (event.key === 'ArrowDown') {
+      endPt = { nx: prev.nx, ny: Math.min(0.82, prev.ny + 0.12) };
+    } else if (event.key === 'ArrowUp') {
+      endPt = { nx: prev.nx, ny: Math.max(0.18, prev.ny - 0.12) };
     }
 
-    if (event.key === 'ArrowRight') next = { nx: Math.min(0.84, prev.nx + 0.14), ny: prev.ny };
-    if (event.key === 'ArrowLeft') next = { nx: Math.max(0.16, prev.nx - 0.14), ny: prev.ny };
-    if (event.key === 'ArrowDown') next = { nx: prev.nx, ny: Math.min(0.82, prev.ny + 0.12) };
-    if (event.key === 'ArrowUp') next = { nx: prev.nx, ny: Math.max(0.18, prev.ny - 0.12) };
-
-    if (next) {
+    if (endPt) {
       event.preventDefault();
-      lastPtRef.current = next;
-      smearSegment(prev, next, false);
+      lastPtRef.current = endPt;
+      const angleDeg = Math.max(
+        -68,
+        Math.min(42, ((Math.atan2(endPt.ny - startPt.ny, endPt.nx - startPt.nx) * 180) / Math.PI) * 0.35 - 24),
+      );
+      syncKnifeDom(endPt.nx, endPt.ny, angleDeg);
+      pendingSegmentsRef.current.push({ x0: startPt.nx, y0: startPt.ny, x1: endPt.nx, y1: endPt.ny });
+      flushPendingStrokes(true);
     }
   };
 
@@ -301,7 +374,10 @@ export function MixingSlabCanvas({
         </span>
       </div>
 
-      <div className={`cz-slab-stage ${stats.hasPaint ? 'is-paintable' : ''}`}>
+      <div
+        className={`cz-slab-stage ${stats.hasPaint ? 'is-paintable' : ''}`}
+        onContextMenu={(e) => e.preventDefault()}
+      >
         <canvas
           ref={canvasRef}
           data-testid="mixing-slab-canvas"
@@ -316,6 +392,7 @@ export function MixingSlabCanvas({
                 : 'Ceramic paint mixing slab. Drag the palette knife across paint to blend, or use Space and Arrow keys.'
           }
           className={`cz-slab-canvas ${stats.hasPaint ? 'is-ready' : ''}`}
+          onContextMenu={(e) => e.preventDefault()}
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
@@ -325,12 +402,8 @@ export function MixingSlabCanvas({
 
         {stats.hasPaint && (
           <div
-            className={`cz-palette-knife ${knifeState.active ? 'is-pressing' : ''}`}
-            style={{
-              left: `${knifeState.nx * 100}%`,
-              top: `${knifeState.ny * 100}%`,
-              transform: `translate(-16%, -82%) rotate(${knifeState.angleDeg}deg)`,
-            }}
+            ref={knifeRef}
+            className={`cz-palette-knife ${isPressing ? 'is-pressing' : ''}`}
             aria-hidden="true"
           >
             <svg width="56" height="56" viewBox="0 0 64 64" fill="none">
