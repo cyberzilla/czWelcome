@@ -488,8 +488,45 @@ async function saveClipToStorage(targetNoteId, clip, isIncognito = isWorkerIncog
 
 let menuBuildInFlight = false;
 let menuBuildQueued = false;
+let menuBuildForceQueued = false;
+let lastMenuSignature = null;
 
-async function buildContextMenus() {
+function removeAllMenus() {
+  return new Promise((resolve) => {
+    if (!chrome.contextMenus || !chrome.contextMenus.removeAll) {
+      resolve();
+      return;
+    }
+    try {
+      chrome.contextMenus.removeAll(() => {
+        void chrome.runtime.lastError;
+        resolve();
+      });
+    } catch {
+      resolve();
+    }
+  });
+}
+
+function createMenuItem(createProperties) {
+  return new Promise((resolve) => {
+    if (!chrome.contextMenus || !chrome.contextMenus.create) {
+      resolve(false);
+      return;
+    }
+    try {
+      chrome.contextMenus.create(createProperties, () => {
+        const err = chrome.runtime.lastError;
+        resolve(!err);
+      });
+    } catch {
+      resolve(false);
+    }
+  });
+}
+
+async function buildContextMenus(force = false) {
+  if (force) menuBuildForceQueued = true;
   if (menuBuildInFlight) {
     menuBuildQueued = true;
     return;
@@ -501,72 +538,94 @@ async function buildContextMenus() {
       .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
       .slice(0, MAX_MENU_NOTES);
 
-    await new Promise((resolve) => {
-      chrome.contextMenus.removeAll(() => {
-        chrome.contextMenus.create({
-          id: 'czw-notes-root',
-          title: 'Notes',
-          contexts: ['page', 'selection', 'image', 'video'],
-        });
+    const signature = sorted
+      .map((n) => `${n.id}:${n.locked ? 1 : 0}:${n.title || ''}`)
+      .join('\0');
 
-        chrome.contextMenus.create({
-          id: 'czw-new-here',
-          parentId: 'czw-notes-root',
-          title: '+ New Note on This Page',
-          contexts: ['page'],
-        });
+    if (!force && !menuBuildForceQueued && lastMenuSignature === signature) {
+      return;
+    }
+    menuBuildForceQueued = false;
 
-        chrome.contextMenus.create({
-          id: 'czw-save-new',
-          parentId: 'czw-notes-root',
-          title: '+ Save to New Note',
-          contexts: ['selection', 'image', 'video', 'page'],
-        });
+    await removeAllMenus();
 
-        if (sorted.length > 0) {
-          chrome.contextMenus.create({
-            id: 'czw-save-sep',
-            parentId: 'czw-notes-root',
-            type: 'separator',
-            contexts: ['selection', 'image', 'video', 'page'],
-          });
-          for (const note of sorted) {
-            const label = `${note.locked ? '[Locked] ' : ''}${note.title || 'Untitled note'}`.slice(0, 64);
-            chrome.contextMenus.create({
-              id: `czw-save-note:${note.id}`,
-              parentId: 'czw-notes-root',
-              title: label,
-              contexts: ['selection', 'image', 'video', 'page'],
-            });
-          }
-        }
-        resolve();
-      });
+    const rootOk = await createMenuItem({
+      id: 'czw-notes-root',
+      title: 'Notes',
+      contexts: ['page', 'selection', 'image', 'video'],
     });
+    if (!rootOk) return;
+
+    const childTasks = [
+      createMenuItem({
+        id: 'czw-new-here',
+        parentId: 'czw-notes-root',
+        title: '+ New Note on This Page',
+        contexts: ['page'],
+      }),
+      createMenuItem({
+        id: 'czw-save-new',
+        parentId: 'czw-notes-root',
+        title: '+ Save to New Note',
+        contexts: ['selection', 'image', 'video', 'page'],
+      }),
+    ];
+
+    if (sorted.length > 0) {
+      childTasks.push(
+        createMenuItem({
+          id: 'czw-save-sep',
+          parentId: 'czw-notes-root',
+          type: 'separator',
+          contexts: ['selection', 'image', 'video', 'page'],
+        }),
+      );
+      const seenIds = new Set();
+      for (const note of sorted) {
+        if (!note || !note.id || seenIds.has(note.id)) continue;
+        seenIds.add(note.id);
+        const label = `${note.locked ? '[Locked] ' : ''}${note.title || 'Untitled note'}`.slice(0, 64);
+        childTasks.push(
+          createMenuItem({
+            id: `czw-save-note:${note.id}`,
+            parentId: 'czw-notes-root',
+            title: label,
+            contexts: ['selection', 'image', 'video', 'page'],
+          }),
+        );
+      }
+    }
+
+    await Promise.all(childTasks);
+    lastMenuSignature = signature;
   } finally {
     menuBuildInFlight = false;
     if (menuBuildQueued) {
+      const nextForce = menuBuildForceQueued;
       menuBuildQueued = false;
-      buildContextMenus();
+      menuBuildForceQueued = false;
+      void buildContextMenus(nextForce);
     }
   }
 }
 
 chrome.runtime.onInstalled.addListener(() => {
-  buildContextMenus();
+  lastMenuSignature = null;
+  void buildContextMenus(true);
 });
 
 chrome.runtime.onStartup.addListener(() => {
-  buildContextMenus();
+  lastMenuSignature = null;
+  void buildContextMenus(true);
 });
 
 if (isWorkerIncognito()) {
-  buildContextMenus();
+  void buildContextMenus(true);
 }
 
 chrome.storage.onChanged.addListener((changes, areaName) => {
   if (areaName === 'local' && changes[STICKY_NOTES_STORAGE_KEY]) {
-    buildContextMenus();
+    void buildContextMenus(false);
   }
 });
 
@@ -609,10 +668,10 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
 
   const clickIncognito = Boolean((tab && tab.incognito) || isWorkerIncognito());
   if (menuId === 'czw-save-new') {
-    saveClipToStorage('new', clip, clickIncognito);
+    void saveClipToStorage('new', clip, clickIncognito).catch(() => {});
   } else if (menuId.startsWith('czw-save-note:')) {
     const noteId = menuId.slice('czw-save-note:'.length);
-    saveClipToStorage(noteId, clip, clickIncognito);
+    void saveClipToStorage(noteId, clip, clickIncognito).catch(() => {});
   }
 });
 
@@ -663,12 +722,15 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   }
 
   if (message.type === 'CZW_OPEN_NOTE') {
-    const open = () => chrome.tabs.create({ url: chrome.runtime.getURL('index.html') });
+    const open = () => void chrome.tabs.create({ url: chrome.runtime.getURL('index.html') });
     if (typeof message.noteId === 'string' && message.noteId) {
-      chrome.storage.local.set({ [FOCUS_NOTE_ID_KEY]: message.noteId }).then(() => {
-        open();
-        sendResponse({ ok: true });
-      });
+      chrome.storage.local
+        .set({ [FOCUS_NOTE_ID_KEY]: message.noteId })
+        .then(() => {
+          open();
+          sendResponse({ ok: true });
+        })
+        .catch(() => sendResponse({ ok: false }));
     } else {
       open();
       sendResponse({ ok: true });

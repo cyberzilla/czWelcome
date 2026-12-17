@@ -533,4 +533,145 @@ describe('Web page Notes injection, per-note site matching, Shadow DOM CSS, and 
 
     hostEl.remove();
   });
+
+  it('registers contextMenus root before children and avoids unchecked lastError or redundant rebuilds during drag', async () => {
+    const fsMod = (await import('node:fs' as string)) as {
+      readFileSync: (path: string, encoding: 'utf8') => string;
+    };
+    const vmMod = (await import('node:vm' as string)) as {
+      runInNewContext: (code: string, sandbox: Record<string, unknown>) => unknown;
+    };
+    const bgCode = fsMod.readFileSync('public/background.js', 'utf8');
+
+    const menuItems = new Map<string, Record<string, unknown>>();
+    const errors: string[] = [];
+    let uncheckedError: string | undefined;
+    let removeAllCalls = 0;
+
+    let storedState = {
+      version: 2,
+      notes: [
+        createStickyNote({
+          id: 'sn-menu-1',
+          title: 'First Note',
+          x: 40,
+          y: 50,
+          content: { body: 'Hi', checklist: [], media: [] },
+        }),
+      ],
+    };
+
+    const listeners: {
+      installed?: () => void;
+      storageChanged?: (changes: Record<string, unknown>, area: string) => void;
+    } = {};
+
+    const runtimeObj: {
+      lastError?: { message: string };
+      onInstalled: { addListener: (fn: () => void) => void };
+      onStartup: { addListener: (fn: () => void) => void };
+      onMessage: { addListener: () => void };
+      getURL: (p: string) => string;
+    } = {
+      onInstalled: { addListener: (fn) => { listeners.installed = fn; } },
+      onStartup: { addListener: () => {} },
+      onMessage: { addListener: () => {} },
+      getURL: (p) => `chrome-extension://test/${p}`,
+    };
+
+    let lastErrorRead = true;
+    Object.defineProperty(runtimeObj, 'lastError', {
+      configurable: true,
+      get() {
+        lastErrorRead = true;
+        return this._err;
+      },
+      set(val) {
+        this._err = val;
+        lastErrorRead = !val;
+      },
+    });
+
+    const chromeMock = {
+      runtime: runtimeObj,
+      extension: { inIncognitoContext: false },
+      storage: {
+        local: {
+          get: async () => ({ czw_sticky_notes_v2: storedState }),
+          set: async () => {},
+        },
+        onChanged: {
+          addListener: (fn: (changes: Record<string, unknown>, area: string) => void) => {
+            listeners.storageChanged = fn;
+          },
+        },
+      },
+      contextMenus: {
+        removeAll: (cb?: () => void) => {
+          removeAllCalls += 1;
+          setTimeout(() => {
+            menuItems.clear();
+            cb?.();
+          }, 4);
+        },
+        create: (props: Record<string, unknown>, cb?: () => void) => {
+          setTimeout(() => {
+            const parentId = props.parentId as string | undefined;
+            if (parentId && !menuItems.has(parentId)) {
+              const msg = `Cannot find menu item with id ${parentId}`;
+              errors.push(msg);
+              runtimeObj.lastError = { message: msg };
+            } else {
+              menuItems.set(String(props.id), props);
+              runtimeObj.lastError = undefined;
+            }
+            cb?.();
+            if (!lastErrorRead) {
+              uncheckedError = (runtimeObj as { _err?: { message: string } })._err?.message;
+            }
+          }, 4);
+        },
+        onClicked: { addListener: () => {} },
+      },
+      tabs: { create: () => {} },
+      commands: { onCommand: { addListener: () => {} } },
+    };
+
+    vmMod.runInNewContext(bgCode, {
+      chrome: chromeMock,
+      crypto: globalThis.crypto,
+      TextEncoder,
+      TextDecoder,
+      URL,
+      Set,
+      Map,
+      Promise,
+      console,
+      setTimeout,
+      clearTimeout,
+      atob: globalThis.atob,
+      btoa: globalThis.btoa,
+    });
+
+    // Fire onInstalled and an immediate storage change concurrently
+    listeners.installed?.();
+    listeners.storageChanged?.({ czw_sticky_notes_v2: { newValue: storedState } }, 'local');
+
+    await new Promise((r) => setTimeout(r, 80));
+
+    expect(errors).toEqual([]);
+    expect(uncheckedError).toBeUndefined();
+    expect(menuItems.has('czw-notes-root')).toBe(true);
+    expect(menuItems.has('czw-save-note:sn-menu-1')).toBe(true);
+
+    // Moving note coordinates without changing id/title/locked skips rebuilding context menus
+    const countBeforeMove = removeAllCalls;
+    storedState = {
+      version: 2,
+      notes: [{ ...storedState.notes[0], x: 300, y: 310 }],
+    };
+    listeners.storageChanged?.({ czw_sticky_notes_v2: { newValue: storedState } }, 'local');
+    await new Promise((r) => setTimeout(r, 30));
+    expect(removeAllCalls).toBe(countBeforeMove);
+  });
 });

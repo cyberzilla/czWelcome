@@ -255,6 +255,10 @@
           chrome.runtime.sendMessage(
             { type: 'CZW_SAVE_CLIP', targetNoteId: 'new', clip },
             (res) => {
+              if (chrome.runtime.lastError) {
+                removeMenu();
+                return;
+              }
               menu.remove();
               showToast(shadow, res && res.ok ? 'Saved to new note' : 'Could not save note');
             },
@@ -272,6 +276,10 @@
               chrome.runtime.sendMessage(
                 { type: 'CZW_SAVE_CLIP', targetNoteId: note.id, clip },
                 (res) => {
+                  if (chrome.runtime.lastError) {
+                    removeMenu();
+                    return;
+                  }
                   menu.remove();
                   showToast(shadow, res && res.ok ? `Saved to ${note.title}` : 'Could not save note');
                 },
