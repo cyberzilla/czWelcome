@@ -15,6 +15,7 @@ import type { MasterSessionHandle } from './cryptoBridge';
 import type { MasterPasswordConfig } from './notesCrypto';
 import {
   addSitePatternToList,
+  buildWebHidePatch,
   createStickyNote,
   emptyNoteContent,
   extractSiteHost,
@@ -36,7 +37,16 @@ export type UnlockedSessionsMap = Record<
 export type NoteMetaPatch = Partial<
   Pick<
     StickyNote,
-    'title' | 'color' | 'opacity' | 'pinned' | 'sites' | 'showOnAllSites' | 'webHidden'
+    | 'title'
+    | 'color'
+    | 'opacity'
+    | 'pinned'
+    | 'sites'
+    | 'showOnAllSites'
+    | 'webHidden'
+    | 'hiddenSites'
+    | 'privateWebHidden'
+    | 'privateHiddenSites'
   >
 >;
 
@@ -144,13 +154,19 @@ export function useNotesController({ storage, onBeforeShowNote }: NotesControlle
   );
 
   const handleSaveClipToExisting = useCallback(
-    (noteId: string, clip: PendingNoteClip, siteUrl?: string): StickyNote | null => {
+    (noteId: string, clip: PendingNoteClip, siteUrl?: string, isIncognito = false): StickyNote | null => {
       onBeforeShowNote?.();
       const target = notesStateRef.current.notes.find((n) => n.id === noteId);
       if (!target) return null;
       const clipHost = siteUrl ? extractSiteHost(siteUrl) : null;
       const withSite = (n: StickyNote) =>
         clipHost && !n.showOnAllSites ? addSitePatternToList(n.sites, clipHost) : n.sites;
+      const unhidePatch = (n: StickyNote) =>
+        siteUrl
+          ? buildWebHidePatch(n, siteUrl, false, isIncognito)
+          : isIncognito
+            ? { privateWebHidden: false }
+            : { webHidden: false };
 
       if (target.locked) {
         const session = unlockedSessions[noteId];
@@ -176,7 +192,7 @@ export function useNotesController({ storage, onBeforeShowNote }: NotesControlle
                         pinned: true,
                         collapsed: false,
                         sites: withSite(n),
-                        webHidden: false,
+                        ...unhidePatch(n),
                         zIndex: z,
                         encrypted,
                         updatedAt: Date.now(),
@@ -198,7 +214,7 @@ export function useNotesController({ storage, onBeforeShowNote }: NotesControlle
                       pinned: true,
                       collapsed: false,
                       sites: withSite(n),
-                      webHidden: false,
+                      ...unhidePatch(n),
                       zIndex: z,
                       pendingClips: [...(n.pendingClips ?? []), clip],
                       updatedAt: Date.now(),
@@ -220,7 +236,7 @@ export function useNotesController({ storage, onBeforeShowNote }: NotesControlle
                     pinned: true,
                     collapsed: false,
                     sites: withSite(n),
-                    webHidden: false,
+                    ...unhidePatch(n),
                     zIndex: z,
                     content: mergeClipIntoContent(n.content, clip),
                     updatedAt: Date.now(),
@@ -311,12 +327,18 @@ export function useNotesController({ storage, onBeforeShowNote }: NotesControlle
   );
 
   const handleHideFromWeb = useCallback(
-    (id: string) => {
+    (id: string, pageUrl?: string, isIncognito = false) => {
       commitNotesState((prev) => ({
         ...prev,
-        notes: prev.notes.map((n) =>
-          n.id === id ? { ...n, webHidden: true, updatedAt: Date.now() } : n,
-        ),
+        notes: prev.notes.map((n) => {
+          if (n.id !== id) return n;
+          const patch = pageUrl
+            ? buildWebHidePatch(n, pageUrl, true, isIncognito)
+            : isIncognito
+              ? { privateWebHidden: true }
+              : { webHidden: true };
+          return { ...n, ...patch, updatedAt: Date.now() };
+        }),
       }));
     },
     [commitNotesState],

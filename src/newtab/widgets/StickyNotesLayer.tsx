@@ -17,6 +17,7 @@ export interface StickyNotesLayerProps {
   locale: Locale;
   surfaceMode?: 'newtab' | 'web';
   currentPageUrl?: string;
+  isIncognito?: boolean;
   onBringToFront: (id: string) => void;
   onCreateNote: (x?: number, y?: number) => void;
   onOpenNotesList: () => void;
@@ -25,7 +26,19 @@ export interface StickyNotesLayerProps {
   onUpdateMeta: (
     id: string,
     patch: Partial<
-      Pick<StickyNote, 'title' | 'color' | 'opacity' | 'pinned' | 'sites' | 'showOnAllSites' | 'webHidden'>
+      Pick<
+        StickyNote,
+        | 'title'
+        | 'color'
+        | 'opacity'
+        | 'pinned'
+        | 'sites'
+        | 'showOnAllSites'
+        | 'webHidden'
+        | 'hiddenSites'
+        | 'privateWebHidden'
+        | 'privateHiddenSites'
+      >
     >,
   ) => void;
   onUpdateContent: (id: string, content: NoteContentPayload) => void;
@@ -51,6 +64,7 @@ export function StickyNotesLayer({
   locale,
   surfaceMode = 'newtab',
   currentPageUrl,
+  isIncognito = false,
   onBringToFront,
   onCreateNote,
   onOpenNotesList,
@@ -84,7 +98,7 @@ export function StickyNotesLayer({
 
   const visibleNotes =
     surfaceMode === 'web' && currentPageUrl
-      ? notes.filter((n) => shouldNoteShowOnWebUrl(n, currentPageUrl))
+      ? notes.filter((n) => shouldNoteShowOnWebUrl(n, currentPageUrl, isIncognito))
       : notes.filter((n) => n.pinned);
 
   return (
@@ -105,6 +119,7 @@ export function StickyNotesLayer({
             isFocused={focusedNoteId === note.id}
             surfaceMode={surfaceMode}
             currentPageUrl={currentPageUrl}
+            isIncognito={isIncognito}
             onBringToFront={onBringToFront}
             onCreateNote={onCreateNote}
             onOpenNotesList={onOpenNotesList}

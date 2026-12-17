@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { IconEye, IconEyeOff, IconGlobe, IconLock, IconNote, IconPlus } from '../components/Icons';
 import { t } from '../core/i18n';
 import {
@@ -11,31 +11,45 @@ import type { AppSettings } from '../core/types';
 import { resolveEffectiveTheme } from '../newtab/backgrounds/presets';
 import {
   addSitePatternToList,
+  buildWebHidePatch,
   createStickyNote,
+  doesNoteMatchWebUrlRule,
   doesSitePatternMatchUrl,
   extractSiteHost,
+  isIncognitoContextSync,
+  isNoteHiddenOnWebUrl,
   loadStickyNotesState,
   saveStickyNotesState,
-  shouldNoteShowOnWebUrl,
+  subscribeNotesChanges,
 } from '../newtab/widgets/notesStore';
 import type { StickyNote, StickyNotesState } from '../newtab/widgets/notesStore';
 
 export interface ActiveTabInfo {
   id?: number;
   url: string;
+  incognito: boolean;
 }
 
 export function PopupApp() {
   const storage = useMemo(() => createStorageAdapter(), []);
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   const [notesState, setNotesState] = useState<StickyNotesState>({ version: 2, notes: [] });
-  const [tab, setTab] = useState<ActiveTabInfo>({ url: '' });
+  const notesStateRef = useRef<StickyNotesState>(notesState);
+  notesStateRef.current = notesState;
+  const [tab, setTab] = useState<ActiveTabInfo>(() => ({
+    url: '',
+    incognito: isIncognitoContextSync(),
+  }));
 
   useEffect(() => {
+    let active = true;
     const g = globalThis as {
       chrome?: {
         tabs?: {
-          query?: (q: { active: boolean; currentWindow: boolean }) => Promise<Array<{ id?: number; url?: string }>>;
+          query?: (q: {
+            active: boolean;
+            currentWindow: boolean;
+          }) => Promise<Array<{ id?: number; url?: string; incognito?: boolean }>>;
         };
       };
     };
@@ -45,13 +59,35 @@ export function PopupApp() {
       loadStickyNotesState(storage),
       g.chrome?.tabs?.query?.({ active: true, currentWindow: true }) ?? Promise.resolve([]),
     ]).then(([loadedSettings, loadedNotes, tabs]) => {
+      if (!active) return;
       setSettings(loadedSettings);
       setNotesState(loadedNotes);
+      notesStateRef.current = loadedNotes;
       const first = tabs[0];
       if (first) {
-        setTab({ id: first.id, url: first.url || '' });
+        setTab({
+          id: first.id,
+          url: first.url || '',
+          incognito: typeof first.incognito === 'boolean' ? first.incognito : isIncognitoContextSync(),
+        });
       }
     });
+
+    const unsubscribe = subscribeNotesChanges({
+      onNotesChange: (next) => {
+        setNotesState(next);
+        notesStateRef.current = next;
+      },
+      onMasterChange: () => {},
+      onSettingsChange: (next) => {
+        setSettings(next);
+      },
+    });
+
+    return () => {
+      active = false;
+      unsubscribe();
+    };
   }, [storage]);
 
   const effectiveTheme = resolveEffectiveTheme(settings.themeMode, new Date().getHours());
@@ -104,7 +140,8 @@ export function PopupApp() {
   };
 
   const commitNotes = (updater: (prev: StickyNotesState) => StickyNotesState): Promise<void> => {
-    const next = updater(notesState);
+    const next = updater(notesStateRef.current);
+    notesStateRef.current = next;
     setNotesState(next);
     return saveStickyNotesState(storage, next).then(() => undefined);
   };
@@ -115,10 +152,10 @@ export function PopupApp() {
   const sortedNotes = [...notesState.notes].sort((a, b) => b.updatedAt - a.updatedAt);
 
   const matchingNotes = host
-    ? sortedNotes.filter((n) => shouldNoteShowOnWebUrl({ ...n, webHidden: false }, tab.url))
+    ? sortedNotes.filter((n) => doesNoteMatchWebUrlRule(n, tab.url))
     : [];
   const otherNotes = host
-    ? sortedNotes.filter((n) => !shouldNoteShowOnWebUrl({ ...n, webHidden: false }, tab.url))
+    ? sortedNotes.filter((n) => !doesNoteMatchWebUrlRule(n, tab.url))
     : sortedNotes;
 
   const handleNewNoteHere = async () => {
@@ -137,7 +174,6 @@ export function PopupApp() {
           notesForLayout: prev.notes,
           sites: host ? [host] : undefined,
           showOnAllSites: host ? false : true,
-          webHidden: false,
         }),
       ],
     }));
@@ -146,31 +182,38 @@ export function PopupApp() {
 
   const handleToggleAttach = (note: StickyNote) => {
     if (!host) return;
-    const isMatched = shouldNoteShowOnWebUrl({ ...note, webHidden: false }, tab.url);
+    const isMatched = doesNoteMatchWebUrlRule(note, tab.url);
     commitNotes((prev) => ({
       ...prev,
       notes: prev.notes.map((n) => {
         if (n.id !== note.id) return n;
+        const unhidePatch = buildWebHidePatch(n, tab.url, false, tab.incognito);
         if (!isMatched) {
           return {
             ...n,
             sites: addSitePatternToList(n.sites, host),
-            webHidden: false,
+            ...unhidePatch,
             updatedAt: Date.now(),
           };
         }
         if (n.showOnAllSites) {
-          return { ...n, webHidden: !n.webHidden, updatedAt: Date.now() };
+          const currentlyHidden = isNoteHiddenOnWebUrl(n, tab.url, tab.incognito);
+          return {
+            ...n,
+            ...buildWebHidePatch(n, tab.url, !currentlyHidden, tab.incognito),
+            updatedAt: Date.now(),
+          };
         }
         const filtered = (n.sites ?? []).filter((pat) => !doesSitePatternMatchUrl(pat, tab.url));
-        return { ...n, sites: filtered, webHidden: false, updatedAt: Date.now() };
+        return { ...n, sites: filtered, ...unhidePatch, updatedAt: Date.now() };
       }),
     }));
   };
 
   const renderNoteRow = (note: StickyNote, inSiteSection: boolean) => {
     const title = note.title.trim() || t(loc, 'notes.untitled');
-    const isVisibleHere = inSiteSection && !note.webHidden;
+    const isHiddenHere = isNoteHiddenOnWebUrl(note, tab.url, tab.incognito);
+    const isVisibleHere = inSiteSection && !isHiddenHere;
     return (
       <div key={note.id} className={`cz-popup-row cz-note-accent-${note.color}`}>
         <button
@@ -185,8 +228,9 @@ export function PopupApp() {
                     ? {
                         ...n,
                         sites: inSiteSection ? n.sites : addSitePatternToList(n.sites, host),
-                        webHidden: false,
+                        ...buildWebHidePatch(n, tab.url, false, tab.incognito),
                         collapsed: false,
+                        updatedAt: Date.now(),
                       }
                     : n,
                 ),
@@ -207,11 +251,18 @@ export function PopupApp() {
             className="cz-popup-chip-btn"
             aria-label={isVisibleHere ? t(loc, 'notes.hideFromCanvas') : t(loc, 'notes.showOnCanvas')}
             title={isVisibleHere ? t(loc, 'notes.hideFromCanvas') : t(loc, 'notes.showOnCanvas')}
+            aria-pressed={!isVisibleHere}
             onClick={() =>
               commitNotes((prev) => ({
                 ...prev,
                 notes: prev.notes.map((n) =>
-                  n.id === note.id ? { ...n, webHidden: !n.webHidden } : n,
+                  n.id === note.id
+                    ? {
+                        ...n,
+                        ...buildWebHidePatch(n, tab.url, isVisibleHere, tab.incognito),
+                        updatedAt: Date.now(),
+                      }
+                    : n,
                 ),
               }))
             }

@@ -16,10 +16,13 @@ import { NoteSecurityModal } from '../newtab/widgets/NoteSecurityModal';
 import type { SecurityModalTarget } from '../newtab/widgets/NoteSecurityModal';
 import { StickyNotesLayer } from '../newtab/widgets/StickyNotesLayer';
 import {
+  buildWebHidePatch,
   clampNotePosition,
+  detectTabIncognitoContext,
   emptyNoteContent,
   extractClipFromContextTarget,
   extractSiteHost,
+  isIncognitoContextSync,
   loadMasterPasswordConfig,
   loadStickyNotesState,
   mergeClipIntoContent,
@@ -42,6 +45,7 @@ export interface WebNotesOverlayProps {
   storage?: StorageAdapter;
   initialNotesState?: StickyNotesState;
   initialSettings?: AppSettings;
+  initialIsIncognito?: boolean;
   onRegisterCommand?: (handler: (cmd: WebNotesCommandDetail) => void) => () => void;
 }
 
@@ -50,6 +54,7 @@ export function WebNotesOverlay({
   storage: injectedStorage,
   initialNotesState,
   initialSettings,
+  initialIsIncognito,
   onRegisterCommand,
 }: WebNotesOverlayProps) {
   const storage = useMemo(() => injectedStorage ?? createStorageAdapter(), [injectedStorage]);
@@ -57,7 +62,9 @@ export function WebNotesOverlay({
   const [notesListOpen, setNotesListOpen] = useState(false);
   const [securityTarget, setSecurityTarget] = useState<SecurityModalTarget>(null);
   const [contextMenu, setContextMenu] = useState<ContextMenuState>({ open: false, x: 0, y: 0 });
-  const [hiddenOnThisTabIds, setHiddenOnThisTabIds] = useState<Set<string>>(() => new Set());
+  const [isIncognito, setIsIncognito] = useState<boolean>(
+    () => initialIsIncognito ?? isIncognitoContextSync(),
+  );
   const [toast, setToast] = useState('');
   const [liveUrl, setLiveUrl] = useState(pageUrl);
   const [hydrationSeq, setHydrationSeq] = useState(initialNotesState ? 1 : 0);
@@ -85,13 +92,13 @@ export function WebNotesOverlay({
     commitNotesState,
     handleCreateNoteAt,
     handleSaveClipToExisting,
-    handleFocusNote,
     handleBringToFront,
     handleMoveNote,
     handleResizeNote,
     handleUpdateNoteMeta,
     handleToggleCollapse,
     handleTogglePin,
+    handleHideFromWeb,
     handleUpdateNoteContent,
     handleDeleteNote,
     handleLockNow,
@@ -119,11 +126,15 @@ export function WebNotesOverlay({
       initialSettings ? Promise.resolve(null) : loadSettingsWithMigration(storage),
       initialNotesState ? Promise.resolve(null) : loadStickyNotesState(storage),
       loadMasterPasswordConfig(storage),
-    ]).then(([loadedSettings, loadedNotes, loadedMaster]) => {
+      initialIsIncognito !== undefined
+        ? Promise.resolve(initialIsIncognito)
+        : detectTabIncognitoContext(),
+    ]).then(([loadedSettings, loadedNotes, loadedMaster, detectedIncognito]) => {
       if (!active) return;
       if (loadedSettings) setSettings(loadedSettings);
       if (loadedNotes) setNotesState(loadedNotes);
       setMasterConfig(loadedMaster);
+      setIsIncognito(detectedIncognito);
       notesHydratedRef.current = true;
       setHydrationSeq((s) => s + 1);
     });
@@ -175,10 +186,41 @@ export function WebNotesOverlay({
       handleCreateNoteAt(x, y, undefined, undefined, {
         sites: host ? [host] : undefined,
         showOnAllSites: host ? false : true,
-        webHidden: false,
       });
     },
     [handleCreateNoteAt, liveUrl],
+  );
+
+  const focusNoteOnCurrentSite = useCallback(
+    (noteId: string) => {
+      const host = extractSiteHost(liveUrl);
+      commitNotesState((prev) => {
+        const z = nextZIndex(prev.notes);
+        return {
+          ...prev,
+          notes: prev.notes.map((n) => {
+            if (n.id !== noteId) return n;
+            const alreadyMatches = shouldNoteShowOnWebUrl(
+              { ...n, ...buildWebHidePatch(n, liveUrl, false, isIncognito) },
+              liveUrl,
+              isIncognito,
+            );
+            const nextSites =
+              alreadyMatches || !host ? n.sites : [...(n.sites ?? []), host];
+            return {
+              ...n,
+              sites: nextSites,
+              ...buildWebHidePatch(n, liveUrl, false, isIncognito),
+              collapsed: false,
+              zIndex: z,
+              updatedAt: Date.now(),
+            };
+          }),
+        };
+      });
+      pulseFocusNote(noteId);
+    },
+    [commitNotesState, isIncognito, liveUrl, pulseFocusNote],
   );
 
   const commandHandlerRef = useRef<(cmd: WebNotesCommandDetail) => void>(() => {});
@@ -188,22 +230,7 @@ export function WebNotesOverlay({
     } else if (cmd.type === 'open-list') {
       setNotesListOpen(true);
     } else if (cmd.type === 'focus-note' && cmd.noteId) {
-      setHiddenOnThisTabIds((prev) => {
-        if (!prev.has(cmd.noteId!)) return prev;
-        const next = new Set(prev);
-        next.delete(cmd.noteId!);
-        return next;
-      });
-      commitNotesState((prev) => {
-        const z = nextZIndex(prev.notes);
-        return {
-          ...prev,
-          notes: prev.notes.map((n) =>
-            n.id === cmd.noteId ? { ...n, collapsed: false, webHidden: false, zIndex: z } : n,
-          ),
-        };
-      });
-      pulseFocusNote(cmd.noteId);
+      focusNoteOnCurrentSite(cmd.noteId);
     } else if (cmd.type === 'toggle-all') {
       const nextEnabled = settings.widgets.webNotesEnabled === false;
       const nextSettings: AppSettings = {
@@ -247,8 +274,8 @@ export function WebNotesOverlay({
     '--cz-glass-alpha': String(glassAlpha),
   } as CSSProperties;
 
-  const hasMatchingNotes = notesState.notes.some(
-    (n) => !hiddenOnThisTabIds.has(n.id) && shouldNoteShowOnWebUrl(n, liveUrl),
+  const hasMatchingNotes = notesState.notes.some((n) =>
+    shouldNoteShowOnWebUrl(n, liveUrl, isIncognito),
   );
 
   return (
@@ -262,7 +289,8 @@ export function WebNotesOverlay({
         visible={webVisible && hasMatchingNotes}
         surfaceMode="web"
         currentPageUrl={liveUrl}
-        notes={notesState.notes.filter((n) => !hiddenOnThisTabIds.has(n.id))}
+        isIncognito={isIncognito}
+        notes={notesState.notes}
         unlockedMap={unlockedMap}
         masterConfigExists={Boolean(masterConfig)}
         masterSessionUnlocked={masterSessionUnlocked}
@@ -278,11 +306,7 @@ export function WebNotesOverlay({
         onToggleCollapse={handleToggleCollapse}
         onTogglePin={handleTogglePin}
         onHideNote={(id) => {
-          setHiddenOnThisTabIds((prev) => {
-            const next = new Set(prev);
-            next.add(id);
-            return next;
-          });
+          handleHideFromWeb(id, liveUrl, isIncognito);
           showToast(t(loc, 'notes.webHiddenToast'));
         }}
         onDelete={handleDeleteNote}
@@ -311,33 +335,10 @@ export function WebNotesOverlay({
         masterConfig={masterConfig}
         masterSessionUnlocked={masterSessionUnlocked}
         currentPageUrl={liveUrl}
+        isIncognito={isIncognito}
         onClose={() => setNotesListOpen(false)}
         onCreateNote={() => createNoteForCurrentSite()}
-        onFocusNote={(id) => {
-          const host = extractSiteHost(liveUrl);
-          setHiddenOnThisTabIds((prev) => {
-            if (!prev.has(id)) return prev;
-            const next = new Set(prev);
-            next.delete(id);
-            return next;
-          });
-          commitNotesState((prev) => {
-            const z = nextZIndex(prev.notes);
-            return {
-              ...prev,
-              notes: prev.notes.map((n) => {
-                if (n.id !== id) return n;
-                const alreadyMatches = shouldNoteShowOnWebUrl({ ...n, webHidden: false }, liveUrl);
-                const nextSites =
-                  alreadyMatches || !host
-                    ? n.sites
-                    : [...(n.sites ?? []), host];
-                return { ...n, sites: nextSites, webHidden: false, collapsed: false, zIndex: z };
-              }),
-            };
-          });
-          pulseFocusNote(id);
-        }}
+        onFocusNote={focusNoteOnCurrentSite}
         onTogglePin={handleTogglePin}
         onUpdateMeta={handleUpdateNoteMeta}
         onDeleteNote={handleDeleteNote}
@@ -359,17 +360,16 @@ export function WebNotesOverlay({
           const title = clip.pageTitle?.trim().slice(0, 48) || '';
           handleCreateNoteAt(x, y, content, title, {
             sites: host ? [host] : undefined,
-            webHidden: false,
           });
           showToast(t(loc, 'notes.savedToast', { title: title || t(loc, 'notes.untitled') }));
         }}
         onSaveClipToExisting={(noteId, clip) => {
-          const updated = handleSaveClipToExisting(noteId, clip, liveUrl);
+          const updated = handleSaveClipToExisting(noteId, clip, liveUrl, isIncognito);
           if (updated) {
             showToast(t(loc, 'notes.savedToast', { title: updated.title || t(loc, 'notes.untitled') }));
           }
         }}
-        onFocusNote={handleFocusNote}
+        onFocusNote={focusNoteOnCurrentSite}
         onOpenNotesList={() => setNotesListOpen(true)}
         onToggleNotesVisibility={() => {
           const nextSettings: AppSettings = {

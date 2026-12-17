@@ -132,6 +132,7 @@ export interface StickyNoteCardProps {
   isFocused?: boolean;
   surfaceMode?: 'newtab' | 'web';
   currentPageUrl?: string;
+  isIncognito?: boolean;
   onBringToFront: (id: string) => void;
   onCreateNote: (x?: number, y?: number) => void;
   onOpenNotesList: () => void;
@@ -140,7 +141,19 @@ export interface StickyNoteCardProps {
   onUpdateMeta: (
     id: string,
     patch: Partial<
-      Pick<StickyNote, 'title' | 'color' | 'opacity' | 'pinned' | 'sites' | 'showOnAllSites' | 'webHidden'>
+      Pick<
+        StickyNote,
+        | 'title'
+        | 'color'
+        | 'opacity'
+        | 'pinned'
+        | 'sites'
+        | 'showOnAllSites'
+        | 'webHidden'
+        | 'hiddenSites'
+        | 'privateWebHidden'
+        | 'privateHiddenSites'
+      >
     >,
   ) => void;
   onUpdateContent: (id: string, content: NoteContentPayload) => void;
@@ -166,6 +179,7 @@ export function StickyNoteCard({
   isFocused = false,
   surfaceMode: _surfaceMode = 'newtab',
   currentPageUrl,
+  isIncognito = false,
   onBringToFront,
   onCreateNote,
   onOpenNotesList,
@@ -1703,6 +1717,7 @@ export function StickyNoteCard({
                     note={note}
                     locale={locale}
                     currentPageUrl={currentPageUrl}
+                    isIncognito={isIncognito}
                     onUpdateSites={(id, patch) => onUpdateMeta(id, patch)}
                     onClose={() => setInternalDialog('none')}
                   />

@@ -25,13 +25,25 @@ export interface NotesListDrawerProps {
   masterConfig: MasterPasswordConfig | null;
   masterSessionUnlocked: boolean;
   currentPageUrl?: string;
+  isIncognito?: boolean;
   onClose: () => void;
   onCreateNote: () => void;
   onFocusNote: (id: string) => void;
   onTogglePin: (id: string) => void;
   onUpdateMeta?: (
     id: string,
-    patch: Partial<Pick<StickyNote, 'pinned' | 'sites' | 'showOnAllSites' | 'webHidden'>>,
+    patch: Partial<
+      Pick<
+        StickyNote,
+        | 'pinned'
+        | 'sites'
+        | 'showOnAllSites'
+        | 'webHidden'
+        | 'hiddenSites'
+        | 'privateWebHidden'
+        | 'privateHiddenSites'
+      >
+    >,
   ) => void;
   onDeleteNote: (id: string) => void;
   onOpenSecurity: () => void;
@@ -46,6 +58,7 @@ export function NotesListDrawer({
   masterConfig,
   masterSessionUnlocked,
   currentPageUrl,
+  isIncognito = false,
   onClose,
   onCreateNote,
   onFocusNote,
@@ -332,6 +345,7 @@ export function NotesListDrawer({
                 note={sitesNote}
                 locale={locale}
                 currentPageUrl={currentPageUrl}
+                isIncognito={isIncognito}
                 onUpdateSites={(id, patch) => onUpdateMeta(id, patch)}
                 onClose={() => setSitesNoteId(null)}
               />

@@ -5,9 +5,11 @@ import { t } from '../../core/i18n';
 import type { Locale } from '../../core/types';
 import {
   addSitePatternToList,
+  buildWebHidePatch,
   doesSitePatternMatchUrl,
   extractExactPagePattern,
   extractSiteHost,
+  isNoteHiddenOnWebUrl,
   normalizeSitePattern,
 } from './notesStore';
 import type { StickyNote } from './notesStore';
@@ -16,9 +18,21 @@ export interface NoteSitesPanelProps {
   note: StickyNote;
   locale: Locale;
   currentPageUrl?: string;
+  isIncognito?: boolean;
   onUpdateSites: (
     id: string,
-    patch: Partial<Pick<StickyNote, 'pinned' | 'sites' | 'showOnAllSites' | 'webHidden'>>,
+    patch: Partial<
+      Pick<
+        StickyNote,
+        | 'pinned'
+        | 'sites'
+        | 'showOnAllSites'
+        | 'webHidden'
+        | 'hiddenSites'
+        | 'privateWebHidden'
+        | 'privateHiddenSites'
+      >
+    >,
   ) => void;
   onClose?: () => void;
 }
@@ -27,6 +41,7 @@ export function NoteSitesPanel({
   note,
   locale,
   currentPageUrl,
+  isIncognito = false,
   onUpdateSites,
   onClose,
 }: NoteSitesPanelProps) {
@@ -41,6 +56,12 @@ export function NoteSitesPanel({
   const urlMatchesViaRule = Boolean(
     currentPageUrl && (note.showOnAllSites || sites.some((pat) => doesSitePatternMatchUrl(pat, currentPageUrl))),
   );
+  const isHiddenHere = Boolean(currentPageUrl && isNoteHiddenOnWebUrl(note, currentPageUrl, isIncognito));
+  const unhidePatch = currentPageUrl
+    ? buildWebHidePatch(note, currentPageUrl, false, isIncognito)
+    : isIncognito
+      ? { privateWebHidden: false }
+      : { webHidden: false };
 
   const handleAddPattern = (event: FormEvent) => {
     event.preventDefault();
@@ -50,11 +71,11 @@ export function NoteSitesPanel({
       return;
     }
     if (norm === '*') {
-      onUpdateSites(note.id, { showOnAllSites: true, webHidden: false });
+      onUpdateSites(note.id, { showOnAllSites: true, ...unhidePatch });
     } else {
       onUpdateSites(note.id, {
         sites: addSitePatternToList(sites, norm),
-        webHidden: false,
+        ...unhidePatch,
       });
     }
     setDraft('');
@@ -71,7 +92,7 @@ export function NoteSitesPanel({
             onChange={(e) =>
               onUpdateSites(note.id, {
                 showOnAllSites: e.target.checked,
-                webHidden: e.target.checked ? false : note.webHidden,
+                ...(e.target.checked ? unhidePatch : {}),
               })
             }
           />
@@ -97,7 +118,7 @@ export function NoteSitesPanel({
               onClick={() =>
                 onUpdateSites(note.id, {
                   sites: addSitePatternToList(sites, currentHost),
-                  webHidden: false,
+                  ...unhidePatch,
                 })
               }
             >
@@ -112,7 +133,7 @@ export function NoteSitesPanel({
               onClick={() =>
                 onUpdateSites(note.id, {
                   sites: addSitePatternToList(sites, exactPage),
-                  webHidden: false,
+                  ...unhidePatch,
                 })
               }
             >
@@ -123,11 +144,11 @@ export function NoteSitesPanel({
         </div>
       )}
 
-      {note.webHidden && urlMatchesViaRule && (
+      {isHiddenHere && urlMatchesViaRule && (
         <button
           type="button"
           className="cz-sticky-primary-btn"
-          onClick={() => onUpdateSites(note.id, { webHidden: false })}
+          onClick={() => onUpdateSites(note.id, unhidePatch)}
         >
           {t(locale, 'notes.popupShowAllOnSite')}
         </button>

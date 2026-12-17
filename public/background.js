@@ -342,7 +342,26 @@ function applyClipToContent(content, clip) {
   return safeContent;
 }
 
-async function saveClipToStorage(targetNoteId, clip) {
+function isWorkerIncognito() {
+  return Boolean(typeof chrome !== 'undefined' && chrome.extension && chrome.extension.inIncognitoContext);
+}
+
+function unhidePatchForContext(note, clipHost, isIncognito) {
+  if (isIncognito) {
+    const prev = Array.isArray(note.privateHiddenSites) ? note.privateHiddenSites : [];
+    return {
+      privateWebHidden: false,
+      privateHiddenSites: clipHost ? prev.filter((h) => h !== clipHost) : prev,
+    };
+  }
+  const prev = Array.isArray(note.hiddenSites) ? note.hiddenSites : [];
+  return {
+    webHidden: false,
+    hiddenSites: clipHost ? prev.filter((h) => h !== clipHost) : prev,
+  };
+}
+
+async function saveClipToStorage(targetNoteId, clip, isIncognito = isWorkerIncognito()) {
   const state = await readNotesState();
   const now = Date.now();
   const titleSeed =
@@ -380,13 +399,14 @@ async function saveClipToStorage(targetNoteId, clip) {
       !note.showOnAllSites && clipHost && !existingSites.includes(clipHost)
         ? [...existingSites, clipHost]
         : note.sites;
+    const clearHide = unhidePatchForContext(note, clipHost, isIncognito);
     if (note.locked) {
       const pending = Array.isArray(note.pendingClips) ? note.pendingClips : [];
       return {
         ...note,
         pinned: true,
         sites: nextSites,
-        webHidden: false,
+        ...clearHide,
         zIndex: maxZ + 1,
         updatedAt: now,
         pendingClips: [
@@ -408,7 +428,7 @@ async function saveClipToStorage(targetNoteId, clip) {
       pinned: true,
       collapsed: false,
       sites: nextSites,
-      webHidden: false,
+      ...clearHide,
       zIndex: maxZ + 1,
       updatedAt: now,
       content: applyClipToContent(note.content || { body: '', checklist: [], media: [] }, clip),
@@ -497,6 +517,10 @@ chrome.runtime.onStartup.addListener(() => {
   buildContextMenus();
 });
 
+if (isWorkerIncognito()) {
+  buildContextMenus();
+}
+
 chrome.storage.onChanged.addListener((changes, areaName) => {
   if (areaName === 'local' && changes[STICKY_NOTES_STORAGE_KEY]) {
     buildContextMenus();
@@ -540,16 +564,26 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
 
   if (!clip) return;
 
+  const clickIncognito = Boolean((tab && tab.incognito) || isWorkerIncognito());
   if (menuId === 'czw-save-new') {
-    saveClipToStorage('new', clip);
+    saveClipToStorage('new', clip, clickIncognito);
   } else if (menuId.startsWith('czw-save-note:')) {
     const noteId = menuId.slice('czw-save-note:'.length);
-    saveClipToStorage(noteId, clip);
+    saveClipToStorage(noteId, clip, clickIncognito);
   }
 });
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (!message || typeof message !== 'object') return false;
+
+  if (message.type === 'CZW_GET_TAB_CONTEXT') {
+    const tabIncognito =
+      _sender && _sender.tab && typeof _sender.tab.incognito === 'boolean'
+        ? _sender.tab.incognito
+        : isWorkerIncognito();
+    sendResponse({ isIncognito: tabIncognito });
+    return false;
+  }
 
   if (message.type === 'CZW_GET_NOTES') {
     readNotesState()
@@ -571,7 +605,11 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   }
 
   if (message.type === 'CZW_SAVE_CLIP' && message.clip) {
-    saveClipToStorage(message.targetNoteId || 'new', message.clip)
+    const msgIncognito =
+      _sender && _sender.tab && typeof _sender.tab.incognito === 'boolean'
+        ? _sender.tab.incognito
+        : isWorkerIncognito();
+    saveClipToStorage(message.targetNoteId || 'new', message.clip, msgIncognito)
       .then((res) => sendResponse(res))
       .catch(() => sendResponse({ ok: false }));
     return true;

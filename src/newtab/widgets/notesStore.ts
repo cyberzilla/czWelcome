@@ -80,6 +80,9 @@ export interface StickyNote {
   sites?: string[]; // Per-note list of website domains or URL patterns
   showOnAllSites?: boolean;
   webHidden?: boolean;
+  hiddenSites?: string[]; // Website hosts hidden in regular browsing context
+  privateWebHidden?: boolean;
+  privateHiddenSites?: string[]; // Website hosts hidden in Private/Incognito context
   content: NoteContentPayload;
   encrypted?: EncryptedNoteEnvelope;
   pendingClips?: PendingNoteClip[];
@@ -1049,6 +1052,11 @@ export function isValidStickyNote(value: unknown): value is StickyNote {
       (Array.isArray(v.sites) && v.sites.every((s) => typeof s === 'string'))) &&
     (v.showOnAllSites === undefined || typeof v.showOnAllSites === 'boolean') &&
     (v.webHidden === undefined || typeof v.webHidden === 'boolean') &&
+    (v.hiddenSites === undefined ||
+      (Array.isArray(v.hiddenSites) && v.hiddenSites.every((s) => typeof s === 'string'))) &&
+    (v.privateWebHidden === undefined || typeof v.privateWebHidden === 'boolean') &&
+    (v.privateHiddenSites === undefined ||
+      (Array.isArray(v.privateHiddenSites) && v.privateHiddenSites.every((s) => typeof s === 'string'))) &&
     isValidNoteContent(v.content) &&
     (v.encrypted === undefined || isValidEncryptedEnvelope(v.encrypted)) &&
     (v.pendingClips === undefined ||
@@ -1118,6 +1126,9 @@ export function createStickyNote(
     sites: overrides.sites,
     showOnAllSites: overrides.showOnAllSites,
     webHidden: overrides.webHidden,
+    hiddenSites: overrides.hiddenSites,
+    privateWebHidden: overrides.privateWebHidden,
+    privateHiddenSites: overrides.privateHiddenSites,
     content: overrides.content ?? emptyNoteContent(),
     encrypted: overrides.encrypted,
     pendingClips: overrides.pendingClips,
@@ -1343,12 +1354,105 @@ export function doesSitePatternMatchUrl(rawPattern: string, rawUrl: string): boo
   return urlPath === cleanPatPath || urlPath.startsWith(`${cleanPatPath}/`);
 }
 
-export function shouldNoteShowOnWebUrl(note: StickyNote, rawUrl: string): boolean {
-  if (note.webHidden) return false;
+export function isIncognitoContextSync(): boolean {
+  const g = globalThis as { chrome?: { extension?: { inIncognitoContext?: boolean } } };
+  return Boolean(g.chrome?.extension?.inIncognitoContext);
+}
+
+export async function detectTabIncognitoContext(): Promise<boolean> {
+  const g = globalThis as {
+    chrome?: {
+      extension?: { inIncognitoContext?: boolean };
+      runtime?: {
+        sendMessage?: (msg: unknown, cb: (res?: { isIncognito?: boolean }) => void) => void;
+        lastError?: unknown;
+      };
+    };
+  };
+  const syncVal = Boolean(g.chrome?.extension?.inIncognitoContext);
+  const send = g.chrome?.runtime?.sendMessage;
+  if (typeof send !== 'function') return syncVal;
+
+  return new Promise<boolean>((resolve) => {
+    let settled = false;
+    const finish = (val: boolean) => {
+      if (settled) return;
+      settled = true;
+      resolve(val);
+    };
+    const timer =
+      typeof setTimeout === 'function' ? setTimeout(() => finish(syncVal), 120) : undefined;
+    try {
+      send({ type: 'CZW_GET_TAB_CONTEXT' }, (res) => {
+        if (timer !== undefined) clearTimeout(timer);
+        if (g.chrome?.runtime?.lastError || typeof res?.isIncognito !== 'boolean') {
+          finish(syncVal);
+          return;
+        }
+        finish(res.isIncognito);
+      });
+    } catch {
+      if (timer !== undefined) clearTimeout(timer);
+      finish(syncVal);
+    }
+  });
+}
+
+export function doesNoteMatchWebUrlRule(note: StickyNote, rawUrl: string): boolean {
   if (!extractSiteHost(rawUrl)) return false;
   if (note.showOnAllSites) return true;
   if (!Array.isArray(note.sites) || note.sites.length === 0) return false;
   return note.sites.some((pat) => doesSitePatternMatchUrl(pat, rawUrl));
+}
+
+export function isNoteHiddenOnWebUrl(
+  note: StickyNote,
+  rawUrl: string,
+  isIncognito = false,
+): boolean {
+  const globalHidden = isIncognito ? Boolean(note.privateWebHidden) : Boolean(note.webHidden);
+  if (globalHidden) return true;
+  const host = extractSiteHost(rawUrl);
+  if (!host) return false;
+  const list = isIncognito ? note.privateHiddenSites : note.hiddenSites;
+  return Array.isArray(list) && list.includes(host);
+}
+
+export function buildWebHidePatch(
+  note: StickyNote,
+  rawUrl: string,
+  hidden: boolean,
+  isIncognito = false,
+): Partial<StickyNote> {
+  const host = extractSiteHost(rawUrl);
+  if (isIncognito) {
+    const prev = Array.isArray(note.privateHiddenSites) ? note.privateHiddenSites : [];
+    if (hidden) {
+      if (!host) return { privateWebHidden: true };
+      const next = prev.includes(host) ? prev : [...prev, host];
+      return { privateHiddenSites: next };
+    }
+    const next = host ? prev.filter((h) => h !== host) : [];
+    return { privateWebHidden: false, privateHiddenSites: next };
+  }
+
+  const prev = Array.isArray(note.hiddenSites) ? note.hiddenSites : [];
+  if (hidden) {
+    if (!host) return { webHidden: true };
+    const next = prev.includes(host) ? prev : [...prev, host];
+    return { hiddenSites: next };
+  }
+  const next = host ? prev.filter((h) => h !== host) : [];
+  return { webHidden: false, hiddenSites: next };
+}
+
+export function shouldNoteShowOnWebUrl(
+  note: StickyNote,
+  rawUrl: string,
+  isIncognito = false,
+): boolean {
+  if (isNoteHiddenOnWebUrl(note, rawUrl, isIncognito)) return false;
+  return doesNoteMatchWebUrlRule(note, rawUrl);
 }
 
 function getChromeLocal(): ChromeStorageArea | undefined {

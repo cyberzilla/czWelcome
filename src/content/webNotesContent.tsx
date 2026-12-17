@@ -8,6 +8,8 @@ import type { WebNotesCommandDetail } from './WebNotesOverlay';
 import { DEFAULT_SETTINGS, SETTINGS_STORAGE_KEY, isValidSettings } from '../core/storage';
 import {
   STICKY_NOTES_STORAGE_KEY,
+  detectTabIncognitoContext,
+  isIncognitoContextSync,
   isValidStickyNotesState,
   shouldNoteShowOnWebUrl,
 } from '../newtab/widgets/notesStore';
@@ -51,14 +53,29 @@ const HOST_ID = 'czw-web-notes-host';
 
   let mountedRoot: Root | null = null;
   let mountedUrl = window.location.href;
+  let resolvedIncognito = isIncognitoContextSync();
+  let incognitoKnown = false;
+  let incognitoPromise: Promise<boolean> | null = null;
   let commandHandler: ((cmd: WebNotesCommandDetail) => void) | null = null;
   const queuedCommands: WebNotesCommandDetail[] = [];
+
+  function resolveTabIncognito(): Promise<boolean> {
+    if (!incognitoPromise) {
+      incognitoPromise = detectTabIncognitoContext().then((val) => {
+        resolvedIncognito = val;
+        incognitoKnown = true;
+        return val;
+      });
+    }
+    return incognitoPromise;
+  }
 
   function renderApp(currentUrl: string) {
     if (!mountedRoot) return;
     mountedRoot.render(
       <WebNotesOverlay
         pageUrl={currentUrl}
+        initialIsIncognito={incognitoKnown ? resolvedIncognito : undefined}
         onRegisterCommand={(fn) => {
           commandHandler = fn;
           while (queuedCommands.length > 0) {
@@ -139,7 +156,10 @@ const HOST_ID = 'czw-web-notes-host';
     const area = g.chrome?.storage?.local;
     if (!area) return;
     try {
-      const raw = await area.get([STICKY_NOTES_STORAGE_KEY, SETTINGS_STORAGE_KEY]);
+      const [raw, inPrivate] = await Promise.all([
+        area.get([STICKY_NOTES_STORAGE_KEY, SETTINGS_STORAGE_KEY]),
+        resolveTabIncognito(),
+      ]);
       const notesRaw = raw?.[STICKY_NOTES_STORAGE_KEY];
       const settingsRaw = raw?.[SETTINGS_STORAGE_KEY];
       const webEnabled = isValidSettings(settingsRaw)
@@ -149,7 +169,7 @@ const HOST_ID = 'czw-web-notes-host';
 
       if (isValidStickyNotesState(notesRaw)) {
         const url = window.location.href;
-        if (notesRaw.notes.some((n) => shouldNoteShowOnWebUrl(n, url))) {
+        if (notesRaw.notes.some((n) => shouldNoteShowOnWebUrl(n, url, inPrivate))) {
           ensureMounted();
         }
       }

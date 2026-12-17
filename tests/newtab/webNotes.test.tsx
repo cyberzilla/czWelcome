@@ -302,7 +302,7 @@ describe('Web page Notes injection, per-note site matching, Shadow DOM CSS, and 
     }
   });
 
-  it('hides a note only on the current web tab without setting webHidden globally across other tabs', async () => {
+  it('persists per-site hide state across reloads, syncs with Extension Popup, and isolates Regular from Private context', async () => {
     const storage = createStorageAdapter(undefined);
     const wikiNote = createStickyNote({
       id: 'sn-wiki-tab-hide',
@@ -320,10 +320,11 @@ describe('Web page Notes injection, per-note site matching, Shadow DOM CSS, and 
     const hostEl = document.createElement('div');
     document.body.appendChild(hostEl);
 
-    render(
+    const view = render(
       <WebNotesOverlay
         pageUrl="https://en.wikipedia.org/wiki/Data_Matrix"
         storage={storage}
+        initialIsIncognito={false}
         initialSettings={{
           ...DEFAULT_SETTINGS,
           locale: 'en',
@@ -344,9 +345,90 @@ describe('Web page Notes injection, per-note site matching, Shadow DOM CSS, and 
       expect(screen.queryByTestId('sticky-note-sn-wiki-tab-hide')).toBeNull();
     });
 
-    // Ensure shared storage did NOT set webHidden: true for other tabs/windows
+    // Persisted per-host in regular context (survives browser refresh) while Private context stays visible
     const persisted = await storage.get(STICKY_NOTES_STORAGE_KEY, { version: 2, notes: [] as typeof wikiNote[] });
-    expect(persisted.notes[0]?.webHidden).not.toBe(true);
+    expect(persisted.notes[0]?.hiddenSites).toEqual(['en.wikipedia.org']);
+    expect(persisted.notes[0]?.privateHiddenSites).toBeUndefined();
+    expect(shouldNoteShowOnWebUrl(persisted.notes[0], 'https://en.wikipedia.org/wiki/Data_Matrix', false)).toBe(false);
+    expect(shouldNoteShowOnWebUrl(persisted.notes[0], 'https://en.wikipedia.org/wiki/Data_Matrix', true)).toBe(true);
+
+    // Simulating a page refresh with persisted state keeps the note hidden in regular context
+    view.unmount();
+    const hostEl2 = document.createElement('div');
+    document.body.appendChild(hostEl2);
+    const refreshedView = render(
+      <WebNotesOverlay
+        pageUrl="https://en.wikipedia.org/wiki/Data_Matrix"
+        storage={storage}
+        initialIsIncognito={false}
+        initialSettings={{
+          ...DEFAULT_SETTINGS,
+          locale: 'en',
+          widgets: { ...DEFAULT_SETTINGS.widgets, webNotesEnabled: true },
+        }}
+      />,
+      { container: hostEl2 },
+    );
+    await waitFor(() => {
+      expect(screen.queryByTestId('sticky-note-sn-wiki-tab-hide')).toBeNull();
+    });
+    refreshedView.unmount();
+    hostEl2.remove();
+
+    // Opening Popup on the same regular Wikipedia tab reflects the synced hidden state ("Show on tab")
+    const g = globalThis as { chrome?: unknown };
+    const prevChrome = g.chrome;
+    try {
+      g.chrome = {
+        tabs: {
+          query: vi.fn().mockResolvedValue([
+            { id: 55, url: 'https://en.wikipedia.org/wiki/Data_Matrix', incognito: false },
+          ]),
+          sendMessage: vi.fn(),
+          create: vi.fn(),
+        },
+        runtime: {},
+      };
+      const regularPopup = render(<PopupApp />);
+      const showBtn = await screen.findByRole('button', { name: /show on tab/i });
+      expect(showBtn).toHaveAttribute('aria-pressed', 'true');
+
+      // Clicking "Show on tab" in Popup clears hiddenSites for regular Wikipedia
+      fireEvent.click(showBtn);
+      await waitFor(() => {
+        expect(screen.getByRole('button', { name: /hide from tab/i })).toHaveAttribute('aria-pressed', 'false');
+      });
+      const afterUnhide = await storage.get(STICKY_NOTES_STORAGE_KEY, { version: 2, notes: [] as typeof wikiNote[] });
+      expect(shouldNoteShowOnWebUrl(afterUnhide.notes[0], 'https://en.wikipedia.org/wiki/Data_Matrix', false)).toBe(true);
+      regularPopup.unmount();
+
+      // Re-hide regular tab, then open Popup in Private window -> Private Popup still shows "Hide from tab" (visible)
+      const noteRegHidden = { ...afterUnhide.notes[0], hiddenSites: ['en.wikipedia.org'] };
+      await storage.set(STICKY_NOTES_STORAGE_KEY, { version: 2, notes: [noteRegHidden] });
+      g.chrome = {
+        tabs: {
+          query: vi.fn().mockResolvedValue([
+            { id: 99, url: 'https://en.wikipedia.org/wiki/Data_Matrix', incognito: true },
+          ]),
+          sendMessage: vi.fn(),
+          create: vi.fn(),
+        },
+        runtime: {},
+      };
+      const privatePopup = render(<PopupApp />);
+      const privHideBtn = await screen.findByRole('button', { name: /hide from tab/i });
+      expect(privHideBtn).toHaveAttribute('aria-pressed', 'false');
+      fireEvent.click(privHideBtn);
+      await waitFor(() => {
+        expect(screen.getByRole('button', { name: /show on tab/i })).toHaveAttribute('aria-pressed', 'true');
+      });
+      const afterPrivHide = await storage.get(STICKY_NOTES_STORAGE_KEY, { version: 2, notes: [] as typeof wikiNote[] });
+      expect(afterPrivHide.notes[0]?.privateHiddenSites).toEqual(['en.wikipedia.org']);
+      expect(afterPrivHide.notes[0]?.hiddenSites).toEqual(['en.wikipedia.org']);
+      privatePopup.unmount();
+    } finally {
+      g.chrome = prevChrome;
+    }
 
     hostEl.remove();
   });
