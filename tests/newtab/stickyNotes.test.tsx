@@ -334,7 +334,8 @@ describe('Sticky Notes crypto, media parsing, drag positioning, and context menu
     await waitFor(() => {
       const raw = window.localStorage.getItem(STICKY_NOTES_STORAGE_KEY) || '';
       expect(raw).not.toContain('Secret entry 42');
-      expect(screen.getByText(/protected locally with aes-gcm/i)).toBeInTheDocument();
+      expect(screen.getByText(/protected locally\./i)).toBeInTheDocument();
+      expect(screen.queryByText(/aes-gcm/i)).not.toBeInTheDocument();
     });
 
     // Wrong password shows alert
@@ -355,5 +356,114 @@ describe('Sticky Notes crypto, media parsing, drag positioning, and context menu
     fireEvent.change(unlockPwAgain, { target: { value: 'diary123' } });
     fireEvent.click(screen.getByRole('button', { name: /^unlock note$/i }));
     expect(await screen.findByText('Secret entry 42')).toBeInTheDocument();
+  });
+
+  it('uses proportional symmetric sizing when locked, renders collapsed notes as hover-titled bubbles, and routes clicks to password dialog or normal view', async () => {
+    const encryptedPayload = await encryptNoteJson(
+      JSON.stringify({ body: 'Hidden roadmap details', checklist: [], media: [] }),
+      { notePassword: 'pass-77' },
+    );
+
+    const lockedBigNote = createStickyNote({
+      id: 'sn-locked-big',
+      title: 'Wikipedia Secrets',
+      width: 520,
+      height: 580,
+      x: 100,
+      y: 90,
+      locked: true,
+      collapsed: true,
+      encrypted: encryptedPayload.envelope,
+    });
+
+    const plainCollapsedNote = createStickyNote({
+      id: 'sn-plain-bubble',
+      title: 'Quick Grocery',
+      width: 440,
+      height: 460,
+      x: 240,
+      y: 120,
+      locked: false,
+      collapsed: true,
+      content: { body: 'Buy dates and milk', checklist: [], media: [] },
+    });
+
+    window.localStorage.setItem(
+      SETTINGS_STORAGE_KEY,
+      JSON.stringify({
+        ...DEFAULT_SETTINGS,
+        locale: 'en',
+        widgets: { ...DEFAULT_SETTINGS.widgets, notesEnabled: true },
+      }),
+    );
+    window.localStorage.setItem(
+      STICKY_NOTES_STORAGE_KEY,
+      JSON.stringify({ version: 2, notes: [lockedBigNote, plainCollapsedNote] }),
+    );
+
+    render(<App />);
+
+    const lockedCard = await screen.findByTestId('sticky-note-sn-locked-big');
+    const plainCard = await screen.findByTestId('sticky-note-sn-plain-bubble');
+
+    // Both start collapsed as 48px circular bubbles with tooltip titles
+    expect(lockedCard.classList.contains('is-collapsed')).toBe(true);
+    expect(lockedCard.style.width).toBe('48px');
+    expect(lockedCard.style.height).toBe('48px');
+    expect(lockedCard.querySelector('.cz-sticky-bubble-tooltip')?.textContent).toContain('Wikipedia Secrets');
+    expect(lockedCard.querySelector('.cz-sticky-header')).toBeNull();
+
+    expect(plainCard.classList.contains('is-collapsed')).toBe(true);
+    expect(plainCard.style.width).toBe('48px');
+    expect(plainCard.querySelector('.cz-sticky-bubble-tooltip')?.textContent).toContain('Quick Grocery');
+
+    // Clicking the unencrypted bubble opens normal note with its saved dimensions
+    const plainBubble = plainCard.querySelector('button.cz-sticky-bubble') as HTMLButtonElement;
+    fireEvent.click(plainBubble);
+    await waitFor(() => {
+      expect(plainCard.classList.contains('is-collapsed')).toBe(false);
+    });
+    expect(plainCard.style.width).toContain('440px');
+    expect(plainCard.style.height).toBe('460px');
+    expect(screen.getByText('Buy dates and milk')).toBeInTheDocument();
+
+    // Dragging a collapsed bubble >= 5px moves position without expanding it
+    const lockedBubble = lockedCard.querySelector('button.cz-sticky-bubble') as HTMLButtonElement;
+    fireEvent.pointerDown(lockedBubble, { button: 0, pointerId: 9, clientX: 100, clientY: 90 });
+    fireEvent.pointerMove(window, { pointerId: 9, clientX: 180, clientY: 160 });
+    fireEvent.pointerUp(window, { pointerId: 9, clientX: 180, clientY: 160 });
+    fireEvent.click(lockedBubble);
+    expect(lockedCard.classList.contains('is-collapsed')).toBe(true);
+
+    // Wait a tick for drag suppression flag to clear, then click bubble -> opens proportional password dialog
+    await waitFor(() => {
+      const saved = JSON.parse(window.localStorage.getItem(STICKY_NOTES_STORAGE_KEY) || '{}');
+      const savedLocked = saved.notes.find((n: { id: string }) => n.id === 'sn-locked-big');
+      expect(savedLocked.x).toBe(180);
+      expect(savedLocked.y).toBe(160);
+    });
+
+    fireEvent.click(lockedBubble);
+    await waitFor(() => {
+      expect(lockedCard.classList.contains('is-collapsed')).toBe(false);
+      expect(lockedCard.classList.contains('is-locked')).toBe(true);
+    });
+
+    // Locked card uses compact proportional width (312px) and auto height instead of 520x580
+    expect(lockedCard.style.width).toContain('312px');
+    expect(lockedCard.style.height).toBe('');
+    expect(lockedCard.querySelector('.cz-sticky-lock-hint')?.textContent).not.toMatch(/aes-gcm/i);
+
+    // Unlocking immediately restores saved 520x580 note dimensions and plaintext content
+    const pwInput = lockedCard.querySelector('input[type="password"]') as HTMLInputElement;
+    fireEvent.change(pwInput, { target: { value: 'pass-77' } });
+    fireEvent.click(lockedCard.querySelector('button[type="submit"]')!);
+
+    await waitFor(() => {
+      expect(lockedCard.classList.contains('is-locked')).toBe(false);
+    });
+    expect(lockedCard.style.width).toContain('520px');
+    expect(lockedCard.style.height).toBe('580px');
+    expect(screen.getByText('Hidden roadmap details')).toBeInTheDocument();
   });
 });

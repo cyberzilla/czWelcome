@@ -14,6 +14,7 @@ import {
   IconMaximize,
   IconMinimize,
   IconMoreHorizontal,
+  IconNote,
   IconPlus,
   IconTrash,
   IconUnlock,
@@ -123,6 +124,9 @@ function isRangeAtStartOf(range: Range, container: HTMLElement): boolean {
   return testRange.toString().length === 0;
 }
 
+export const LOCKED_NOTE_WIDTH = 312;
+export const COLLAPSED_BUBBLE_SIZE = 48;
+
 export interface StickyNoteCardProps {
   note: StickyNote;
   unlockedContent?: NoteContentPayload;
@@ -205,9 +209,9 @@ export function StickyNoteCard({
   const savedRangeRef = useRef<Range | null>(null);
   const imgInputRef = useRef<HTMLInputElement | null>(null);
   const vidInputRef = useRef<HTMLInputElement | null>(null);
+  const unlockInputRef = useRef<HTMLInputElement | null>(null);
 
   const noteWidthRef = useRef(note.width);
-  noteWidthRef.current = note.width;
   const onMoveRef = useRef(onMove);
   onMoveRef.current = onMove;
   const onResizeRef = useRef(onResize);
@@ -215,6 +219,8 @@ export function StickyNoteCard({
 
   const dragCleanupRef = useRef<(() => void) | null>(null);
   const resizeCleanupRef = useRef<(() => void) | null>(null);
+  const bubbleDraggedRef = useRef(false);
+  const prevCollapsedRef = useRef(note.collapsed);
 
   const [dragging, setDragging] = useState(false);
   const [fileDropOver, setFileDropOver] = useState(false);
@@ -251,6 +257,12 @@ export function StickyNoteCard({
     masterSessionUnlocked && note.encrypted?.dekWrappedByMaster,
   );
   const pendingCount = note.pendingClips?.length ?? 0;
+  const renderWidth = note.collapsed
+    ? COLLAPSED_BUBBLE_SIZE
+    : isCurrentlyLocked
+      ? LOCKED_NOTE_WIDTH
+      : note.width;
+  noteWidthRef.current = renderWidth;
 
   useEffect(() => {
     return () => {
@@ -258,6 +270,20 @@ export function StickyNoteCard({
       resizeCleanupRef.current?.();
     };
   }, []);
+
+  useEffect(() => {
+    const wasCollapsed = prevCollapsedRef.current;
+    prevCollapsedRef.current = note.collapsed;
+    if (note.collapsed) {
+      setMenuOpen(false);
+      return;
+    }
+    if (wasCollapsed && isCurrentlyLocked) {
+      window.requestAnimationFrame(() => {
+        unlockInputRef.current?.focus();
+      });
+    }
+  }, [isCurrentlyLocked, note.collapsed]);
 
   // Keep contentEditable synchronized with external state without jumping the caret
   // Uses DOM fragment insertion rather than innerHTML assignment so Trusted Types (YouTube) are never triggered.
@@ -713,12 +739,76 @@ export function StickyNoteCard({
 
     event.preventDefault();
     onBringToFront(note.id);
-    const next = clampNotePosition(note.x + dx, note.y + dy, note.width);
+    const next = clampNotePosition(note.x + dx, note.y + dy, noteWidthRef.current);
     onMove(note.id, next.x, next.y, true);
   };
 
+  const handleBubblePointerDown = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    if (event.button !== 0) return;
+    onBringToFront(note.id);
+    dragCleanupRef.current?.();
+    bubbleDraggedRef.current = false;
+
+    const pointerId = event.pointerId;
+    const startX = event.clientX;
+    const startY = event.clientY;
+    const origX = note.x;
+    const origY = note.y;
+    let moved = false;
+
+    const onWindowMove = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return;
+      const dx = ev.clientX - startX;
+      const dy = ev.clientY - startY;
+      if (!moved && Math.hypot(dx, dy) < 5) return;
+      if (!moved) {
+        moved = true;
+        bubbleDraggedRef.current = true;
+        setDragging(true);
+      }
+      const next = clampNotePosition(origX + dx, origY + dy, COLLAPSED_BUBBLE_SIZE);
+      onMoveRef.current(note.id, next.x, next.y, false);
+    };
+
+    const onWindowUp = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return;
+      const dx = ev.clientX - startX;
+      const dy = ev.clientY - startY;
+      cleanup();
+      if (moved) {
+        const next = clampNotePosition(origX + dx, origY + dy, COLLAPSED_BUBBLE_SIZE);
+        onMoveRef.current(note.id, next.x, next.y, true);
+        window.setTimeout(() => {
+          bubbleDraggedRef.current = false;
+        }, 0);
+      }
+    };
+
+    const cleanup = () => {
+      window.removeEventListener('pointermove', onWindowMove);
+      window.removeEventListener('pointerup', onWindowUp);
+      window.removeEventListener('pointercancel', onWindowUp);
+      setDragging(false);
+      dragCleanupRef.current = null;
+    };
+
+    dragCleanupRef.current = cleanup;
+    window.addEventListener('pointermove', onWindowMove);
+    window.addEventListener('pointerup', onWindowUp);
+    window.addEventListener('pointercancel', onWindowUp);
+  };
+
+  const handleBubbleClick = () => {
+    if (bubbleDraggedRef.current) {
+      bubbleDraggedRef.current = false;
+      return;
+    }
+    onBringToFront(note.id);
+    onToggleCollapse(note.id);
+  };
+
   const handleResizePointerDown = (event: ReactPointerEvent<HTMLButtonElement>) => {
-    if (event.button !== 0 || note.collapsed) return;
+    if (event.button !== 0 || note.collapsed || isCurrentlyLocked) return;
     event.preventDefault();
     event.stopPropagation();
     onBringToFront(note.id);
@@ -914,11 +1004,22 @@ export function StickyNoteCard({
     note.opacity,
     note.color === 'transparent' ? 32 : 100,
   );
-  const clampedPos = clampNotePosition(note.x, note.y, note.width);
+  const clampedPos = clampNotePosition(note.x, note.y, renderWidth);
+  const vw = typeof window !== 'undefined' && window.innerWidth > 0 ? window.innerWidth : 1280;
+  const tooltipBelow = note.collapsed && clampedPos.y < 52;
+  const tooltipAlignStart = note.collapsed && clampedPos.x < 88;
+  const tooltipAlignEnd = note.collapsed && !tooltipAlignStart && clampedPos.x > vw - 132;
+
   const style = {
     transform: `translate3d(${clampedPos.x}px, ${clampedPos.y}px, 0)`,
-    width: `min(${note.width}px, calc(100vw - 16px))`,
-    height: !note.collapsed && note.height ? `${note.height}px` : undefined,
+    width: note.collapsed
+      ? `${COLLAPSED_BUBBLE_SIZE}px`
+      : `min(${renderWidth}px, calc(100vw - 16px))`,
+    height: note.collapsed
+      ? `${COLLAPSED_BUBBLE_SIZE}px`
+      : !isCurrentlyLocked && note.height
+        ? `${note.height}px`
+        : undefined,
     zIndex: note.zIndex,
     '--cz-note-alpha': String(effectiveOpacity / 100),
   } as React.CSSProperties;
@@ -940,6 +1041,9 @@ export function StickyNoteCard({
         note.collapsed ? 'is-collapsed' : '',
         isCurrentlyLocked ? 'is-locked' : '',
         isFocused ? 'is-focused' : '',
+        tooltipBelow ? 'is-tooltip-below' : '',
+        tooltipAlignStart ? 'is-tooltip-start' : '',
+        tooltipAlignEnd ? 'is-tooltip-end' : '',
         effectiveOpacity < 88 || note.color === 'transparent' ? 'is-translucent' : '',
       ]
         .filter(Boolean)
@@ -961,13 +1065,40 @@ export function StickyNoteCard({
         onContextMenuOnNote?.(e, note.id);
       }}
     >
-      {/* Subtle masking tape accent centered on top of the Windows Sticky Notes bar */}
-      <div className="cz-sticky-tape" aria-hidden="true" />
-      {/* Authentic Windows Sticky Notes top accent header bar (borderless) */}
-      <header
-        className="cz-sticky-header"
-        onPointerDown={handleDragPointerDown}
-      >
+      {note.collapsed ? (
+        <button
+          type="button"
+          className="cz-sticky-bubble"
+          data-drag-handle={note.id}
+          aria-label={`${t(locale, 'notes.expand')}: ${displayTitle}`}
+          aria-expanded={false}
+          onPointerDown={handleBubblePointerDown}
+          onClick={handleBubbleClick}
+          onKeyDown={handleDragKeyDown}
+        >
+          <span className="cz-sticky-bubble-icon" aria-hidden="true">
+            {isCurrentlyLocked ? (
+              <IconLock size={19} strokeWidth={1.7} />
+            ) : note.locked ? (
+              <IconUnlock size={19} strokeWidth={1.7} />
+            ) : (
+              <IconNote size={19} strokeWidth={1.7} />
+            )}
+          </span>
+          <span className="cz-sticky-bubble-tooltip" role="tooltip">
+            {note.locked && <IconLock size={11} strokeWidth={1.6} />}
+            <span className="cz-sticky-bubble-tooltip-text">{displayTitle}</span>
+          </span>
+        </button>
+      ) : (
+        <>
+          {/* Subtle masking tape accent centered on top of the Windows Sticky Notes bar */}
+          <div className="cz-sticky-tape" aria-hidden="true" />
+          {/* Authentic Windows Sticky Notes top accent header bar (borderless) */}
+          <header
+            className="cz-sticky-header"
+            onPointerDown={handleDragPointerDown}
+          >
         <button
           type="button"
           className="cz-sticky-bar-btn"
@@ -1093,22 +1224,24 @@ export function StickyNoteCard({
                   )}
                 </button>
 
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="cz-sticky-menu-item"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    if (note.locked && !isCurrentlyLocked) {
-                      onLockNow(note.id);
-                    } else if (!isCurrentlyLocked) {
-                      openLockDialog();
-                    }
-                  }}
-                >
-                  {note.locked && !isCurrentlyLocked ? <IconUnlock size={14} /> : <IconLock size={14} />}
-                  <span>{t(locale, 'notes.lock')}</span>
-                </button>
+                {!isCurrentlyLocked && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="cz-sticky-menu-item"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      if (note.locked) {
+                        onLockNow(note.id);
+                      } else {
+                        openLockDialog();
+                      }
+                    }}
+                  >
+                    {note.locked ? <IconUnlock size={14} /> : <IconLock size={14} />}
+                    <span>{t(locale, 'notes.lock')}</span>
+                  </button>
+                )}
 
                 {note.locked && !isCurrentlyLocked && (
                   <button
@@ -1169,9 +1302,7 @@ export function StickyNoteCard({
         </div>
       </header>
 
-      {!note.collapsed && (
-        <>
-          <div className="cz-sticky-body cz-custom-scroll">
+      <div className="cz-sticky-body cz-custom-scroll">
             {isCurrentlyLocked ? (
               <form className="cz-sticky-lock-screen" onSubmit={handleUnlockSubmit}>
                 <div className="cz-sticky-lock-icon">
@@ -1189,6 +1320,7 @@ export function StickyNoteCard({
                 )}
                 <div className="cz-sticky-pw-row">
                   <input
+                    ref={unlockInputRef}
                     type={showPassword ? 'text' : 'password'}
                     aria-label={t(locale, 'notes.password')}
                     placeholder={t(locale, 'notes.password')}

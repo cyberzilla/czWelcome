@@ -166,7 +166,7 @@ export function WebNotesOverlay({
       setNotesState((prev) => {
         let changed = false;
         const nextNotes = prev.notes.map((n) => {
-          const clamped = clampNotePosition(n.x, n.y, n.width);
+          const clamped = clampNotePosition(n.x, n.y, n.collapsed ? 48 : n.width);
           if (clamped.x !== n.x || clamped.y !== n.y) {
             changed = true;
             return { ...n, x: clamped.x, y: clamped.y };
