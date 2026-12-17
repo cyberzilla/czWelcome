@@ -223,10 +223,7 @@ export function StickyNoteCard({
   const prevCollapsedRef = useRef(note.collapsed);
   const liveDragPosRef = useRef<{ x: number; y: number } | null>(null);
   const liveResizeRef = useRef<{ w: number; h: number } | null>(null);
-  const dragRafRef = useRef<number | null>(null);
-  const resizeRafRef = useRef<number | null>(null);
 
-  const [dragging, setDragging] = useState(false);
   const [fileDropOver, setFileDropOver] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [internalDialog, setInternalDialog] = useState<
@@ -689,39 +686,43 @@ export function StickyNoteCard({
     onBringToFront(note.id);
     dragCleanupRef.current?.();
 
+    const captureTarget = event.currentTarget;
     const pointerId = event.pointerId;
+    try {
+      captureTarget.setPointerCapture?.(pointerId);
+    } catch {
+      // Synthetic pointer events in JSDOM ignore pointer capture
+    }
+
     const startX = event.clientX;
     const startY = event.clientY;
     const origX = note.x;
     const origY = note.y;
-    setDragging(true);
+    const vw = typeof window !== 'undefined' && window.innerWidth > 0 ? window.innerWidth : 1280;
+    const vh = typeof window !== 'undefined' && window.innerHeight > 0 ? window.innerHeight : 720;
+    const effW = Math.min(noteWidthRef.current, Math.max(200, vw - 16));
+    const maxX = Math.max(8, vw - effW - 8);
+    const maxY = Math.max(8, vh - 68);
+    const clampFast = (rx: number, ry: number) => ({
+      x: Math.round(Math.min(Math.max(8, rx), maxX)),
+      y: Math.round(Math.min(Math.max(8, ry), maxY)),
+    });
+
+    cardRef.current?.classList.add('is-dragging');
+    document.documentElement.classList.add('cz-note-dragging');
 
     const onWindowMove = (ev: PointerEvent) => {
       if (ev.pointerId !== pointerId) return;
-      const next = clampNotePosition(
-        origX + (ev.clientX - startX),
-        origY + (ev.clientY - startY),
-        noteWidthRef.current,
-      );
+      const next = clampFast(origX + (ev.clientX - startX), origY + (ev.clientY - startY));
       liveDragPosRef.current = next;
-      if (dragRafRef.current === null) {
-        dragRafRef.current = window.requestAnimationFrame(() => {
-          dragRafRef.current = null;
-          const pos = liveDragPosRef.current;
-          if (pos && cardRef.current) {
-            cardRef.current.style.transform = `translate3d(${pos.x}px, ${pos.y}px, 0)`;
-          }
-        });
+      if (cardRef.current) {
+        cardRef.current.style.transform = `translate3d(${next.x}px, ${next.y}px, 0)`;
       }
     };
 
     const onWindowUp = (ev: PointerEvent) => {
       if (ev.pointerId !== pointerId) return;
-      const next = clampNotePosition(
-        origX + (ev.clientX - startX),
-        origY + (ev.clientY - startY),
-        noteWidthRef.current,
-      );
+      const next = clampFast(origX + (ev.clientX - startX), origY + (ev.clientY - startY));
       cleanup();
       if (cardRef.current) {
         cardRef.current.style.transform = `translate3d(${next.x}px, ${next.y}px, 0)`;
@@ -730,20 +731,24 @@ export function StickyNoteCard({
     };
 
     const cleanup = () => {
-      window.removeEventListener('pointermove', onWindowMove);
+      window.removeEventListener('pointermove', onWindowMove, { capture: true });
       window.removeEventListener('pointerup', onWindowUp);
       window.removeEventListener('pointercancel', onWindowUp);
-      if (dragRafRef.current !== null) {
-        window.cancelAnimationFrame(dragRafRef.current);
-        dragRafRef.current = null;
+      try {
+        if (captureTarget.hasPointerCapture?.(pointerId)) {
+          captureTarget.releasePointerCapture?.(pointerId);
+        }
+      } catch {
+        // Ignore
       }
       liveDragPosRef.current = null;
-      setDragging(false);
+      cardRef.current?.classList.remove('is-dragging');
+      document.documentElement.classList.remove('cz-note-dragging');
       dragCleanupRef.current = null;
     };
 
     dragCleanupRef.current = cleanup;
-    window.addEventListener('pointermove', onWindowMove);
+    window.addEventListener('pointermove', onWindowMove, { capture: true, passive: true });
     window.addEventListener('pointerup', onWindowUp);
     window.addEventListener('pointercancel', onWindowUp);
   };
@@ -770,11 +775,26 @@ export function StickyNoteCard({
     dragCleanupRef.current?.();
     bubbleDraggedRef.current = false;
 
+    const captureTarget = event.currentTarget;
     const pointerId = event.pointerId;
+    try {
+      captureTarget.setPointerCapture?.(pointerId);
+    } catch {
+      // Synthetic pointer events in JSDOM ignore pointer capture
+    }
+
     const startX = event.clientX;
     const startY = event.clientY;
     const origX = note.x;
     const origY = note.y;
+    const vw = typeof window !== 'undefined' && window.innerWidth > 0 ? window.innerWidth : 1280;
+    const vh = typeof window !== 'undefined' && window.innerHeight > 0 ? window.innerHeight : 720;
+    const maxX = Math.max(8, vw - COLLAPSED_BUBBLE_SIZE - 8);
+    const maxY = Math.max(8, vh - 68);
+    const clampFast = (rx: number, ry: number) => ({
+      x: Math.round(Math.min(Math.max(8, rx), maxX)),
+      y: Math.round(Math.min(Math.max(8, ry), maxY)),
+    });
     let moved = false;
 
     const onWindowMove = (ev: PointerEvent) => {
@@ -785,18 +805,13 @@ export function StickyNoteCard({
       if (!moved) {
         moved = true;
         bubbleDraggedRef.current = true;
-        setDragging(true);
+        cardRef.current?.classList.add('is-dragging');
+        document.documentElement.classList.add('cz-note-dragging');
       }
-      const next = clampNotePosition(origX + dx, origY + dy, COLLAPSED_BUBBLE_SIZE);
+      const next = clampFast(origX + dx, origY + dy);
       liveDragPosRef.current = next;
-      if (dragRafRef.current === null) {
-        dragRafRef.current = window.requestAnimationFrame(() => {
-          dragRafRef.current = null;
-          const pos = liveDragPosRef.current;
-          if (pos && cardRef.current) {
-            cardRef.current.style.transform = `translate3d(${pos.x}px, ${pos.y}px, 0)`;
-          }
-        });
+      if (cardRef.current) {
+        cardRef.current.style.transform = `translate3d(${next.x}px, ${next.y}px, 0)`;
       }
     };
 
@@ -806,7 +821,7 @@ export function StickyNoteCard({
       const dy = ev.clientY - startY;
       cleanup();
       if (moved) {
-        const next = clampNotePosition(origX + dx, origY + dy, COLLAPSED_BUBBLE_SIZE);
+        const next = clampFast(origX + dx, origY + dy);
         if (cardRef.current) {
           cardRef.current.style.transform = `translate3d(${next.x}px, ${next.y}px, 0)`;
         }
@@ -818,20 +833,24 @@ export function StickyNoteCard({
     };
 
     const cleanup = () => {
-      window.removeEventListener('pointermove', onWindowMove);
+      window.removeEventListener('pointermove', onWindowMove, { capture: true });
       window.removeEventListener('pointerup', onWindowUp);
       window.removeEventListener('pointercancel', onWindowUp);
-      if (dragRafRef.current !== null) {
-        window.cancelAnimationFrame(dragRafRef.current);
-        dragRafRef.current = null;
+      try {
+        if (captureTarget.hasPointerCapture?.(pointerId)) {
+          captureTarget.releasePointerCapture?.(pointerId);
+        }
+      } catch {
+        // Ignore
       }
       liveDragPosRef.current = null;
-      setDragging(false);
+      cardRef.current?.classList.remove('is-dragging');
+      document.documentElement.classList.remove('cz-note-dragging');
       dragCleanupRef.current = null;
     };
 
     dragCleanupRef.current = cleanup;
-    window.addEventListener('pointermove', onWindowMove);
+    window.addEventListener('pointermove', onWindowMove, { capture: true, passive: true });
     window.addEventListener('pointerup', onWindowUp);
     window.addEventListener('pointercancel', onWindowUp);
   };
@@ -852,7 +871,14 @@ export function StickyNoteCard({
     onBringToFront(note.id);
     resizeCleanupRef.current?.();
 
+    const captureTarget = event.currentTarget;
     const pointerId = event.pointerId;
+    try {
+      captureTarget.setPointerCapture?.(pointerId);
+    } catch {
+      // Synthetic pointer events in JSDOM ignore pointer capture
+    }
+
     const startX = event.clientX;
     const startY = event.clientY;
     const origW = note.width;
@@ -864,19 +890,16 @@ export function StickyNoteCard({
       h: Math.min(MAX_NOTE_HEIGHT, Math.max(MIN_NOTE_HEIGHT, Math.round(origH + (ev.clientY - startY)))),
     });
 
+    cardRef.current?.classList.add('is-dragging');
+    document.documentElement.classList.add('cz-note-dragging');
+
     const onWindowMove = (ev: PointerEvent) => {
       if (ev.pointerId !== pointerId) return;
       const size = calcSize(ev);
       liveResizeRef.current = size;
-      if (resizeRafRef.current === null) {
-        resizeRafRef.current = window.requestAnimationFrame(() => {
-          resizeRafRef.current = null;
-          const live = liveResizeRef.current;
-          if (live && cardRef.current) {
-            cardRef.current.style.width = `min(${live.w}px, calc(100vw - 16px))`;
-            cardRef.current.style.height = `${live.h}px`;
-          }
-        });
+      if (cardRef.current) {
+        cardRef.current.style.width = `min(${size.w}px, calc(100vw - 16px))`;
+        cardRef.current.style.height = `${size.h}px`;
       }
     };
 
@@ -892,19 +915,24 @@ export function StickyNoteCard({
     };
 
     const cleanup = () => {
-      window.removeEventListener('pointermove', onWindowMove);
+      window.removeEventListener('pointermove', onWindowMove, { capture: true });
       window.removeEventListener('pointerup', onWindowUp);
       window.removeEventListener('pointercancel', onWindowUp);
-      if (resizeRafRef.current !== null) {
-        window.cancelAnimationFrame(resizeRafRef.current);
-        resizeRafRef.current = null;
+      try {
+        if (captureTarget.hasPointerCapture?.(pointerId)) {
+          captureTarget.releasePointerCapture?.(pointerId);
+        }
+      } catch {
+        // Ignore
       }
       liveResizeRef.current = null;
+      cardRef.current?.classList.remove('is-dragging');
+      document.documentElement.classList.remove('cz-note-dragging');
       resizeCleanupRef.current = null;
     };
 
     resizeCleanupRef.current = cleanup;
-    window.addEventListener('pointermove', onWindowMove);
+    window.addEventListener('pointermove', onWindowMove, { capture: true, passive: true });
     window.addEventListener('pointerup', onWindowUp);
     window.addEventListener('pointercancel', onWindowUp);
   };
@@ -1096,7 +1124,6 @@ export function StickyNoteCard({
       className={[
         'cz-sticky-note',
         `cz-note-color-${note.color}`,
-        dragging ? 'is-dragging' : '',
         note.collapsed ? 'is-collapsed' : '',
         isCurrentlyLocked ? 'is-locked' : '',
         isFocused ? 'is-focused' : '',

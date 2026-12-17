@@ -506,12 +506,16 @@ describe('Sticky Notes crypto, media parsing, drag positioning, and context menu
     // Pointer move updates GPU transform directly without committing every pixel, committing cleanly on pointerup
     const dragHandle = homeCard.querySelector('[data-drag-handle="sn-home-fast"]')!;
     fireEvent.pointerDown(dragHandle, { button: 0, pointerId: 3, clientX: 100, clientY: 100 });
+    expect(document.documentElement.classList.contains('cz-note-dragging')).toBe(true);
     fireEvent.pointerMove(window, { pointerId: 3, clientX: 150, clientY: 140 });
+    expect(homeCard.style.transform).toMatch(/translate3d\(150px, 140px, 0(?:px)?\)/);
     fireEvent.pointerMove(window, { pointerId: 3, clientX: 210, clientY: 195 });
+    expect(homeCard.style.transform).toMatch(/translate3d\(210px, 195px, 0(?:px)?\)/);
     const midSaved = JSON.parse(window.localStorage.getItem(STICKY_NOTES_STORAGE_KEY) || '{}');
     expect(midSaved.notes.find((n: { id: string }) => n.id === 'sn-home-fast').x).toBe(100);
 
     fireEvent.pointerUp(window, { pointerId: 3, clientX: 210, clientY: 195 });
+    expect(document.documentElement.classList.contains('cz-note-dragging')).toBe(false);
     await waitFor(() => {
       const doneSaved = JSON.parse(window.localStorage.getItem(STICKY_NOTES_STORAGE_KEY) || '{}');
       const moved = doneSaved.notes.find((n: { id: string }) => n.id === 'sn-home-fast');

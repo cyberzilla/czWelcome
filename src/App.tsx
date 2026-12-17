@@ -387,9 +387,9 @@ export function App() {
       !settings.background.motionEnabled ||
       motionPaused ||
       settings.background.parallaxStrength === 0 ||
+      document.documentElement.classList.contains('cz-note-dragging') ||
       (typeof window.matchMedia === 'function' &&
-        window.matchMedia('(prefers-reduced-motion: reduce)').matches) ||
-      document.querySelector('.cz-sticky-note.is-dragging')
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches)
     ) {
       return;
     }

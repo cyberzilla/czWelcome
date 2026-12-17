@@ -106,6 +106,8 @@ html[data-theme='light'] .cz-custom-scroll::-webkit-scrollbar-thumb:hover {
   min-height: 0;
   max-height: none;
   border-radius: 999px;
+  will-change: transform;
+  backface-visibility: hidden;
   background: rgba(var(--cz-note-bar-rgb), var(--cz-note-alpha, 1));
   box-shadow:
     0 10px 24px rgba(0, 0, 0, 0.32),
@@ -152,7 +154,8 @@ html[data-theme='light'] .cz-sticky-note.is-collapsed {
 
 .cz-sticky-note.is-dragging .cz-sticky-bubble {
   cursor: grabbing;
-  transform: scale(1.05);
+  transition: none !important;
+  transform: scale(1.04);
 }
 
 .cz-sticky-bubble-icon {
@@ -280,7 +283,7 @@ html[data-theme='light'] .cz-sticky-bubble-tooltip {
     0 24px 52px rgba(0, 0, 0, 0.38),
     0 6px 14px rgba(0, 0, 0, 0.22);
   will-change: transform;
-  transition: none;
+  transition: none !important;
   user-select: none;
 }
 

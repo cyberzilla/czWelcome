@@ -29,6 +29,10 @@
   --cz-hud-muted: rgba(255, 255, 255, 0.76);
 }
 
+html.cz-note-dragging .cz-newtab {
+  pointer-events: none !important;
+}
+
 .cz-newtab[data-backdrop-tone='dark'] {
   --cz-backdrop-text: #0f172a;
   --cz-backdrop-muted: rgba(15, 23, 42, 0.76);

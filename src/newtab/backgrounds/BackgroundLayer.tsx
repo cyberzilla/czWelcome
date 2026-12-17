@@ -218,6 +218,7 @@ export function BackgroundLayer({
 
   const layerStyle = {
     '--cz-bg-blur': `${background.blurPx}px`,
+    '--cz-bg-filter': background.blurPx > 0 ? `blur(${background.blurPx}px)` : 'none',
     '--cz-bg-dim': String(background.dimPercent / 100),
   } as CSSProperties;
 

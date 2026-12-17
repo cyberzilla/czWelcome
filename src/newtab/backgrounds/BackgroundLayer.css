@@ -13,10 +13,19 @@
   inset: -32px;
   background-size: 160% 160%;
   background-position: 50% 50%;
-  filter: blur(var(--cz-bg-blur, 6px));
+  filter: var(--cz-bg-filter, blur(var(--cz-bg-blur, 6px)));
   transform: translate3d(var(--cz-parallax-x), var(--cz-parallax-y), 0) scale(1.06);
   will-change: transform;
   transition: filter 260ms ease, background 420ms ease, transform 180ms ease-out;
+}
+
+html.cz-note-dragging .cz-bg-media {
+  transition: none !important;
+  animation-play-state: paused !important;
+}
+
+html.cz-note-dragging .cz-bg-photo {
+  animation-play-state: paused !important;
 }
 
 .cz-bg-layer.has-motion:not(.is-motion-paused) .cz-bg-media {
