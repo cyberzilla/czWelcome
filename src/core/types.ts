@@ -5,6 +5,7 @@ export type ThemeMode = 'auto' | 'light' | 'dark';
 export type FontPresetId = 'sans' | 'editorial' | 'rounded' | 'mono' | 'custom';
 
 export type UnsplashCollection =
+  | 'all'
   | 'nature'
   | 'minimal'
   | 'mountains'

@@ -1333,6 +1333,14 @@ html[data-theme='light'] .cz-setting-check:hover {
   font-weight: 500;
 }
 
+.cz-setting-hint {
+  margin: 0;
+  padding: 2px 6px;
+  font-size: 0.74rem;
+  line-height: 1.45;
+  color: var(--cz-text-muted);
+}
+
 .cz-setting-check {
   display: flex;
   align-items: center;

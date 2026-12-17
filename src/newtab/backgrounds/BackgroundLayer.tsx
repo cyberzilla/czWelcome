@@ -4,7 +4,7 @@ import { loadWallpaperBlob } from '../../core/mediaDb';
 import { createStorageAdapter } from '../../core/storage';
 import type { AppSettings, StorageAdapter } from '../../core/types';
 import { getPresetById } from './presets';
-import { resolveActivePhoto } from './unsplashService';
+import { resolveActivePhoto, warmKeylessPhotoPool } from './unsplashService';
 import type { PhotoCredit } from './unsplashService';
 import './BackgroundLayer.css';
 
@@ -48,12 +48,27 @@ export function BackgroundLayer({
     }
 
     const adapter = storage ?? createStorageAdapter();
-    resolveActivePhoto(background, adapter).then((res) => {
-      if (!active) return;
-      setRemoteUrl(res.imageUrl);
-      onCreditChangeRef.current?.(res.credit);
-      onErrorChangeRef.current?.(res.error);
-    });
+    const run = () => {
+      resolveActivePhoto(background, adapter).then((res) => {
+        if (!active) return;
+        setRemoteUrl(res.imageUrl);
+        onCreditChangeRef.current?.(res.credit);
+        onErrorChangeRef.current?.(res.error);
+        if (background.kind === 'unsplash' && !background.unsplashAccessKey.trim()) {
+          void warmKeylessPhotoPool(background, adapter).catch(() => {});
+        }
+      });
+    };
+
+    if (background.kind === 'unsplash' && background.unsplashQuery.trim()) {
+      const timer = window.setTimeout(run, 350);
+      return () => {
+        active = false;
+        window.clearTimeout(timer);
+      };
+    }
+
+    run();
 
     return () => {
       active = false;

@@ -44,7 +44,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   background: {
     kind: 'unsplash',
     presetId: 'ocean-calm',
-    unsplashCollection: 'nature',
+    unsplashCollection: 'all',
     unsplashAccessKey: '',
     unsplashQuery: '',
     unsplashIndex: 0,
@@ -222,7 +222,8 @@ export function isValidSettings(value: unknown): value is AppSettings {
       background.kind !== 'url' &&
       background.kind !== 'local') ||
     typeof background.presetId !== 'string' ||
-    (background.unsplashCollection !== 'nature' &&
+    (background.unsplashCollection !== 'all' &&
+      background.unsplashCollection !== 'nature' &&
       background.unsplashCollection !== 'minimal' &&
       background.unsplashCollection !== 'mountains' &&
       background.unsplashCollection !== 'ocean' &&

@@ -430,6 +430,7 @@ export function SettingsDrawer({
                         }))
                       }
                     >
+                      <option value="all">{t(loc, 'settings.unsplashCollectionAll')}</option>
                       <option value="nature">Nature</option>
                       <option value="minimal">Minimal</option>
                       <option value="mountains">Mountains</option>
@@ -477,21 +478,6 @@ export function SettingsDrawer({
                   </button>
 
                   <label className="cz-setting-stack">
-                    <span>{t(loc, 'settings.unsplashKey')}</span>
-                    <input
-                      type="password"
-                      value={settings.background.unsplashAccessKey}
-                      onChange={(e) =>
-                        patch((p) => ({
-                          ...p,
-                          background: { ...p.background, unsplashAccessKey: e.target.value },
-                        }))
-                      }
-                      placeholder="Client-ID..."
-                    />
-                  </label>
-
-                  <label className="cz-setting-stack">
                     <span>{t(loc, 'settings.unsplashQuery')}</span>
                     <input
                       type="text"
@@ -505,6 +491,22 @@ export function SettingsDrawer({
                       placeholder="misty forest, aurora..."
                     />
                   </label>
+
+                  <label className="cz-setting-stack">
+                    <span>{t(loc, 'settings.unsplashKey')}</span>
+                    <input
+                      type="password"
+                      value={settings.background.unsplashAccessKey}
+                      onChange={(e) =>
+                        patch((p) => ({
+                          ...p,
+                          background: { ...p.background, unsplashAccessKey: e.target.value },
+                        }))
+                      }
+                      placeholder="Client-ID..."
+                    />
+                  </label>
+                  <p className="cz-setting-hint">{t(loc, 'settings.unsplashHint')}</p>
                 </>
               )}
 
