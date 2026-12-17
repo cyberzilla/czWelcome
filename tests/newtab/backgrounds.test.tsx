@@ -335,7 +335,7 @@ describe('Background engine, Unsplash loader, and ambient motion', () => {
     const img1 = await screen.findByRole('presentation', { hidden: true });
     expect(img1).toHaveAttribute('data-loaded', 'false');
     expect(img1).not.toHaveClass('is-loaded');
-    expect(onLoadingChange).toHaveBeenCalledWith(true);
+    await waitFor(() => expect(onLoadingChange).toHaveBeenCalledWith(true));
 
     fireEvent.load(img1);
     await waitFor(() => expect(img1).toHaveClass('is-loaded'));

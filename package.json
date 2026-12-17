@@ -1,7 +1,7 @@
 {
   "name": "czwelcome",
   "version": "0.0.3",
-  "description": "",
+  "description": "Minimalist customizable New Tab startpage (Bonjourr-inspired) with trilingual EN/ID/AR support, Quranic Tafsir quotes, and kids educational games.",
   "main": "index.js",
   "directories": {
     "doc": "docs"
@@ -14,9 +14,28 @@
     "version:sync": "node scripts/sync-version.mjs",
     "version:check": "node scripts/sync-version.mjs --check"
   },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
+  "keywords": [
+    "new-tab",
+    "chrome-extension",
+    "browser-extension",
+    "startpage",
+    "educational-games",
+    "webgl",
+    "react",
+    "typescript",
+    "arabic-rtl",
+    "quranic-quotes"
+  ],
+  "author": "cyberzilla",
+  "license": "MIT",
+  "homepage": "https://github.com/cyberzilla/czWelcome#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/cyberzilla/czWelcome.git"
+  },
+  "bugs": {
+    "url": "https://github.com/cyberzilla/czWelcome/issues"
+  },
   "type": "module",
   "dependencies": {
     "react": "^19.3.1",
