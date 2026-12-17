@@ -97,6 +97,15 @@ npm run build
 ```
 Then load the generated `dist/` folder via **Load unpacked** in `chrome://extensions` or `edge://extensions`.
 
+### Option 3: Enable Google Drive Sync (Optional)
+`dist/secret/secret.json` is intentionally gitignored so OAuth credentials are never committed to Git. All local features work without it; if omitted, Google Drive Sync remains disabled.
+
+1. Open [Google Cloud Console](https://console.cloud.google.com/), create or select a project, and enable **Google Drive API**.
+2. Configure **Google Auth Platform / OAuth Consent Screen** with scopes `https://www.googleapis.com/auth/drive.appdata`, `userinfo.email`, and `userinfo.profile` (if still in **Testing**, add your Gmail account under **Test users**).
+3. Load the extension once in `chrome://extensions` or `edge://extensions` to get its Extension ID, then create an **OAuth Client ID** (`Web application`) with Authorized Redirect URI `https://<YOUR_EXTENSION_ID>.chromiumapp.org/`.
+4. Download the client JSON and save it to `dist/secret/secret.json` (`npm run build` preserves `dist/secret/` automatically).
+5. Reload the extension in `chrome://extensions`, then click **Connect** in the Notes drawer footer or **Settings -> Games & System -> Google Drive Sync**.
+
 ---
 
 ## Development & Scripts
@@ -148,7 +157,7 @@ czWelcome/
 
 ## Privacy & Security
 
-- **Local-First Storage**: All preferences, quick links, notes, and uploaded wallpapers stay locally on your device (`chrome.storage.local` / `localStorage` + IndexedDB `czwelcome-media`).
+- **Local-First Storage**: All preferences, quick links, notes, and uploaded wallpapers stay locally on your device (`chrome.storage.local` / `localStorage` + IndexedDB `czwelcome-media`). Google Drive Sync (`appDataFolder`) is strictly opt-in and only active when configured with your OAuth credentials.
 - **Safe URL & CSS Handling**: External URLs are validated strictly for `http://` or `https://` before navigation, icon fetching, or remote quote loading; Custom CSS is safely applied via `adoptedStyleSheets` validation.
 - **No Telemetry & Zero Forced Proxies**: No analytics or tracking scripts are included. The DuckDuckGo Quick Links favicon proxy is disabled by default and strictly opt-in.
 
