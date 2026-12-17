@@ -312,4 +312,68 @@ describe('Background engine, Unsplash loader, and ambient motion', () => {
     expect(calls.some((u) => u.includes('picsum.photos/v2/list'))).toBe(true);
     expect(calls.some((u) => u.includes('api.openverse.org'))).toBe(true);
   });
+
+  it('keeps photo hidden (opacity 0) until complete, then fades in and crossfades via underlay on photo change', async () => {
+    const storage = createStorageAdapter(undefined);
+    const onLoadingChange = vi.fn();
+    const { container, rerender } = render(
+      <BackgroundLayer
+        effectiveTheme="dark"
+        storage={storage}
+        onLoadingChange={onLoadingChange}
+        background={{
+          ...DEFAULT_SETTINGS.background,
+          kind: 'url',
+          rotation: 'pause',
+          customUrl: 'https://example.com/first.jpg',
+        }}
+      />,
+    );
+
+    const img1 = await screen.findByRole('presentation', { hidden: true });
+    expect(img1).toHaveAttribute('data-loaded', 'false');
+    expect(img1).not.toHaveClass('is-loaded');
+    expect(onLoadingChange).toHaveBeenCalledWith(true);
+
+    fireEvent.load(img1);
+    await waitFor(() => expect(img1).toHaveClass('is-loaded'));
+    expect(img1).toHaveAttribute('data-loaded', 'true');
+    expect(onLoadingChange).toHaveBeenLastCalledWith(false);
+
+    // Wait > 760ms or advance timer by promoting display state via real wait? Let's wait for displayedSrc promotion
+    await waitFor(
+      () => {
+        expect(container.querySelector('.cz-bg-overlay-wave')).not.toBeInTheDocument();
+      },
+      { timeout: 1500 },
+    );
+
+    // Now switch to second URL: first photo stays rendered as underlay while second fades in
+    rerender(
+      <BackgroundLayer
+        effectiveTheme="dark"
+        storage={storage}
+        onLoadingChange={onLoadingChange}
+        background={{
+          ...DEFAULT_SETTINGS.background,
+          kind: 'url',
+          rotation: 'pause',
+          customUrl: 'https://example.com/second.jpg',
+        }}
+      />,
+    );
+
+    const img2 = await waitFor(() => {
+      const el = screen.getByRole('presentation', { hidden: true }) as HTMLImageElement;
+      expect(el.src).toContain('second.jpg');
+      return el;
+    });
+    expect(img2).not.toHaveClass('is-loaded');
+    const underlay = container.querySelector('.cz-bg-photo-underlay') as HTMLElement | null;
+    expect(underlay).not.toBeNull();
+    expect(underlay?.style.backgroundImage).toContain('first.jpg');
+
+    fireEvent.load(img2);
+    await waitFor(() => expect(img2).toHaveClass('is-loaded'));
+  });
 });

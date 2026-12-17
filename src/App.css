@@ -197,6 +197,16 @@
   transform: rotate(180deg);
 }
 
+.cz-icon-refresh.is-loading > svg {
+  animation: czSpin 0.9s linear infinite;
+}
+
+@keyframes czSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 .cz-settings-trigger .cz-gear-icon {
   transition: transform 420ms cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -1674,7 +1684,8 @@ html[data-theme='light'] .cz-setting-check:hover {
   .cz-drawer-backdrop,
   .cz-hub-overlay,
   .cz-settings-drawer,
-  .cz-settings-group {
+  .cz-settings-group,
+  .cz-icon-refresh.is-loading > svg {
     animation: none !important;
   }
 

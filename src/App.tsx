@@ -57,6 +57,7 @@ export function App() {
   const [searchFocused, setSearchFocused] = useState(false);
   const [motionPaused, setMotionPaused] = useState(false);
   const [photoCredit, setPhotoCredit] = useState<PhotoCredit | null>(null);
+  const [bgLoading, setBgLoading] = useState(false);
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -235,6 +236,7 @@ export function App() {
         motionPaused={motionPaused}
         onCreditChange={setPhotoCredit}
         onErrorChange={setBgError}
+        onLoadingChange={setBgLoading}
       />
       <main
         className={mainClass}
@@ -281,7 +283,7 @@ export function App() {
             {(settings.background.kind === 'unsplash' || settings.background.kind === 'url') && (
               <button
                 type="button"
-                className="cz-icon-pill cz-icon-refresh"
+                className={`cz-icon-pill cz-icon-refresh${bgLoading ? ' is-loading' : ''}`}
                 aria-label={t(loc, 'bg.nextPhoto')}
                 title={t(loc, 'bg.nextPhoto')}
                 onClick={() =>

@@ -15,6 +15,7 @@ export interface BackgroundLayerProps {
   motionPaused?: boolean;
   onCreditChange?: (credit: PhotoCredit | null) => void;
   onErrorChange?: (error: string | null) => void;
+  onLoadingChange?: (loading: boolean) => void;
 }
 
 export function BackgroundLayer({
@@ -24,19 +25,41 @@ export function BackgroundLayer({
   motionPaused = false,
   onCreditChange,
   onErrorChange,
+  onLoadingChange,
 }: BackgroundLayerProps) {
   const preset = getPresetById(background.presetId);
   const [localObjectUrl, setLocalObjectUrl] = useState<string | null>(null);
   const [remoteUrl, setRemoteUrl] = useState<string | null>(null);
   const [urlFailed, setUrlFailed] = useState(false);
+  const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
+  const [displayedSrc, setDisplayedSrc] = useState<string | null>(null);
+
+  const activeImgRef = useRef<HTMLImageElement | null>(null);
+  const activeSrcRef = useRef<string | null>(null);
+  const mountedRef = useRef(true);
   const onCreditChangeRef = useRef(onCreditChange);
   onCreditChangeRef.current = onCreditChange;
   const onErrorChangeRef = useRef(onErrorChange);
   onErrorChangeRef.current = onErrorChange;
+  const onLoadingChangeRef = useRef(onLoadingChange);
+  onLoadingChangeRef.current = onLoadingChange;
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     setUrlFailed(false);
-  }, [background.customUrl, background.kind, background.unsplashCollection, background.unsplashIndex, background.unsplashQuery]);
+  }, [
+    background.customUrl,
+    background.kind,
+    background.unsplashCollection,
+    background.unsplashIndex,
+    background.unsplashQuery,
+  ]);
 
   useEffect(() => {
     let active = true;
@@ -122,6 +145,69 @@ export function BackgroundLayer({
         ? remoteUrl
         : null;
 
+  activeSrcRef.current = activeImageSrc;
+  const isActiveLoaded = Boolean(activeImageSrc && loadedSrc === activeImageSrc);
+
+  const revealWhenReady = (targetSrc: string, imgEl: HTMLImageElement | null) => {
+    const finish = () => {
+      const schedule = typeof requestAnimationFrame === 'function'
+        ? requestAnimationFrame
+        : (cb: () => void) => window.setTimeout(cb, 16);
+      schedule(() => {
+        if (!mountedRef.current || activeSrcRef.current !== targetSrc) return;
+        setLoadedSrc(targetSrc);
+      });
+    };
+
+    if (imgEl && typeof imgEl.decode === 'function') {
+      imgEl.decode().then(finish, finish);
+    } else {
+      finish();
+    }
+  };
+
+  useEffect(() => {
+    if (background.kind === 'preset' || urlFailed) {
+      setLoadedSrc(null);
+      setDisplayedSrc(null);
+      onLoadingChangeRef.current?.(false);
+      return;
+    }
+
+    if (!activeImageSrc) {
+      onLoadingChangeRef.current?.(false);
+      return;
+    }
+
+    if (loadedSrc === activeImageSrc) {
+      onLoadingChangeRef.current?.(false);
+      return;
+    }
+
+    onLoadingChangeRef.current?.(true);
+
+    const imgEl = activeImgRef.current;
+    if (imgEl && imgEl.complete && imgEl.naturalWidth > 0) {
+      revealWhenReady(activeImageSrc, imgEl);
+    }
+  }, [activeImageSrc, background.kind, loadedSrc, urlFailed]);
+
+  useEffect(() => {
+    if (!isActiveLoaded || !activeImageSrc) return;
+    if (displayedSrc === activeImageSrc) return;
+    const timer = window.setTimeout(() => {
+      if (mountedRef.current && activeSrcRef.current === activeImageSrc) {
+        setDisplayedSrc(activeImageSrc);
+      }
+    }, 760);
+    return () => window.clearTimeout(timer);
+  }, [activeImageSrc, displayedSrc, isActiveLoaded]);
+
+  const safeUnderlayCssUrl =
+    displayedSrc && activeImageSrc && displayedSrc !== activeImageSrc
+      ? `url("${displayedSrc.replace(/["\\]/g, '\\$&')}")`
+      : null;
+
   const layerStyle = {
     '--cz-bg-blur': `${background.blurPx}px`,
     '--cz-bg-dim': String(background.dimPercent / 100),
@@ -131,6 +217,7 @@ export function BackgroundLayer({
     'cz-bg-layer',
     background.motionEnabled ? 'has-motion' : '',
     motionPaused ? 'is-motion-paused' : '',
+    activeImageSrc && !isActiveLoaded ? 'is-photo-loading' : '',
   ]
     .filter(Boolean)
     .join(' ');
@@ -145,21 +232,38 @@ export function BackgroundLayer({
       aria-hidden="true"
     >
       <div className="cz-bg-media" style={{ backgroundImage: preset.cssGradient }}>
-        {activeImageSrc ? (
+        {!displayedSrc && (
+          <div
+            className={`cz-bg-overlay-wave${isActiveLoaded ? ' is-hidden' : ''}`}
+            style={{ backgroundImage: preset.svgOverlayDataUri }}
+          />
+        )}
+        {safeUnderlayCssUrl && (
+          <div
+            className="cz-bg-photo-underlay"
+            style={{ backgroundImage: safeUnderlayCssUrl }}
+          />
+        )}
+        {activeImageSrc && (
           <img
-            className="cz-bg-photo"
+            ref={activeImgRef}
+            key={activeImageSrc}
+            className={`cz-bg-photo${isActiveLoaded ? ' is-loaded' : ''}`}
+            data-loaded={isActiveLoaded ? 'true' : 'false'}
             src={activeImageSrc}
             alt=""
             role="presentation"
+            decoding="async"
             width={1920}
             height={1080}
             fetchPriority="high"
-            onError={() => setUrlFailed(true)}
-          />
-        ) : (
-          <div
-            className="cz-bg-overlay-wave"
-            style={{ backgroundImage: preset.svgOverlayDataUri }}
+            onLoad={(e) => revealWhenReady(activeImageSrc, e.currentTarget)}
+            onError={() => {
+              setUrlFailed(true);
+              setLoadedSrc(null);
+              setDisplayedSrc(null);
+              onLoadingChangeRef.current?.(false);
+            }}
           />
         )}
       </div>
