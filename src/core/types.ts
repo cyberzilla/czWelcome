@@ -63,13 +63,28 @@ export type CursorEffectStyle =
   | 'silk-ribbon'
   | 'stardust'
   | 'ripple'
-  | 'svg-pointer';
+  | 'svg-pointer'
+  | 'pixel-trail'
+  | 'text-flag'
+  | 'dot-chain'
+  | 'text-heat'
+  | 'compass-field'
+  | 'click-burst'
+  | 'liquid-glass'
+  | 'velocity-squish'
+  | 'ink-stroke'
+  | 'smoke'
+  | 'ghost-arrows'
+  | 'paper-plane'
+  | 'ink-fluid'
+  | 'shockwave';
 
 export type CursorSvgPreset = 'aurora-arrow' | 'neo-reticle' | 'spark-cross' | 'ink-nib';
 
 export interface CursorSettings {
   style: CursorEffectStyle;
   svgPreset: CursorSvgPreset;
+  flagText?: string;
   colorMode: 'accent' | 'custom';
   customColor: string;
   size: number;

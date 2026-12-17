@@ -9,6 +9,7 @@ import type { AppSettings, ChromeStorageArea, CursorSettings, StorageAdapter } f
 export const DEFAULT_CURSOR_SETTINGS: CursorSettings = {
   style: 'default',
   svgPreset: 'aurora-arrow',
+  flagText: 'czWelcome',
   colorMode: 'accent',
   customColor: '#38bdf8',
   size: 100,
@@ -170,17 +171,33 @@ export function isValidHexColor(raw: string): boolean {
   return /^#[0-9A-Fa-f]{6}$/.test(raw.trim());
 }
 
+const VALID_CURSOR_STYLES = new Set<string>([
+  'default',
+  'spring-ring',
+  'aura-glow',
+  'silk-ribbon',
+  'stardust',
+  'ripple',
+  'svg-pointer',
+  'pixel-trail',
+  'text-flag',
+  'dot-chain',
+  'text-heat',
+  'compass-field',
+  'click-burst',
+  'liquid-glass',
+  'velocity-squish',
+  'ink-stroke',
+  'smoke',
+  'ghost-arrows',
+  'paper-plane',
+  'ink-fluid',
+  'shockwave',
+]);
+
 export function isValidCursorSettings(value: unknown): value is CursorSettings {
   if (!isObject(value)) return false;
-  if (
-    value.style !== 'default' &&
-    value.style !== 'spring-ring' &&
-    value.style !== 'aura-glow' &&
-    value.style !== 'silk-ribbon' &&
-    value.style !== 'stardust' &&
-    value.style !== 'ripple' &&
-    value.style !== 'svg-pointer'
-  ) {
+  if (typeof value.style !== 'string' || !VALID_CURSOR_STYLES.has(value.style)) {
     return false;
   }
   if (
@@ -191,6 +208,7 @@ export function isValidCursorSettings(value: unknown): value is CursorSettings {
   ) {
     return false;
   }
+  if (value.flagText !== undefined && typeof value.flagText !== 'string') return false;
   if (value.colorMode !== 'accent' && value.colorMode !== 'custom') return false;
   if (typeof value.customColor !== 'string' || !isValidHexColor(value.customColor)) return false;
   if (!isFiniteInRange(value.size, 60, 200)) return false;
@@ -205,14 +223,8 @@ export function normalizeCursorSettings(raw: unknown): CursorSettings {
   if (!isObject(raw)) return DEFAULT_CURSOR_SETTINGS;
   return {
     style:
-      raw.style === 'default' ||
-      raw.style === 'spring-ring' ||
-      raw.style === 'aura-glow' ||
-      raw.style === 'silk-ribbon' ||
-      raw.style === 'stardust' ||
-      raw.style === 'ripple' ||
-      raw.style === 'svg-pointer'
-        ? raw.style
+      typeof raw.style === 'string' && VALID_CURSOR_STYLES.has(raw.style)
+        ? (raw.style as CursorSettings['style'])
         : DEFAULT_CURSOR_SETTINGS.style,
     svgPreset:
       raw.svgPreset === 'aurora-arrow' ||
@@ -221,6 +233,10 @@ export function normalizeCursorSettings(raw: unknown): CursorSettings {
       raw.svgPreset === 'ink-nib'
         ? raw.svgPreset
         : DEFAULT_CURSOR_SETTINGS.svgPreset,
+    flagText:
+      typeof raw.flagText === 'string'
+        ? raw.flagText.slice(0, 40)
+        : DEFAULT_CURSOR_SETTINGS.flagText,
     colorMode: raw.colorMode === 'custom' || raw.colorMode === 'accent' ? raw.colorMode : 'accent',
     customColor:
       typeof raw.customColor === 'string' && isValidHexColor(raw.customColor)

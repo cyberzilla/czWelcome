@@ -9,7 +9,35 @@ export const CURSOR_STYLE_OPTIONS: readonly CursorEffectStyle[] = [
   'stardust',
   'ripple',
   'svg-pointer',
+  'pixel-trail',
+  'text-flag',
+  'dot-chain',
+  'text-heat',
+  'compass-field',
+  'click-burst',
+  'liquid-glass',
+  'velocity-squish',
+  'ink-stroke',
+  'smoke',
+  'ghost-arrows',
+  'paper-plane',
+  'ink-fluid',
+  'shockwave',
 ] as const;
+
+export const CURSOR_STYLES_HIDING_OS_CURSOR = new Set<CursorEffectStyle>([
+  'dot-chain',
+  'text-heat',
+  'velocity-squish',
+  'ghost-arrows',
+]);
+
+export function buildHideOsCursorCssText(): string {
+  return [
+    ':root, html, body, a, button, [role="button"], select, label[for], summary { cursor: none !important; }',
+    'input:not([type="button"]):not([type="submit"]):not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]), textarea, [contenteditable="true"] { cursor: text !important; }',
+  ].join('\n');
+}
 
 export const CURSOR_SVG_PRESETS: readonly CursorSvgPreset[] = [
   'aurora-arrow',

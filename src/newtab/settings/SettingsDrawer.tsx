@@ -644,6 +644,24 @@ export function SettingsDrawer({
 
                 {effectiveCursor.style !== 'default' && (
                   <>
+                    {effectiveCursor.style === 'text-flag' && (
+                      <label className="cz-setting-stack">
+                        <span>{t(loc, 'settings.cursorFlagText')}</span>
+                        <input
+                          type="text"
+                          maxLength={40}
+                          value={effectiveCursor.flagText ?? 'czWelcome'}
+                          onChange={(e) =>
+                            patchCursor((c) => ({
+                              ...c,
+                              flagText: e.target.value,
+                            }))
+                          }
+                          placeholder="czWelcome"
+                        />
+                      </label>
+                    )}
+
                     {effectiveCursor.style === 'svg-pointer' && (
                       <div className="cz-setting-row">
                         <span>{t(loc, 'settings.cursorSvgPreset')}</span>

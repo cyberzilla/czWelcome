@@ -217,6 +217,25 @@ describe('Cursor Effects Engine, Settings Controls, SVG Pointers, and Website To
       />,
     );
     expect(screen.getByLabelText(/pointer shape/i)).toBeInTheDocument();
+
+    // Switching to Text Flag Ticker exposes flag text input
+    fireEvent.change(screen.getByLabelText(/^cursor effect$/i), {
+      target: { value: 'text-flag' },
+    });
+    const afterFlag = onUpdateSettings.mock.calls.at(-1)?.[0];
+    rerender(
+      <SettingsDrawer
+        open
+        settings={afterFlag}
+        links={DEFAULT_QUICK_LINKS}
+        onUpdateSettings={onUpdateSettings}
+        onImportBackup={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    const flagInput = screen.getByLabelText(/ticker flag text/i);
+    fireEvent.change(flagInput, { target: { value: 'HORIZONX' } });
+    expect(onUpdateSettings.mock.calls.at(-1)?.[0].cursor.flagText).toBe('HORIZONX');
   });
 
   it('activates WebNotesOverlay cursor layer only when applyOnWebsites is enabled', () => {
@@ -248,7 +267,7 @@ describe('Cursor Effects Engine, Settings Controls, SVG Pointers, and Website To
     );
   });
 
-  it('draws spring-ring, aura-glow, silk-ribbon, stardust, and ripple frames cleanly on pointer events', () => {
+  it('draws all 19 canvas cursor styles cleanly on pointer events without errors', () => {
     const geom = buildTaperedRibbonGeometry(
       [
         { x: 100, y: 100 },
@@ -270,15 +289,31 @@ describe('Cursor Effects Engine, Settings Controls, SVG Pointers, and Website To
     const ctxStub = {
       setTransform: vi.fn(),
       clearRect: vi.fn(),
+      fillRect: vi.fn(),
+      strokeRect: vi.fn(),
+      fillText: vi.fn(),
+      measureText: vi.fn(() => ({ width: 84 })),
       beginPath: vi.fn(),
       closePath: vi.fn(),
       moveTo: vi.fn(),
       lineTo: vi.fn(),
+      bezierCurveTo: vi.fn(),
       arc: vi.fn(),
+      ellipse: vi.fn(),
       fill: vi.fn(),
       stroke: vi.fn(),
       save: vi.fn(),
       restore: vi.fn(),
+      translate: vi.fn(),
+      rotate: vi.fn(),
+      scale: vi.fn(),
+      drawImage: vi.fn(),
+      putImageData: vi.fn(),
+      createImageData: vi.fn((w: number, h: number) => ({
+        width: w,
+        height: h,
+        data: new Uint8ClampedArray(w * h * 4),
+      })),
       createRadialGradient: vi.fn(() => ({
         addColorStop: vi.fn(),
       })),
@@ -290,6 +325,15 @@ describe('Cursor Effects Engine, Settings Controls, SVG Pointers, and Website To
       lineWidth: 1,
       lineCap: 'round',
       lineJoin: 'round',
+      font: '',
+      textAlign: 'center',
+      textBaseline: 'middle',
+      globalAlpha: 1,
+      globalCompositeOperation: 'source-over',
+      shadowColor: 'transparent',
+      shadowBlur: 0,
+      shadowOffsetY: 0,
+      imageSmoothingEnabled: true,
     };
     const origGetContext = HTMLCanvasElement.prototype.getContext;
     const origRaf = window.requestAnimationFrame;
@@ -308,17 +352,14 @@ describe('Cursor Effects Engine, Settings Controls, SVG Pointers, and Website To
     });
 
     try {
-      const { rerender } = render(
-        <CursorEffectsLayer
-          cursor={{ ...DEFAULT_CURSOR_SETTINGS, style: 'spring-ring' }}
-          accentColor="#f59e0b"
-          effectiveTheme="dark"
-          scope="newtab"
-        />,
+      const canvasStyles = CURSOR_STYLE_OPTIONS.filter(
+        (s) => s !== 'default' && s !== 'svg-pointer',
       );
+      expect(canvasStyles.length).toBe(19);
 
-      for (const styleId of ['spring-ring', 'aura-glow', 'silk-ribbon', 'stardust', 'ripple'] as const) {
-        rerender(
+      for (const styleId of canvasStyles) {
+        rafQueue.length = 0;
+        const mounted = render(
           <CursorEffectsLayer
             cursor={{ ...DEFAULT_CURSOR_SETTINGS, style: styleId }}
             accentColor="#f59e0b"
@@ -326,16 +367,26 @@ describe('Cursor Effects Engine, Settings Controls, SVG Pointers, and Website To
             scope="newtab"
           />,
         );
+        if (styleId === 'liquid-glass') {
+          expect(mounted.container.querySelector('.cz-cursor-liquid-lens')).toBeInTheDocument();
+        }
         window.dispatchEvent(new MouseEvent('pointermove', { clientX: 40, clientY: 50 }));
-        window.dispatchEvent(new MouseEvent('pointermove', { clientX: 120, clientY: 130 }));
-        window.dispatchEvent(new MouseEvent('pointerdown', { clientX: 120, clientY: 130 }));
-        const nextFrame = rafQueue.shift();
-        if (nextFrame) nextFrame(performance.now() + 16);
+        window.dispatchEvent(new MouseEvent('pointermove', { clientX: 140, clientY: 160 }));
+        window.dispatchEvent(new MouseEvent('pointerdown', { clientX: 140, clientY: 160 }));
+        for (let frameIdx = 0; frameIdx < 2 && rafQueue.length > 0; frameIdx++) {
+          const nextFrame = rafQueue.shift();
+          nextFrame?.(performance.now() + (frameIdx + 1) * 16);
+        }
+        mounted.unmount();
       }
 
       expect(ctxStub.clearRect).toHaveBeenCalled();
       expect(ctxStub.arc).toHaveBeenCalled();
       expect(ctxStub.stroke).toHaveBeenCalled();
+      expect(ctxStub.fillRect).toHaveBeenCalled();
+      expect(ctxStub.fillText).toHaveBeenCalled();
+      expect(ctxStub.putImageData).toHaveBeenCalled();
+      expect(ctxStub.drawImage).toHaveBeenCalled();
       expect(ctxStub.createRadialGradient).toHaveBeenCalled();
       expect(ctxStub.createLinearGradient).toHaveBeenCalled();
     } finally {

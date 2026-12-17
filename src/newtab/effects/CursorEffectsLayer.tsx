@@ -2,14 +2,33 @@ import { useEffect, useMemo, useRef } from 'react';
 import { DEFAULT_CURSOR_SETTINGS, normalizeCursorSettings } from '../../core/storage';
 import type { CursorSettings } from '../../core/types';
 import {
+  CURSOR_STYLES_HIDING_OS_CURSOR,
   applyCustomCursorStylesheet,
   buildCursorSvgAsset,
   buildCustomCursorCssText,
+  buildHideOsCursorCssText,
   buildTaperedRibbonGeometry,
   clampNumber,
   hexToRgb,
   resolveCursorColor,
 } from './cursorStyles';
+import {
+  CompassFieldEngine,
+  DotChainEngine,
+  GhostArrowsEngine,
+  InkFluidEngine,
+  InkStrokeEngine,
+  LiquidGlassEngine,
+  PaperPlaneEngine,
+  PixelTrailEngine,
+  ShockwaveEngine,
+  SmokeEngine,
+  TextFlagEngine,
+  TextHeatEngine,
+  VelocitySquishEngine,
+  renderClickBursts,
+} from './cursorSimulators';
+import type { ClickBurstItem, EffectRenderContext } from './cursorSimulators';
 
 interface CursorEffectsLayerProps {
   cursor?: CursorSettings;
@@ -115,15 +134,21 @@ export function CursorEffectsLayer({
   const enabledByScope =
     normalized.style !== 'default' && (scope === 'newtab' || normalized.applyOnWebsites);
   const needsCanvasLoop = normalized.style !== 'svg-pointer' || normalized.clickRipple;
-  const svgCursorCss = useMemo(() => {
-    if (!enabledByScope || paused || normalized.style !== 'svg-pointer') return '';
-    const asset = buildCursorSvgAsset(
-      normalized.svgPreset,
-      activeColorHex,
-      normalized.size,
-      effectiveTheme,
-    );
-    return buildCustomCursorCssText(asset);
+  const cursorOverrideCss = useMemo(() => {
+    if (!enabledByScope || paused) return '';
+    if (normalized.style === 'svg-pointer') {
+      const asset = buildCursorSvgAsset(
+        normalized.svgPreset,
+        activeColorHex,
+        normalized.size,
+        effectiveTheme,
+      );
+      return buildCustomCursorCssText(asset);
+    }
+    if (CURSOR_STYLES_HIDING_OS_CURSOR.has(normalized.style)) {
+      return buildHideOsCursorCssText();
+    }
+    return '';
   }, [
     enabledByScope,
     paused,
@@ -135,6 +160,7 @@ export function CursorEffectsLayer({
   ]);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const lensRef = useRef<HTMLDivElement | null>(null);
   const cfgRef = useRef(normalized);
   cfgRef.current = normalized;
   const colorRgbRef = useRef<[number, number, number]>(hexToRgb(activeColorHex));
@@ -142,19 +168,19 @@ export function CursorEffectsLayer({
   const themeRef = useRef(effectiveTheme);
   themeRef.current = effectiveTheme;
 
-  // Apply and clean up SVG custom cursor stylesheet cleanly
+  // Apply and clean up SVG or hidden cursor stylesheet cleanly
   useEffect(() => {
     if (typeof document === 'undefined') return;
-    if (!svgCursorCss || isCoarseTouchPrimary()) {
+    if (!cursorOverrideCss || isCoarseTouchPrimary()) {
       applyCustomCursorStylesheet('', document);
       return;
     }
 
-    applyCustomCursorStylesheet(svgCursorCss, document);
+    applyCustomCursorStylesheet(cursorOverrideCss, document);
     return () => {
       applyCustomCursorStylesheet('', document);
     };
-  }, [svgCursorCss]);
+  }, [cursorOverrideCss]);
 
   // Run lightweight adaptive RAF canvas loop for kinetic & particle cursor styles
   useEffect(() => {
@@ -214,6 +240,49 @@ export function CursorEffectsLayer({
     const ribbonNodes: RibbonNode[] = [];
     const particles: SparkleParticle[] = [];
     const ripples: RippleWave[] = [];
+    const clickBursts: ClickBurstItem[] = [];
+
+    const pixelTrail = new PixelTrailEngine();
+    const textFlag = new TextFlagEngine();
+    const dotChain = new DotChainEngine();
+    const textHeat = new TextHeatEngine();
+    const compassField = new CompassFieldEngine();
+    const liquidGlass = new LiquidGlassEngine();
+    const velocitySquish = new VelocitySquishEngine();
+    const inkStroke = new InkStrokeEngine();
+    const smokeEngine = new SmokeEngine();
+    const ghostArrows = new GhostArrowsEngine();
+    const paperPlane = new PaperPlaneEngine();
+    const inkFluid = new InkFluidEngine();
+    const shockwave = new ShockwaveEngine();
+    let activeStyleTracker = cfgRef.current.style;
+
+    const resetEngines = () => {
+      ribbonNodes.length = 0;
+      particles.length = 0;
+      ripples.length = 0;
+      clickBursts.length = 0;
+      pixelTrail.reset();
+      textFlag.reset();
+      dotChain.reset();
+      textHeat.reset();
+      compassField.reset();
+      liquidGlass.reset(lensRef.current);
+      velocitySquish.reset();
+      inkStroke.reset();
+      smokeEngine.reset();
+      ghostArrows.reset();
+      paperPlane.reset();
+      inkFluid.reset();
+      shockwave.reset();
+    };
+
+    const ensureActiveStyle = (style: CursorSettings['style']) => {
+      if (style !== activeStyleTracker) {
+        activeStyleTracker = style;
+        resetEngines();
+      }
+    };
 
     const ensureRibbonInitialized = (x: number, y: number) => {
       if (ribbonNodes.length === RIBBON_COUNT) return;
@@ -265,13 +334,31 @@ export function CursorEffectsLayer({
       lastFrameTime = now;
 
       const cur = cfgRef.current;
+      ensureActiveStyle(cur.style);
       const scale = clampNumber(cur.size / 100, 0.6, 2);
       const alphaFactor = clampNumber(cur.intensity / 100, 0.2, 1);
       const rgb = colorRgbRef.current;
       const hiRgb = mixWithWhite(rgb, themeRef.current === 'light' ? 0.15 : 0.68);
+      const rc: EffectRenderContext = {
+        ctx,
+        width,
+        height,
+        now,
+        dtMs,
+        dt,
+        pointerX,
+        pointerY,
+        pointerInside,
+        pointerDown,
+        hoveringInteractive,
+        scale,
+        alphaFactor,
+        rgb,
+        hiRgb,
+        effectiveTheme: themeRef.current,
+      };
 
       clearCanvas();
-      if (!ctx) return;
 
       let keepRunning = false;
 
@@ -414,6 +501,36 @@ export function CursorEffectsLayer({
             keepRunning = true;
           }
         }
+      } else if (cur.style === 'pixel-trail') {
+        if (pixelTrail.render(rc)) keepRunning = true;
+      } else if (cur.style === 'text-flag') {
+        if (textFlag.render(rc, cur.flagText ?? 'czWelcome')) keepRunning = true;
+      } else if (cur.style === 'dot-chain') {
+        if (dotChain.render(rc) || pointerInside) keepRunning = true;
+      } else if (cur.style === 'text-heat') {
+        if (textHeat.render(rc) || pointerInside) keepRunning = true;
+      } else if (cur.style === 'compass-field') {
+        if (compassField.render(rc)) keepRunning = true;
+      } else if (cur.style === 'liquid-glass') {
+        if (liquidGlass.render(rc, lensRef.current)) keepRunning = true;
+      } else if (cur.style === 'velocity-squish') {
+        if (velocitySquish.render(rc)) keepRunning = true;
+      } else if (cur.style === 'ink-stroke') {
+        if (inkStroke.render(rc)) keepRunning = true;
+      } else if (cur.style === 'smoke') {
+        if (smokeEngine.render(rc)) keepRunning = true;
+      } else if (cur.style === 'ghost-arrows') {
+        if (ghostArrows.render(rc)) keepRunning = true;
+      } else if (cur.style === 'paper-plane') {
+        if (paperPlane.render(rc)) keepRunning = true;
+      } else if (cur.style === 'ink-fluid') {
+        if (inkFluid.render(rc)) keepRunning = true;
+      } else if (cur.style === 'shockwave') {
+        if (shockwave.render(rc)) keepRunning = true;
+      }
+
+      if (clickBursts.length > 0 && renderClickBursts(clickBursts, rc)) {
+        keepRunning = true;
       }
 
       // Draw Stardust particles
@@ -510,11 +627,33 @@ export function CursorEffectsLayer({
       hoveringInteractive = isInteractiveElement(rawTarget as EventTarget | null);
 
       const cur = cfgRef.current;
+      ensureActiveStyle(cur.style);
+      const moveScale = clampNumber(cur.size / 100, 0.6, 2);
+      const moveNow = performance.now();
       if (cur.style === 'stardust') {
         const dist = Math.hypot(x - lastEmitX, y - lastEmitY);
         if (dist >= 12) {
           const count = Math.min(4, Math.max(1, Math.floor(dist / 16)));
           spawnParticles(x, y, count, 1);
+          lastEmitX = x;
+          lastEmitY = y;
+        }
+      } else if (cur.style === 'pixel-trail') {
+        pixelTrail.onMove(x, y, moveScale);
+      } else if (cur.style === 'text-flag') {
+        textFlag.onMove(x, y, moveNow);
+      } else if (cur.style === 'dot-chain') {
+        dotChain.onMove(x, y, moveNow, moveScale);
+      } else if (cur.style === 'text-heat') {
+        textHeat.onMove(x, y, moveScale);
+      } else if (cur.style === 'smoke') {
+        smokeEngine.onMove(x, y, moveScale);
+      } else if (cur.style === 'ink-fluid') {
+        inkFluid.onMove(x, y, width, height, moveNow, moveScale);
+      } else if (cur.style === 'shockwave') {
+        const dist = Math.hypot(x - lastEmitX, y - lastEmitY);
+        if (dist >= 14) {
+          shockwave.impulse(x, y, width, height, 0.36, moveScale);
           lastEmitX = x;
           lastEmitY = y;
         }
@@ -528,12 +667,23 @@ export function CursorEffectsLayer({
       if (document.documentElement.classList.contains('cz-note-dragging')) return;
       pointerDown = true;
       const cur = cfgRef.current;
+      ensureActiveStyle(cur.style);
       const scale = clampNumber(cur.size / 100, 0.6, 2);
 
       if (cur.style === 'stardust') {
         spawnParticles(e.clientX, e.clientY, 10, 1.55);
+      } else if (cur.style === 'click-burst') {
+        if (clickBursts.length >= 12) clickBursts.shift();
+        clickBursts.push({
+          x: e.clientX,
+          y: e.clientY,
+          startTime: performance.now(),
+          label: `x ${String(Math.round(e.clientX)).padStart(4, '0')} y ${String(Math.round(e.clientY)).padStart(4, '0')}`,
+        });
+      } else if (cur.style === 'shockwave') {
+        shockwave.impulse(e.clientX, e.clientY, width, height, 1.75, scale);
       }
-      if (cur.style === 'ripple' || cur.clickRipple) {
+      if (cur.style === 'ripple' || (cur.clickRipple && cur.style !== 'click-burst')) {
         if (ripples.length >= 16) ripples.shift();
         ripples.push({
           x: e.clientX,
@@ -557,7 +707,7 @@ export function CursorEffectsLayer({
       pointerInside = false;
       pointerDown = false;
       hoveringInteractive = false;
-      ribbonNodes.length = 0;
+      resetEngines();
       if (rafId !== null) {
         window.cancelAnimationFrame(rafId);
         rafId = null;
@@ -590,8 +740,34 @@ export function CursorEffectsLayer({
 
   return (
     <>
-      {includeShadowStyle && svgCursorCss && (
-        <style data-czw-cursor-shadow="true">{svgCursorCss}</style>
+      {includeShadowStyle && cursorOverrideCss && (
+        <style data-czw-cursor-shadow="true">{cursorOverrideCss}</style>
+      )}
+      {normalized.style === 'liquid-glass' && (
+        <div
+          ref={lensRef}
+          className="cz-cursor-liquid-lens"
+          aria-hidden="true"
+          style={{
+            position: 'fixed',
+            top: 0,
+            left: 0,
+            width: '108px',
+            height: '108px',
+            borderRadius: '50%',
+            pointerEvents: 'none',
+            zIndex: 2147483646,
+            opacity: 0,
+            backdropFilter: 'blur(5px) saturate(1.48) contrast(1.16) brightness(1.06)',
+            WebkitBackdropFilter: 'blur(5px) saturate(1.48) contrast(1.16) brightness(1.06)',
+            maskImage: 'radial-gradient(circle, transparent 56%, rgba(0,0,0,0.95) 68%, black 100%)',
+            WebkitMaskImage:
+              'radial-gradient(circle, transparent 56%, rgba(0,0,0,0.95) 68%, black 100%)',
+            boxShadow:
+              'inset 0 0 18px rgba(255, 255, 255, 0.28), 0 8px 28px rgba(0, 0, 0, 0.16)',
+            willChange: 'transform, opacity',
+          }}
+        />
       )}
       {needsCanvasLoop && (
         <canvas
