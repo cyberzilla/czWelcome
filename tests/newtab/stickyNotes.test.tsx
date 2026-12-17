@@ -308,10 +308,10 @@ describe('Sticky Notes crypto, media parsing, drag positioning, and context menu
     render(<App />);
     await screen.findByText('Private Diary');
 
-    // Configure Master Password first via Notes List footer -> Master Password
+    // Configure Master Password first via Notes List header icon -> Master Password
     fireEvent.click(screen.getByRole('button', { name: /notes list/i }));
     const masterBtn = screen.getByRole('button', { name: /master password/i });
-    expect(masterBtn.closest('footer.cz-notes-drawer-footer')).toBeInTheDocument();
+    expect(masterBtn.closest('header.cz-notes-drawer-header')).toBeInTheDocument();
     fireEvent.click(masterBtn);
     const masterDialog = screen.getByRole('dialog', { name: /master password/i });
     const masterPwInputs = masterDialog.querySelectorAll('input[type="password"]');

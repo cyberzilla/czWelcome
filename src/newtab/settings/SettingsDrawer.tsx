@@ -1648,6 +1648,9 @@ export function SettingsDrawer({
                     </>
                   ) : (
                     <>
+                      {effectiveDriveState.status === 'error' && effectiveDriveState.lastError && (
+                        <p className="cz-field-error">{effectiveDriveState.lastError}</p>
+                      )}
                       {typeof effectiveDriveState.notesCount === 'number' && (
                         <p className="cz-setting-hint">
                           {t(loc, 'sync.summary', { notes: effectiveDriveState.notesCount })}

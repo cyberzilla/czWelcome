@@ -222,6 +222,27 @@ export function NotesListDrawer({
             </button>
             <button
               type="button"
+              className={`cz-notes-header-icon-btn cz-notes-master-trigger${masterStateClass}`}
+              aria-label={`${t(locale, 'notes.masterPassword')} (${masterStatusText})`}
+              title={`${t(locale, 'notes.masterPassword')}: ${masterStatusText}`}
+              onClick={onOpenSecurity}
+            >
+              <IconKey size={15} />
+              <span className={`cz-notes-master-dot${masterStateClass}`} aria-hidden="true" />
+            </button>
+            {hasUnlockedSession && (
+              <button
+                type="button"
+                className="cz-notes-header-icon-btn cz-notes-lockall-trigger"
+                aria-label={t(locale, 'notes.lockAll')}
+                title={t(locale, 'notes.lockAll')}
+                onClick={onLockAll}
+              >
+                <IconLock size={15} />
+              </button>
+            )}
+            <button
+              type="button"
               className="cz-icon-pill cz-note-modal-close"
               aria-label={t(locale, 'notes.closeMenu')}
               onClick={onClose}
@@ -411,7 +432,7 @@ export function NotesListDrawer({
                 {syncAccountEmail && (
                   <small className="cz-notes-sync-email">{syncAccountEmail}</small>
                 )}
-                <small className="cz-notes-sync-status">
+                <small className="cz-notes-sync-status" title={syncStatusLabel}>
                   <span className={`cz-notes-sync-dot ${syncDotClass}`} aria-hidden="true" />
                   <span>{syncStatusLabel}</span>
                 </small>
@@ -460,32 +481,6 @@ export function NotesListDrawer({
             </div>
           </div>
 
-          <div className="cz-notes-master-row">
-            <button
-              type="button"
-              className="cz-notes-master-btn"
-              onClick={onOpenSecurity}
-            >
-              <span className={`cz-notes-master-icon${masterStateClass}`} aria-hidden="true">
-                <IconKey size={14} />
-              </span>
-              <span className="cz-notes-master-copy">
-                <strong>{t(locale, 'notes.masterPassword')}</strong>
-                <small>{masterStatusText}</small>
-              </span>
-              <span className={`cz-notes-master-dot${masterStateClass}`} aria-hidden="true" />
-            </button>
-            {hasUnlockedSession && (
-              <button
-                type="button"
-                className="cz-notes-lockall-btn"
-                onClick={onLockAll}
-              >
-                <IconLock size={13} />
-                <span>{t(locale, 'notes.lockAll')}</span>
-              </button>
-            )}
-          </div>
         </footer>
 
         {sitesNote && onUpdateMeta && (

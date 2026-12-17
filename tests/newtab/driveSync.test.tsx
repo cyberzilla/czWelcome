@@ -185,12 +185,15 @@ describe('Google Drive Sync helpers, UI footer placement, and background OAuth/D
       />,
     );
 
+    const header = document.querySelector('header.cz-notes-drawer-header');
+    expect(header).not.toBeNull();
+    expect(header?.querySelector('.cz-notes-master-trigger')).not.toBeNull();
+
     const footer = document.querySelector('footer.cz-notes-drawer-footer');
     expect(footer).not.toBeNull();
     const syncBar = footer?.querySelector('.cz-notes-sync-bar');
-    const masterRow = footer?.querySelector('.cz-notes-master-row');
     expect(syncBar).not.toBeNull();
-    expect(masterRow).not.toBeNull();
+    expect(footer?.querySelector('.cz-notes-master-row')).toBeNull();
 
     const connectBtn = screen.getByRole('button', { name: 'Connect' });
     fireEvent.click(connectBtn);
