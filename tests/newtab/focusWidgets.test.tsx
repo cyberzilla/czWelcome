@@ -1,11 +1,17 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { createStorageAdapter } from '../../src/core/storage';
+import { DEFAULT_SETTINGS, createStorageAdapter } from '../../src/core/storage';
 import { getDailyQuote } from '../../src/newtab/widgets/quotes';
 import { NotesWidget, NOTES_STORAGE_KEY } from '../../src/newtab/widgets/NotesWidget';
 import { PomodoroWidget } from '../../src/newtab/widgets/PomodoroWidget';
+import { QuoteFooter } from '../../src/newtab/widgets/QuoteFooter';
+import {
+  fetchQuotesFromUrl,
+  parseCustomQuotesText,
+  parseQuotesPayload,
+} from '../../src/newtab/widgets/quotesService';
 
-describe('Focus widgets', () => {
+describe('Focus widgets and Quotes URL/Custom Engine', () => {
   beforeEach(() => {
     window.localStorage.clear();
   });
@@ -18,6 +24,97 @@ describe('Focus widgets', () => {
     expect(q1).toEqual(q2);
     expect(q1.text.length).toBeGreaterThan(5);
     expect(q1.text).not.toBe(q3.text);
+  });
+
+  it('parses JSON, CSV, and plain text quotes payloads and fetches/caches remote URL', async () => {
+    const fromJson = parseQuotesPayload(
+      JSON.stringify([
+        { quote: 'Stay curious.', author: 'Ada' },
+        { text: 'Colors teach patience.', author: 'Budi' },
+      ]),
+    );
+    expect(fromJson).toEqual([
+      { text: 'Stay curious.', author: 'Ada' },
+      { text: 'Colors teach patience.', author: 'Budi' },
+    ]);
+
+    const fromCsv = parseQuotesPayload('quote,author\n"Paint boldly, kid",Renoir\n"Learn daily",Ibu');
+    expect(fromCsv).toEqual([
+      { text: 'Paint boldly, kid', author: 'Renoir' },
+      { text: 'Learn daily', author: 'Ibu' },
+    ]);
+
+    expect(parseCustomQuotesText('Dream big | A\nKeep mixing')).toEqual([
+      { text: 'Dream big', author: 'A' },
+      { text: 'Keep mixing', author: '' },
+    ]);
+
+    const storage = createStorageAdapter(undefined);
+    const badScheme = await fetchQuotesFromUrl('javascript:alert(1)', storage);
+    expect(badScheme.ok).toBe(false);
+
+    const mockFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      text: async () => JSON.stringify([{ content: 'Remote wisdom works', author: 'Tester' }]),
+    });
+    const res = await fetchQuotesFromUrl(
+      'https://quotes.example.test/list.json',
+      storage,
+      mockFetch as unknown as typeof fetch,
+    );
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.quotes[0].text).toBe('Remote wisdom works');
+    }
+
+    const offlineFetch = vi.fn().mockRejectedValue(new Error('offline'));
+    const cachedFallback = await fetchQuotesFromUrl(
+      'https://quotes.example.test/list.json',
+      storage,
+      offlineFetch as unknown as typeof fetch,
+    );
+    expect(cachedFallback.ok).toBe(true);
+  });
+
+  it('renders QuoteFooter with custom quotes, remote loading/error states, and next-quote action', async () => {
+    const storage = createStorageAdapter(undefined);
+    const { rerender } = render(
+      <QuoteFooter
+        locale="en"
+        quotes={{
+          ...DEFAULT_SETTINGS.quotes,
+          source: 'custom',
+          customQuotesText: 'First quote | Alice\nSecond quote | Bob',
+          showAuthor: true,
+        }}
+        storage={storage}
+      />,
+    );
+
+    expect(screen.getByText(/First quote|Second quote/)).toBeInTheDocument();
+    const before = screen.getByTestId('quote-text').textContent;
+    fireEvent.click(screen.getByRole('button', { name: /next quote/i }));
+    const after = screen.getByTestId('quote-text').textContent;
+    expect(after).not.toBe(before);
+
+    // Remote URL error state shows honest notice
+    const failFetch = vi.fn().mockRejectedValue(new Error('network error'));
+    rerender(
+      <QuoteFooter
+        locale="en"
+        quotes={{
+          ...DEFAULT_SETTINGS.quotes,
+          source: 'url',
+          remoteUrl: 'https://bad-quotes.example.test/q.json',
+        }}
+        storage={storage}
+        fetchImpl={failFetch as unknown as typeof fetch}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole('status')).toHaveTextContent(/could not load remote quotes/i);
+    });
   });
 
   it('persists adding, toggling, and deleting checklist items in czw_notes_v1', async () => {

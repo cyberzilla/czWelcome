@@ -1,11 +1,97 @@
-import type { Locale } from '../../core/types';
-import { getDailyQuote } from './quotes';
+import { useEffect, useMemo, useState } from 'react';
+import { t } from '../../core/i18n';
+import { createStorageAdapter } from '../../core/storage';
+import type { AppSettings, Locale, StorageAdapter } from '../../core/types';
+import {
+  fetchQuotesFromUrl,
+  selectQuoteForDisplay,
+} from './quotesService';
+import type { QuoteItem } from './quotesService';
 
-export function QuoteFooter({ locale }: { locale: Locale }) {
-  const quote = getDailyQuote(new Date(), locale);
+export interface QuoteFooterProps {
+  locale: Locale;
+  quotes: AppSettings['quotes'];
+  storage?: StorageAdapter;
+  fetchImpl?: typeof fetch;
+}
+
+export function QuoteFooter({
+  locale,
+  quotes,
+  storage,
+  fetchImpl,
+}: QuoteFooterProps) {
+  const resolvedStorage = useMemo(() => storage ?? createStorageAdapter(), [storage]);
+  const [offset, setOffset] = useState(0);
+  const [remoteQuotes, setRemoteQuotes] = useState<QuoteItem[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    if (!quotes.enabled || quotes.source !== 'url' || !quotes.remoteUrl.trim()) {
+      setLoading(false);
+      setErrorMsg(null);
+      return;
+    }
+
+    setLoading(true);
+    setErrorMsg(null);
+
+    fetchQuotesFromUrl(quotes.remoteUrl, resolvedStorage, fetchImpl).then((res) => {
+      if (!active) return;
+      setLoading(false);
+      if (res.ok) {
+        setRemoteQuotes(res.quotes);
+        setErrorMsg(null);
+      } else {
+        setRemoteQuotes([]);
+        setErrorMsg(t(locale, 'quotes.error'));
+      }
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [quotes.enabled, quotes.source, quotes.remoteUrl, resolvedStorage, fetchImpl, locale]);
+
+  if (!quotes.enabled) return null;
+
+  const activeQuote = selectQuoteForDisplay(quotes, remoteQuotes, locale, offset);
+
   return (
-    <blockquote className="cz-quote-footer">
-      “{quote.text}”
-    </blockquote>
+    <div
+      className="cz-quote-wrap"
+      onContextMenu={(e) => {
+        e.preventDefault();
+        setOffset((o) => o + 1);
+      }}
+    >
+      <blockquote className="cz-quote-footer">
+        <span data-testid="quote-text">“{activeQuote.text}”</span>
+        {quotes.showAuthor && activeQuote.author && (
+          <cite className="cz-quote-author">{activeQuote.author}</cite>
+        )}
+        <button
+          type="button"
+          className="cz-quote-next"
+          onClick={() => setOffset((o) => o + 1)}
+          aria-label={t(locale, 'quotes.next')}
+          title={t(locale, 'quotes.next')}
+        >
+          ↻
+        </button>
+      </blockquote>
+      {loading && (
+        <p className="cz-quote-status" role="status">
+          {t(locale, 'quotes.loading')}
+        </p>
+      )}
+      {!loading && errorMsg && (
+        <p className="cz-quote-status is-error" role="status">
+          {errorMsg}
+        </p>
+      )}
+    </div>
   );
 }
