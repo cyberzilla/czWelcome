@@ -2,7 +2,11 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { DEFAULT_SETTINGS, createStorageAdapter } from '../../src/core/storage';
 import { getDailyQuote } from '../../src/newtab/widgets/quotes';
-import { NotesWidget, NOTES_STORAGE_KEY } from '../../src/newtab/widgets/NotesWidget';
+import {
+  loadStickyNotesState,
+  LEGACY_NOTES_STORAGE_KEY,
+  STICKY_NOTES_STORAGE_KEY,
+} from '../../src/newtab/widgets/notesStore';
 import { PomodoroWidget } from '../../src/newtab/widgets/PomodoroWidget';
 import { QuoteFooter } from '../../src/newtab/widgets/QuoteFooter';
 import {
@@ -241,42 +245,49 @@ describe('Focus widgets and Quotes URL/Custom Engine', () => {
     });
   });
 
-  it('persists adding, toggling, and deleting checklist items in czw_notes_v1', async () => {
+  it('migrates legacy czw_notes_v1 checklist items into a sticky note under czw_sticky_notes_v2', async () => {
     const storage = createStorageAdapter(undefined);
-    render(<NotesWidget storage={storage} locale="en" />);
+    window.localStorage.setItem(
+      LEGACY_NOTES_STORAGE_KEY,
+      JSON.stringify({
+        items: [{ id: 'old-1', text: 'Mix emerald green', done: false }],
+      }),
+    );
 
-    const input = screen.getByPlaceholderText(/add a small goal/i);
-    fireEvent.change(input, { target: { value: 'Mix emerald green' } });
-    fireEvent.click(screen.getByRole('button', { name: /^add$/i }));
-
-    expect(screen.getByText('Mix emerald green')).toBeInTheDocument();
-    await waitFor(() => {
-      const raw = window.localStorage.getItem(NOTES_STORAGE_KEY);
-      expect(raw).toContain('Mix emerald green');
-    });
-
-    const checkbox = screen.getByRole('checkbox');
-    fireEvent.click(checkbox);
-    expect(checkbox).toBeChecked();
-
-    fireEvent.click(screen.getByRole('button', { name: /delete/i }));
-    expect(screen.queryByText('Mix emerald green')).not.toBeInTheDocument();
+    const state = await loadStickyNotesState(storage);
+    expect(state.version).toBe(2);
+    expect(state.notes).toHaveLength(1);
+    expect(state.notes[0].content.body).toContain('Mix emerald green');
+    expect(state.notes[0].content.bodyHtml).toContain('data-cz-check="1"');
+    expect(window.localStorage.getItem(STICKY_NOTES_STORAGE_KEY)).toContain('Mix emerald green');
   });
 
-  it('renders Pomodoro 25:00 timer with start/pause, mode switch, and reset', () => {
+  it('renders redesigned Pomodoro dial with focus/break/long break modes, start/pause, reset, skip, and duration panel', () => {
     render(<PomodoroWidget locale="en" />);
 
     expect(screen.getByText('25:00')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /start/i }));
-    expect(screen.getByRole('button', { name: /pause/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^start$/i }));
+    expect(screen.getByRole('button', { name: /^pause$/i })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: /break/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^break$/i }));
     expect(screen.getByText('05:00')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: /focus/i }));
+    fireEvent.click(screen.getByRole('button', { name: /long break/i }));
+    expect(screen.getByText('15:00')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /^focus$/i }));
     expect(screen.getByText('25:00')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /reset/i }));
     expect(screen.getByText('25:00')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /next phase/i }));
+    expect(screen.getByText('05:00')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /timer durations/i }));
+    const focusInput = screen.getByRole('spinbutton', { name: /^focus/i });
+    fireEvent.change(focusInput, { target: { value: '30' } });
+    fireEvent.click(screen.getByRole('button', { name: /^focus$/i }));
+    expect(screen.getByText('30:00')).toBeInTheDocument();
   });
 });

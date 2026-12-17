@@ -55,9 +55,13 @@ export interface SettingsDrawerProps {
   initialTab?: SettingsTab;
   settings: AppSettings;
   links: QuickLink[];
+  notesCount?: number;
+  masterPasswordSet?: boolean;
   onUpdateSettings: (next: AppSettings) => void;
   onImportBackup: (settings: AppSettings, links: QuickLink[]) => void;
   onResetDefaults?: () => void;
+  onOpenNotesList?: () => void;
+  onOpenNotesSecurity?: () => void;
   onClose: () => void;
 }
 
@@ -75,9 +79,13 @@ export function SettingsDrawer({
   initialTab = 'appearance',
   settings,
   links,
+  notesCount = 0,
+  masterPasswordSet = false,
   onUpdateSettings,
   onImportBackup,
   onResetDefaults,
+  onOpenNotesList,
+  onOpenNotesSecurity,
   onClose,
 }: SettingsDrawerProps) {
   const [tab, setTab] = useState<SettingsTab>(initialTab);
@@ -1422,6 +1430,49 @@ export function SettingsDrawer({
                   />
                   <span>{t(loc, 'settings.notesEnabled')}</span>
                 </label>
+
+                <label className="cz-setting-check">
+                  <input
+                    type="checkbox"
+                    checked={settings.widgets.webNotesEnabled !== false}
+                    onChange={(e) =>
+                      patch((p) => ({
+                        ...p,
+                        widgets: { ...p.widgets, webNotesEnabled: e.target.checked },
+                      }))
+                    }
+                  />
+                  <span>{t(loc, 'notes.webNotesEnabled')}</span>
+                </label>
+
+                {(onOpenNotesList || onOpenNotesSecurity) && (
+                  <div className="cz-backup-actions">
+                    {onOpenNotesList && (
+                      <button
+                        type="button"
+                        className="cz-btn-secondary"
+                        onClick={() => {
+                          onClose();
+                          onOpenNotesList();
+                        }}
+                      >
+                        {t(loc, 'notes.list')} ({notesCount})
+                      </button>
+                    )}
+                    {onOpenNotesSecurity && (
+                      <button
+                        type="button"
+                        className="cz-btn-secondary"
+                        onClick={() => {
+                          onClose();
+                          onOpenNotesSecurity();
+                        }}
+                      >
+                        {t(loc, 'notes.masterPassword')} ({masterPasswordSet ? t(loc, 'notes.masterSet') : t(loc, 'notes.masterNotSet')})
+                      </button>
+                    )}
+                  </div>
+                )}
 
                 <label className="cz-setting-check">
                   <input

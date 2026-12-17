@@ -1,8 +1,16 @@
-import { Suspense, lazy, useEffect, useMemo, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, MouseEvent } from 'react';
 import { t } from './core/i18n';
 import { makeUniqueId } from './core/id';
-import { IconCheck, IconDownload, IconPause, IconPlay, IconRefresh, IconSettings } from './components/Icons';
+import {
+  IconCheck,
+  IconDownload,
+  IconNote,
+  IconPause,
+  IconPlay,
+  IconRefresh,
+  IconSettings,
+} from './components/Icons';
 import {
   DEFAULT_SETTINGS,
   SETTINGS_STORAGE_KEY,
@@ -33,10 +41,28 @@ import type { SettingsTab } from './newtab/settings/SettingsDrawer';
 import { applyCustomCss } from './newtab/settings/customCss';
 import { applyTabAppearance } from './newtab/tabAppearance';
 import { WeatherWidget } from './newtab/weather/WeatherWidget';
-import { NotesWidget } from './newtab/widgets/NotesWidget';
 import { PomodoroWidget } from './newtab/widgets/PomodoroWidget';
 import { QuoteFooter } from './newtab/widgets/QuoteFooter';
+import { StickyNotesLayer } from './newtab/widgets/StickyNotesLayer';
+import { NotesListDrawer } from './newtab/widgets/NotesListDrawer';
+import { NotesContextMenu } from './newtab/widgets/NotesContextMenu';
+import type { ContextMenuState } from './newtab/widgets/NotesContextMenu';
+import { NoteSecurityModal } from './newtab/widgets/NoteSecurityModal';
+import type { SecurityModalTarget } from './newtab/widgets/NoteSecurityModal';
+import {
+  clampNotePosition,
+  consumeFocusNoteId,
+  emptyNoteContent,
+  extractClipFromContextTarget,
+  loadMasterPasswordConfig,
+  loadStickyNotesState,
+  mergeClipIntoContent,
+  nextZIndex,
+  subscribeNotesChanges,
+} from './newtab/widgets/notesStore';
+import { useNotesController } from './newtab/widgets/useNotesController';
 import './App.css';
+import './newtab/widgets/notesWidgets.css';
 
 function resolveFontStack(preset: FontPresetId, custom: string): string {
   if (preset === 'editorial') return 'var(--cz-font-editorial)';
@@ -62,6 +88,67 @@ export function App() {
   const [bgLoading, setBgLoading] = useState(false);
   const [photoSaving, setPhotoSaving] = useState(false);
   const [photoSaved, setPhotoSaved] = useState(false);
+
+  const [notesListOpen, setNotesListOpen] = useState(false);
+  const [securityTarget, setSecurityTarget] = useState<SecurityModalTarget>(null);
+  const [contextMenu, setContextMenu] = useState<ContextMenuState>({ open: false, x: 0, y: 0 });
+  const [notesToast, setNotesToast] = useState('');
+  const notesToastTimerRef = useRef<number | null>(null);
+
+  const showNotesToast = useCallback((message: string) => {
+    setNotesToast(message);
+    if (notesToastTimerRef.current !== null) window.clearTimeout(notesToastTimerRef.current);
+    notesToastTimerRef.current = window.setTimeout(() => setNotesToast(''), 2400);
+  }, []);
+
+  const ensureNotesVisible = useCallback(() => {
+    setSettings((prev) => {
+      if (prev.widgets.notesEnabled) return prev;
+      const next = { ...prev, widgets: { ...prev.widgets, notesEnabled: true } };
+      syncPaintSnapshot(next);
+      void storage.set(SETTINGS_STORAGE_KEY, next);
+      return next;
+    });
+  }, [storage]);
+
+  const {
+    notesState,
+    notesStateRef,
+    setNotesState,
+    masterConfig,
+    setMasterConfig,
+    masterSessionUnlocked,
+    clearMasterSession,
+    unlockedSessions,
+    unlockedMap,
+    syncUnlockedFromState,
+    focusedNoteId,
+    pulseFocusNote,
+    handleCreateNoteAt,
+    handleFocusNote,
+    handleSaveClipToExisting: saveClipToExistingNote,
+    handleBringToFront,
+    handleMoveNote,
+    handleResizeNote,
+    handleUpdateNoteMeta,
+    handleToggleCollapse,
+    handleTogglePin,
+    handleUpdateNoteContent,
+    handleDeleteNote,
+    handleLockNow,
+    handleLockAll,
+    handleUnlockNoteWithPassword,
+    handleUnlockNoteWithMasterSession,
+    handleLockNote,
+    handleRemoveNoteLock,
+    handleCreateMaster,
+    handleUnlockMaster,
+    handleChangeMaster,
+    handleRemoveMaster,
+  } = useNotesController({
+    storage,
+    onBeforeShowNote: ensureNotesVisible,
+  });
 
   useEffect(() => {
     setPhotoSaved(false);
@@ -93,16 +180,83 @@ export function App() {
     Promise.all([
       loadSettingsWithMigration(storage),
       storage.get(QUICK_LINKS_STORAGE_KEY, DEFAULT_QUICK_LINKS, isValidQuickLinks),
-    ]).then(([loadedSettings, loadedLinks]) => {
+      loadStickyNotesState(storage),
+      loadMasterPasswordConfig(storage),
+      consumeFocusNoteId(storage),
+    ]).then(([loadedSettings, loadedLinks, loadedNotes, loadedMaster, focusId]) => {
       if (!active) return;
       setSettings(loadedSettings);
       setLinks(loadedLinks);
+      setNotesState(loadedNotes);
+      notesStateRef.current = loadedNotes;
+      setMasterConfig(loadedMaster);
+      if (focusId) {
+        setSettings((prev) =>
+          prev.widgets.notesEnabled
+            ? prev
+            : { ...prev, widgets: { ...prev.widgets, notesEnabled: true } },
+        );
+        setNotesState((prev) => {
+          const z = nextZIndex(prev.notes);
+          return {
+            ...prev,
+            notes: prev.notes.map((n) =>
+              n.id === focusId ? { ...n, pinned: true, collapsed: false, zIndex: z } : n,
+            ),
+          };
+        });
+        pulseFocusNote(focusId);
+      }
       syncPaintSnapshot(loadedSettings);
     });
+
+    const unsubscribe = subscribeNotesChanges({
+      onNotesChange: (next) => {
+        setNotesState(next);
+        void syncUnlockedFromState(next.notes);
+      },
+      onMasterChange: (next) => {
+        setMasterConfig(next);
+        if (!next) clearMasterSession();
+      },
+      onFocusNote: (noteId) => {
+        setNotesState((prev) => {
+          const z = nextZIndex(prev.notes);
+          return {
+            ...prev,
+            notes: prev.notes.map((n) =>
+              n.id === noteId ? { ...n, pinned: true, collapsed: false, zIndex: z } : n,
+            ),
+          };
+        });
+        pulseFocusNote(noteId);
+      },
+    });
+
     return () => {
       active = false;
+      unsubscribe();
     };
-  }, [storage]);
+  }, [clearMasterSession, pulseFocusNote, setMasterConfig, setNotesState, storage]);
+
+  useEffect(() => {
+    const onResize = () => {
+      setNotesState((prev) => {
+        let changed = false;
+        const nextNotes = prev.notes.map((n) => {
+          const clamped = clampNotePosition(n.x, n.y, n.width);
+          if (clamped.x !== n.x || clamped.y !== n.y) {
+            changed = true;
+            return { ...n, x: clamped.x, y: clamped.y };
+          }
+          return n;
+        });
+        return changed ? { ...prev, notes: nextNotes } : prev;
+      });
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, [setNotesState]);
 
   const effectiveTheme = resolveEffectiveTheme(settings.themeMode, currentHour);
   const activePreset = getPresetById(settings.background.presetId);
@@ -158,18 +312,21 @@ export function App() {
       if (isEditable || activeGame) return;
 
       const key = event.key.toLowerCase();
-      if (key === 'g' && !settingsOpen) {
+      if (key === 'g' && !settingsOpen && !notesListOpen && !securityTarget) {
         event.preventDefault();
         setHubOpen(true);
-      } else if (key === 's' && !hubOpen) {
+      } else if (key === 's' && !hubOpen && !notesListOpen && !securityTarget) {
         event.preventDefault();
         setSettingsOpen((prev) => !prev);
+      } else if (key === 'n' && !hubOpen && !settingsOpen && !securityTarget) {
+        event.preventDefault();
+        setNotesListOpen((prev) => !prev);
       }
     };
 
     document.addEventListener('keydown', handleGlobalKeys);
     return () => document.removeEventListener('keydown', handleGlobalKeys);
-  }, [activeGame, settingsOpen, hubOpen]);
+  }, [activeGame, settingsOpen, hubOpen, notesListOpen, securityTarget]);
 
   useEffect(() => {
     const nonTextInputTypes = new Set([
@@ -213,6 +370,16 @@ export function App() {
     setLinks(next);
     void storage.set(QUICK_LINKS_STORAGE_KEY, next);
   };
+
+  const handleSaveClipToExisting = useCallback(
+    (noteId: string, clip: Parameters<typeof mergeClipIntoContent>[1]) => {
+      const target = saveClipToExistingNote(noteId, clip);
+      if (!target) return;
+      const label = target.title.trim() || t(settings.locale, 'notes.untitled');
+      showNotesToast(t(settings.locale, 'notes.savedToast', { title: label }));
+    },
+    [saveClipToExistingNote, settings.locale, showNotesToast],
+  );
 
   const handleStageMouseMove = (event: MouseEvent<HTMLElement>) => {
     if (
@@ -305,15 +472,23 @@ export function App() {
         onContextMenu={(e) => {
           const target = e.target as HTMLElement | null;
           if (
-            target === e.currentTarget ||
-            target?.classList.contains('cz-center-stage') ||
-            target?.classList.contains('cz-topbar') ||
-            target?.classList.contains('cz-bottom-bar')
+            target instanceof HTMLTextAreaElement ||
+            (target instanceof HTMLInputElement &&
+              !['button', 'checkbox', 'color', 'file', 'hidden', 'image', 'radio', 'range', 'reset', 'submit'].includes(
+                target.type,
+              )) ||
+            target?.isContentEditable ||
+            target?.closest?.('[contenteditable="true"]')
           ) {
-            e.preventDefault();
-            setSettingsTab('appearance');
-            setSettingsOpen(true);
+            return;
           }
+          e.preventDefault();
+          setContextMenu({
+            open: true,
+            x: e.clientX,
+            y: e.clientY,
+            clip: extractClipFromContextTarget(e.target, document.title || '', window.location.href),
+          });
         }}
       >
         <header className="cz-topbar">
@@ -327,6 +502,20 @@ export function App() {
             }}
           />
           <div className="cz-topbar-actions">
+            {settings.widgets.notesEnabled && (
+              <button
+                type="button"
+                className="cz-notes-topbar-btn"
+                aria-label={t(loc, 'notes.list')}
+                onClick={() => setNotesListOpen(true)}
+              >
+                <IconNote size={15} />
+                <span>{t(loc, 'notes.stickyTitle')}</span>
+                {notesState.notes.length > 0 && (
+                  <span className="cz-notes-count">{notesState.notes.length}</span>
+                )}
+              </button>
+            )}
             {settings.background.motionEnabled && (
               <button
                 type="button"
@@ -433,10 +622,9 @@ export function App() {
             />
           )}
 
-          {(settings.widgets.notesEnabled || settings.widgets.pomodoroEnabled) && (
+          {settings.widgets.pomodoroEnabled && (
             <div className="cz-widgets-deck cz-enter-4">
-              {settings.widgets.notesEnabled && <NotesWidget storage={storage} locale={loc} />}
-              {settings.widgets.pomodoroEnabled && <PomodoroWidget locale={loc} />}
+              <PomodoroWidget locale={loc} />
             </div>
           )}
         </div>
@@ -499,11 +687,122 @@ export function App() {
         </footer>
       </main>
 
+      <StickyNotesLayer
+        visible={settings.widgets.notesEnabled}
+        notes={notesState.notes}
+        unlockedMap={unlockedMap}
+        masterConfigExists={Boolean(masterConfig)}
+        masterSessionUnlocked={masterSessionUnlocked}
+        focusedNoteId={focusedNoteId}
+        locale={loc}
+        onBringToFront={handleBringToFront}
+        onCreateNote={(x, y) => handleCreateNoteAt(x, y)}
+        onOpenNotesList={() => setNotesListOpen(true)}
+        onMove={handleMoveNote}
+        onResize={handleResizeNote}
+        onUpdateMeta={handleUpdateNoteMeta}
+        onUpdateContent={handleUpdateNoteContent}
+        onToggleCollapse={handleToggleCollapse}
+        onTogglePin={handleTogglePin}
+        onDelete={handleDeleteNote}
+        onLockNote={handleLockNote}
+        onRemoveNoteLock={handleRemoveNoteLock}
+        onLockNow={handleLockNow}
+        onUnlockWithPassword={handleUnlockNoteWithPassword}
+        onUnlockWithMasterSession={handleUnlockNoteWithMasterSession}
+        onContextMenuOnNote={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          setContextMenu({
+            open: true,
+            x: e.clientX,
+            y: e.clientY,
+            clip: extractClipFromContextTarget(e.target, document.title || '', window.location.href),
+          });
+        }}
+      />
+
+      <NotesListDrawer
+        open={notesListOpen}
+        locale={loc}
+        notes={notesState.notes}
+        unlockedMap={unlockedMap}
+        masterConfig={masterConfig}
+        masterSessionUnlocked={masterSessionUnlocked}
+        onClose={() => setNotesListOpen(false)}
+        onCreateNote={() => handleCreateNoteAt()}
+        onFocusNote={handleFocusNote}
+        onTogglePin={handleTogglePin}
+        onUpdateMeta={handleUpdateNoteMeta}
+        onDeleteNote={handleDeleteNote}
+        onOpenSecurity={() => setSecurityTarget({ kind: 'master' })}
+        onLockAll={handleLockAll}
+      />
+
+      <NotesContextMenu
+        menu={contextMenu}
+        locale={loc}
+        notes={notesState.notes}
+        notesEnabled={settings.widgets.notesEnabled}
+        hasUnlockedSession={masterSessionUnlocked || Object.keys(unlockedSessions).length > 0}
+        onClose={() => setContextMenu((prev) => ({ ...prev, open: false }))}
+        onCreateNoteAt={(x, y) => handleCreateNoteAt(x, y)}
+        onSaveClipToNew={(clip, x, y) => {
+          const content = mergeClipIntoContent(emptyNoteContent(), clip);
+          const title = clip.pageTitle?.trim().slice(0, 48) || '';
+          handleCreateNoteAt(x, y, content, title);
+          showNotesToast(t(loc, 'notes.savedToast', { title: title || t(loc, 'notes.untitled') }));
+        }}
+        onSaveClipToExisting={handleSaveClipToExisting}
+        onFocusNote={handleFocusNote}
+        onOpenNotesList={() => setNotesListOpen(true)}
+        onToggleNotesVisibility={() =>
+          updateSettings({
+            ...settings,
+            widgets: { ...settings.widgets, notesEnabled: !settings.widgets.notesEnabled },
+          })
+        }
+        onOpenSecurity={() => setSecurityTarget({ kind: 'master' })}
+        onLockAll={handleLockAll}
+        onOpenSettings={() => {
+          setSettingsTab('appearance');
+          setSettingsOpen(true);
+        }}
+      />
+
+      <NoteSecurityModal
+        target={securityTarget}
+        locale={loc}
+        masterConfig={masterConfig}
+        masterSessionUnlocked={masterSessionUnlocked}
+        masterOnlyNotes={notesState.notes.filter(
+          (n) => n.locked && Boolean(n.encrypted?.dekWrappedByMaster && !n.encrypted?.dekWrappedByNote),
+        )}
+        onClose={() => setSecurityTarget(null)}
+        onCreateMaster={handleCreateMaster}
+        onUnlockMaster={handleUnlockMaster}
+        onLockMasterSession={clearMasterSession}
+        onChangeMaster={handleChangeMaster}
+        onRemoveMaster={handleRemoveMaster}
+        onLockNote={handleLockNote}
+        onUnlockNote={handleUnlockNoteWithPassword}
+        onUnlockNoteWithMasterSession={handleUnlockNoteWithMasterSession}
+        onRemoveNoteLock={handleRemoveNoteLock}
+      />
+
+      {notesToast && (
+        <div className="cz-notes-toast" role="status">
+          {notesToast}
+        </div>
+      )}
+
       <SettingsDrawer
         open={settingsOpen}
         initialTab={settingsTab}
         settings={settings}
         links={links}
+        notesCount={notesState.notes.length}
+        masterPasswordSet={Boolean(masterConfig)}
         onUpdateSettings={updateSettings}
         onImportBackup={(nextSettings, nextLinks) => {
           updateSettings(nextSettings);
@@ -513,6 +812,8 @@ export function App() {
           updateSettings(DEFAULT_SETTINGS);
           updateLinks(DEFAULT_QUICK_LINKS);
         }}
+        onOpenNotesList={() => setNotesListOpen(true)}
+        onOpenNotesSecurity={() => setSecurityTarget({ kind: 'master' })}
         onClose={() => setSettingsOpen(false)}
       />
 

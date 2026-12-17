@@ -323,6 +323,7 @@ export function isValidSettings(value: unknown): value is AppSettings {
 
   if (
     typeof widgets.notesEnabled !== 'boolean' ||
+    (widgets.webNotesEnabled !== undefined && typeof widgets.webNotesEnabled !== 'boolean') ||
     typeof widgets.pomodoroEnabled !== 'boolean' ||
     typeof widgets.quotesEnabled !== 'boolean'
   ) {
@@ -419,6 +420,7 @@ export function migrateSettings(raw: unknown): AppSettings {
       },
       widgets: {
         notesEnabled: typeof wd.notesEnabled === 'boolean' ? wd.notesEnabled : false,
+        ...(typeof wd.webNotesEnabled === 'boolean' ? { webNotesEnabled: wd.webNotesEnabled } : {}),
         pomodoroEnabled: typeof wd.pomodoroEnabled === 'boolean' ? wd.pomodoroEnabled : false,
         quotesEnabled,
       },

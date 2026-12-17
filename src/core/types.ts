@@ -156,6 +156,7 @@ export interface AppSettings {
   };
   widgets: {
     notesEnabled: boolean;
+    webNotesEnabled?: boolean;
     pomodoroEnabled: boolean;
     quotesEnabled: boolean;
   };

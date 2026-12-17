@@ -4,8 +4,45 @@
   "version": "0.0.5",
   "description": "Minimalist Bonjourr-inspired New Tab startpage with an offline-ready Educational Game Hub for kids.",
   "homepage_url": "https://github.com/cyberzilla/czWelcome",
+  "incognito": "split",
   "permissions": [
-    "storage"
+    "storage",
+    "contextMenus",
+    "activeTab"
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Notes · czWelcome",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png",
+      "48": "icons/icon-48.png",
+      "128": "icons/icon-128.png"
+    }
+  },
+  "commands": {
+    "new-note-on-page": {
+      "suggested_key": {
+        "default": "Alt+Shift+N"
+      },
+      "description": "Create or focus Note on the current website"
+    }
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "http://*/*",
+        "https://*/*"
+      ],
+      "js": [
+        "content-notes-menu.js",
+        "assets/web-notes.js"
+      ],
+      "run_at": "document_start"
+    }
   ],
   "chrome_url_overrides": {
     "newtab": "index.html"

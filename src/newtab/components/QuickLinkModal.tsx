@@ -72,7 +72,7 @@ export function QuickLinkModal({
             type="text"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
-            placeholder="Khan Academy"
+            placeholder="GitHub"
           />
         </label>
         <label className="cz-field">
@@ -84,7 +84,7 @@ export function QuickLinkModal({
               setUrl(e.target.value);
               if (error) setError('');
             }}
-            placeholder="https://khanacademy.org"
+            placeholder="https://github.com"
           />
         </label>
         {error && (

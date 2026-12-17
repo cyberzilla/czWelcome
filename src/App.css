@@ -162,6 +162,7 @@ html[dir='rtl'] .cz-newtab.is-settings-open .cz-topbar-actions {
   justify-content: center;
   min-width: 44px;
   min-height: 44px;
+  flex-shrink: 0;
   padding: 0;
   border: none;
   border-radius: 50%;
@@ -634,6 +635,7 @@ html[dir='rtl'] .cz-newtab.is-settings-open .cz-topbar-actions {
   justify-content: center;
   min-width: 44px;
   min-height: 44px;
+  flex-shrink: 0;
   padding: 0;
   border-radius: 50%;
   border: none;
@@ -671,10 +673,12 @@ html[dir='rtl'] .cz-newtab.is-settings-open .cz-topbar-actions {
 .cz-widgets-deck {
   width: 100%;
   max-width: 100%;
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-  gap: clamp(10px, calc(var(--cz-stage-gap, 22px) * 0.7), 28px);
-  text-align: left;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: clamp(12px, calc(var(--cz-stage-gap, 22px) * 0.8), 28px);
+  text-align: center;
 }
 
 .cz-glass-card {
@@ -766,6 +770,7 @@ html[data-theme='light'] .cz-glass-card {
 .cz-notes-list li button {
   min-width: 44px;
   min-height: 44px;
+  flex-shrink: 0;
   border: none;
   background: transparent;
   color: var(--cz-text-muted);
@@ -804,31 +809,34 @@ html[data-theme='light'] .cz-pomodoro-tabs button.is-active {
 
 .cz-bottom-bar {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: end;
   gap: 16px;
 }
 
 .cz-bottom-left {
   justify-self: start;
-  flex-shrink: 0;
-  white-space: nowrap;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .cz-bottom-center {
   justify-self: center;
   min-width: 0;
-  width: 100%;
-  max-width: min(640px, 100%);
+  width: fit-content;
+  max-width: min(580px, 46vw);
 }
 
 .cz-bottom-right {
   justify-self: end;
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 10px;
-  flex-shrink: 0;
-  white-space: nowrap;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .cz-quote-wrap {
@@ -880,6 +888,7 @@ html[data-theme='light'] .cz-pomodoro-tabs button.is-active {
   justify-content: center;
   min-width: 44px;
   min-height: 44px;
+  flex-shrink: 0;
   padding: 0;
   border-radius: 50%;
   border: none;
@@ -947,14 +956,14 @@ html[data-theme='light'] .cz-pomodoro-tabs button.is-active {
   display: inline-flex;
   align-items: center;
   gap: 2px;
+  min-width: 0;
+  max-width: 100%;
   font-size: 0.78rem;
   color: var(--cz-hud-muted);
   padding: 2px 4px 2px 12px;
   border-radius: var(--cz-radius-pill);
   border: 1px solid var(--cz-hud-border);
   background: var(--cz-hud-bg);
-  white-space: nowrap;
-  flex-shrink: 0;
   transition: background 180ms ease, border-color 180ms ease, color 180ms ease;
 }
 
@@ -973,6 +982,10 @@ html[dir='rtl'] .cz-photo-credit {
   text-decoration: none;
   padding: 4px 4px 4px 0;
   line-height: 1.2;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .cz-photo-credit-link:hover {
@@ -986,6 +999,7 @@ html[dir='rtl'] .cz-photo-credit {
   justify-content: center;
   min-width: 44px;
   min-height: 44px;
+  flex-shrink: 0;
   margin: -7px -4px -7px 0;
   padding: 0;
   border-radius: 50%;
@@ -1392,6 +1406,7 @@ html[data-theme='light'] .cz-version-chip:hover {
 .cz-drawer-close {
   min-width: 44px;
   min-height: 44px;
+  flex-shrink: 0;
   padding: 0;
   border-radius: 50%;
 }
@@ -2062,9 +2077,12 @@ html[dir='rtl'] .cz-settings-drawer {
   .cz-bottom-center,
   .cz-bottom-right {
     justify-self: center;
+    justify-content: center;
+    flex-wrap: wrap;
   }
   .cz-bottom-center {
     order: -1;
+    max-width: min(640px, 100%);
   }
 }
 

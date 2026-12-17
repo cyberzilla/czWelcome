@@ -10,6 +10,17 @@ import {
 import { QuickLinksGrid } from '../../src/newtab/components/QuickLinksGrid';
 
 describe('Quick Links', () => {
+  it('uses GitHub instead of Khan Academy in DEFAULT_QUICK_LINKS', () => {
+    expect(DEFAULT_QUICK_LINKS.some((link) => /khanacademy/i.test(link.url))).toBe(false);
+    expect(DEFAULT_QUICK_LINKS).toContainEqual(
+      expect.objectContaining({
+        id: 'ql-github',
+        title: 'GitHub',
+        url: 'https://github.com/',
+      }),
+    );
+  });
+
   it('normalizes bare domains and rejects unsafe URI schemes', () => {
     expect(normalizeLinkUrl('github.com')).toBe('https://github.com/');
     expect(normalizeLinkUrl('https://khanacademy.org/math')).toBe('https://khanacademy.org/math');

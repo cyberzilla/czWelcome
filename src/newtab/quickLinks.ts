@@ -104,10 +104,10 @@ export const DEFAULT_QUICK_LINKS: QuickLink[] = [
     createdAt: 3,
   },
   {
-    id: 'ql-khan',
-    title: 'Khan Academy',
-    url: 'https://www.khanacademy.org/',
-    accentColor: computeAccentColor('www.khanacademy.org'),
+    id: 'ql-github',
+    title: 'GitHub',
+    url: 'https://github.com/',
+    accentColor: computeAccentColor('github.com'),
     createdAt: 4,
   },
 ];
