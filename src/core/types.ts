@@ -1,4 +1,6 @@
-export type Locale = 'id' | 'en';
+export type Locale = 'id' | 'en' | 'ar';
+
+export const DEFAULT_QUOTES_URL = 'https://github.com/cyberzilla/QuranicQuotes';
 
 export type ThemeMode = 'auto' | 'light' | 'dark';
 

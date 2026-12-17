@@ -2,107 +2,129 @@ import type { Locale } from '../../core/types';
 
 interface QuoteEntry {
   text: Record<Locale, string>;
-  author: string;
+  author: Record<Locale, string>;
 }
 
 const CURATED_QUOTES: QuoteEntry[] = [
   {
     text: {
-      en: 'Curiosity turns every small question into an adventure.',
-      id: 'Rasa ingin tahu mengubah setiap pertanyaan kecil menjadi petualangan.',
+      en: 'Perfect praise at the beginning, in the middle, and at the end belongs solely to Allah. Acknowledging His blessings with the heart, the tongue, and one’s actions unlocks mercy for all creation.',
+      id: 'Pujian yang sempurna di awal, di tengah, dan di akhir senantiasa hanya milik Allah. Mengakui nikmat-Nya dengan hati, lisan, dan amal adalah kunci pembuka pintu rahmat.',
+      ar: 'الحمد لله حمدًا كاملًا في البداية والوسط والنهاية، والاعتراف بنعمه بالقلب واللسان والجوارح مفتاح باب رحمة العالمين.',
     },
-    author: 'czWelcome',
+    author: {
+      en: "Surah Al-Fatihah: 2 (Tafsir As-Sa'di)",
+      id: "QS. Al-Fatihah: 2 (Tafsir As-Sa'di)",
+      ar: 'سورة الفاتحة: ٢ (تفسير السعدي)',
+    },
   },
   {
     text: {
-      en: 'Colors smile brightest when mixed with patience.',
-      id: 'Warna tersenyum paling cerah saat dicampur dengan kesabaran.',
+      en: 'The peak of the soul’s liberation is submitting entirely to Allah, and the pinnacle of strength is entrusting all affairs and seeking help solely from Him.',
+      id: 'Puncak kemerdekaan jiwa adalah menundukkan diri sepenuhnya hanya kepada Allah, dan puncak kekuatan adalah menyandarkan segala urusan hanya kepada-Nya.',
+      ar: 'ذروة حرية الروح حين نخضع لله وحده، وذروة القوة حين نفوض كل أمورنا ونستعين به وحده.',
     },
-    author: 'czWelcome',
+    author: {
+      en: "Surah Al-Fatihah: 5 (Tafsir As-Sa'di)",
+      id: "QS. Al-Fatihah: 5 (Tafsir As-Sa'di)",
+      ar: 'سورة الفاتحة: ٥ (تفسير السعدي)',
+    },
   },
   {
     text: {
-      en: 'Small daily progress beats rushing once in a while.',
-      id: 'Kemajuan kecil setiap hari jauh lebih baik daripada terburu-buru.',
+      en: 'Curiosity turns every small question into a joyful adventure of learning.',
+      id: 'Rasa ingin tahu mengubah setiap pertanyaan kecil menjadi petualangan belajar.',
+      ar: 'الفضول يحوّل كل سؤال صغير إلى مغامرة ممتعة للتعلم والاكتشاف.',
     },
-    author: 'czWelcome',
+    author: {
+      en: 'czWelcome',
+      id: 'czWelcome',
+      ar: 'czWelcome',
+    },
   },
   {
     text: {
-      en: 'Every mistake is just a clue showing where to look closer.',
-      id: 'Setiap kesalahan hanyalah petunjuk agar kita mengamati lebih teliti.',
+      en: 'Small daily progress with patience achieves far more than rushing once in a while.',
+      id: 'Kemajuan kecil setiap hari dengan kesabaran jauh lebih baik daripada terburu-buru.',
+      ar: 'التقدم الصغير المستمر بالصبر خير من العجلة العابرة.',
     },
-    author: 'czWelcome',
+    author: {
+      en: 'czWelcome',
+      id: 'czWelcome',
+      ar: 'czWelcome',
+    },
   },
   {
     text: {
-      en: 'Creativity begins when you ask: what happens if I try this?',
-      id: 'Kreativitas dimulai saat kamu bertanya: apa jadinya kalau aku coba ini?',
+      en: 'Calm minds notice patterns and wisdom that hurried eyes miss.',
+      id: 'Pikiran yang tenang melihat pola dan hikmah yang terlewat oleh mata yang tergesa.',
+      ar: 'العقل الهادئ يدرك من الجمال والحكمة ما تغفل عنه الأعين المتعجلة.',
     },
-    author: 'czWelcome',
+    author: {
+      en: 'czWelcome',
+      id: 'czWelcome',
+      ar: 'czWelcome',
+    },
   },
   {
     text: {
-      en: 'Calm minds notice patterns that hurried eyes miss.',
-      id: 'Pikiran yang tenang melihat pola yang terlewat oleh mata yang tergesa.',
-    },
-    author: 'czWelcome',
-  },
-  {
-    text: {
-      en: 'Science and art are two windows looking at the same wonder.',
-      id: 'Sains dan seni adalah dua jendela untuk melihat keajaiban yang sama.',
-    },
-    author: 'czWelcome',
-  },
-  {
-    text: {
-      en: 'Practice gently, rest kindly, and keep exploring.',
+      en: 'Practice gently, rest kindly, and keep exploring with gratitude.',
       id: 'Berlatihlah perlahan, beristirahatlah dengan cukup, dan terus bereksplorasi.',
+      ar: 'تدرّب برفق، واسترح بطمأنينة، وواصل الاستكشاف بقلب شاكر.',
     },
-    author: 'czWelcome',
+    author: {
+      en: 'czWelcome',
+      id: 'czWelcome',
+      ar: 'czWelcome',
+    },
   },
   {
     text: {
-      en: 'Learning something new today plants a seed for tomorrow.',
-      id: 'Mempelajari hal baru hari ini menanam benih untuk hari esok.',
+      en: 'Learning something beneficial today plants a seed that flourishes tomorrow.',
+      id: 'Mempelajari hal bermanfaat hari ini menanam benih kebaikan untuk hari esok.',
+      ar: 'تعلّم ما ينفع اليوم يغرس بذرة خير تثمر غدًا.',
     },
-    author: 'czWelcome',
+    author: {
+      en: 'czWelcome',
+      id: 'czWelcome',
+      ar: 'czWelcome',
+    },
   },
   {
     text: {
-      en: 'Simplicity leaves room for your best ideas to breathe.',
-      id: 'Kesederhanaan memberi ruang bagi ide terbaikmu untuk tumbuh.',
+      en: 'Simplicity leaves quiet room for your best ideas to breathe.',
+      id: 'Kesederhanaan memberi ruang tenang bagi ide terbaikmu untuk tumbuh.',
+      ar: 'البساطة تترك مساحة صافية لأجمل أفكارك كي تنمو وتتنفس.',
     },
-    author: 'czWelcome',
+    author: {
+      en: 'czWelcome',
+      id: 'czWelcome',
+      ar: 'czWelcome',
+    },
   },
   {
     text: {
-      en: 'Observation is the superpower behind every great discovery.',
-      id: 'Pengamatan yang jeli adalah kekuatan di balik setiap penemuan besar.',
+      en: 'Colors blend brightest when stirred with patience and observation.',
+      id: 'Warna membaur paling indah saat diaduk dengan kesabaran dan ketelitian.',
+      ar: 'تتألق الألوان في أبهى صورها حين تمتزج بالصبر والتأمل.',
     },
-    author: 'czWelcome',
-  },
-  {
-    text: {
-      en: 'Bright focus for twenty-five minutes can move mountains.',
-      id: 'Fokus penuh selama dua puluh lima menit mampu menyelesaikan banyak hal.',
+    author: {
+      en: 'czWelcome',
+      id: 'czWelcome',
+      ar: 'czWelcome',
     },
-    author: 'czWelcome',
   },
   {
     text: {
       en: 'Notice the light, notice the shadows: both make the picture whole.',
       id: 'Perhatikan cahaya dan bayangan, keduanya membuat gambar menjadi utuh.',
+      ar: 'تأمّل النور وتأمّل الظلال، فكلاهما يكمل لوحة الوجود.',
     },
-    author: 'czWelcome',
-  },
-  {
-    text: {
-      en: 'Play is how young scientists test the rules of the world.',
-      id: 'Bermain adalah cara ilmuwan muda menguji aturan dunia.',
+    author: {
+      en: 'czWelcome',
+      id: 'czWelcome',
+      ar: 'czWelcome',
     },
-    author: 'czWelcome',
   },
 ];
 
@@ -111,7 +133,7 @@ export function getDailyQuote(date: Date, locale: Locale): { text: string; autho
   const idx = Math.abs(Math.floor(dayKey)) % CURATED_QUOTES.length;
   const entry = CURATED_QUOTES[idx];
   return {
-    text: entry.text[locale],
-    author: entry.author,
+    text: entry.text[locale] ?? entry.text.en,
+    author: entry.author[locale] ?? entry.author.en,
   };
 }

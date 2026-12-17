@@ -32,10 +32,10 @@ export interface InspirationPrompt {
 }
 
 export const INSPIRATION_PROMPTS: InspirationPrompt[] = [
-  { id: 'sunset', label: { en: 'Sunset Glow', id: 'Senja Cerah' }, recipe: { crimson: 1, yellow: 2, white: 1 } },
-  { id: 'ocean', label: { en: 'Ocean Reef', id: 'Terumbu Laut' }, recipe: { cyan: 2, yellow: 1, white: 1 } },
-  { id: 'forest', label: { en: 'Deep Forest', id: 'Hutan Sejuk' }, recipe: { cobalt: 2, yellow: 2, sienna: 1 } },
-  { id: 'merah-putih', label: { en: 'Soft Rose', id: 'Merah Muda' }, recipe: { crimson: 1, white: 2 } },
+  { id: 'sunset', label: { en: 'Sunset Glow', id: 'Senja Cerah', ar: 'وهج الغروب' }, recipe: { crimson: 1, yellow: 2, white: 1 } },
+  { id: 'ocean', label: { en: 'Ocean Reef', id: 'Terumbu Laut', ar: 'شعب المحيط' }, recipe: { cyan: 2, yellow: 1, white: 1 } },
+  { id: 'forest', label: { en: 'Deep Forest', id: 'Hutan Sejuk', ar: 'غابة عميقة' }, recipe: { cobalt: 2, yellow: 2, sienna: 1 } },
+  { id: 'merah-putih', label: { en: 'Soft Rose', id: 'Merah Muda', ar: 'وردي ناعم' }, recipe: { crimson: 1, white: 2 } },
 ];
 
 export const DEFAULT_COLORMIXING_STATE: ColormixingSaveState = {

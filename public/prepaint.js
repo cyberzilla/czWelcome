@@ -5,6 +5,10 @@
     const snap = JSON.parse(raw);
     if (!snap || typeof snap !== 'object') return;
     const root = document.documentElement;
+    if (snap.locale === 'ar' || snap.locale === 'id' || snap.locale === 'en') {
+      root.lang = snap.locale;
+      root.dir = snap.locale === 'ar' ? 'rtl' : 'ltr';
+    }
     if (snap.themeMode === 'dark' || snap.themeMode === 'light') {
       root.dataset.theme = snap.themeMode;
     } else if (snap.themeMode === 'auto') {

@@ -265,13 +265,18 @@ export function MixingSlabCanvas({
   };
 
   const needsMixing = stats.hasPaint && stats.uniformity < 85;
-  const smoothnessLabel = locale === 'id' ? 'Kehalusan Campuran' : 'Mix Smoothness';
+  const smoothnessLabel =
+    locale === 'id' ? 'Kehalusan Campuran' : locale === 'ar' ? 'تجانس المزيج' : 'Mix Smoothness';
 
   return (
     <div className="cz-slab-wrap">
       <div className="cz-slab-status">
         <span className="cz-slab-count">
-          {locale === 'id' ? `Tetesan: ${dabCount}/${maxDabs}` : `Dabs: ${dabCount}/${maxDabs}`}
+          {locale === 'id'
+            ? `Tetesan: ${dabCount}/${maxDabs}`
+            : locale === 'ar'
+              ? `القطرات: ${dabCount}/${maxDabs}`
+              : `Dabs: ${dabCount}/${maxDabs}`}
         </span>
         <div
           className="cz-smoothness-meter"
@@ -306,7 +311,9 @@ export function MixingSlabCanvas({
           aria-label={
             locale === 'id'
               ? 'Kanvas palet pencampuran cat. Seret pisau palet untuk mengaduk, atau tekan Spasi dan panah untuk mengaduk dengan keyboard.'
-              : 'Ceramic paint mixing slab. Drag the palette knife across paint to blend, or use Space and Arrow keys.'
+              : locale === 'ar'
+                ? 'لوحة مزج الألوان. اسحب سكين اللوحة للمزج أو استخدم مفتاح المسافة والأسهم.'
+                : 'Ceramic paint mixing slab. Drag the palette knife across paint to blend, or use Space and Arrow keys.'
           }
           className={`cz-slab-canvas ${stats.hasPaint ? 'is-ready' : ''}`}
           onPointerDown={handlePointerDown}
@@ -362,7 +369,9 @@ export function MixingSlabCanvas({
           <div className="cz-slab-hint-banner">
             {locale === 'id'
               ? 'Klik tube pigmen untuk meneteskan cat ke palet'
-              : 'Click pigment tubes to squeeze paint onto the ceramic slab'}
+              : locale === 'ar'
+                ? 'انقر على أنابيب الألوان لإضافة الطلاء إلى اللوحة'
+                : 'Click pigment tubes to squeeze paint onto the ceramic slab'}
           </div>
         )}
 
@@ -370,7 +379,9 @@ export function MixingSlabCanvas({
           <div className="cz-slab-hint-banner cz-slab-hint-drag">
             {locale === 'id'
               ? 'Seret pisau palet bolak-balik di atas cat hingga tercampur merata'
-              : 'Drag the palette knife back and forth through the paint to blend'}
+              : locale === 'ar'
+                ? 'اسحب سكين اللوحة ذهابًا وإيابًا فوق الطلاء حتى يتجانس اللون'
+                : 'Drag the palette knife back and forth through the paint to blend'}
           </div>
         )}
       </div>
@@ -382,7 +393,7 @@ export function MixingSlabCanvas({
           disabled={!stats.hasPaint}
           onClick={onTossHalf}
         >
-          {locale === 'id' ? 'Buang Setengah' : 'Toss Half'}
+          {locale === 'id' ? 'Buang Setengah' : locale === 'ar' ? 'إزالة النصف' : 'Toss Half'}
         </button>
 
         <button
@@ -391,7 +402,7 @@ export function MixingSlabCanvas({
           disabled={!stats.hasPaint && dabCount === 0}
           onClick={onWipe}
         >
-          {locale === 'id' ? 'Bersihkan Palet' : 'Wipe Slab'}
+          {locale === 'id' ? 'Bersihkan Palet' : locale === 'ar' ? 'مسح اللوحة' : 'Wipe Slab'}
         </button>
       </div>
     </div>

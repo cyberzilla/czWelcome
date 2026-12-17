@@ -56,6 +56,9 @@ const EMPTY_PAINT_STATS: PaintStats = {
 const STUDIO_MIX_THRESHOLD = 85;
 const CHALLENGE_SUBMIT_THRESHOLD = 75;
 
+const pickText = (locale: Locale, en: string, id: string, ar: string) =>
+  locale === 'id' ? id : locale === 'ar' ? ar : en;
+
 function getChromeLocalArea() {
   try {
     return typeof chrome !== 'undefined' ? chrome.storage?.local : undefined;
@@ -217,9 +220,12 @@ export function ColormixingGame({ locale, onExit }: ColormixingGameProps) {
     const currentCount = squeezesCountRef.current;
     if (currentCount >= MAX_DABS) {
       setStatusNotice(
-        locale === 'id'
-          ? 'Palet penuh (maks 12 tetes). Gunakan Buang Setengah atau Bersihkan Palet.'
-          : 'Slab full (max 12 dabs). Use Toss Half or Wipe Slab.',
+        pickText(
+          locale,
+          'Slab full (max 12 dabs). Use Toss Half or Wipe Slab.',
+          'Palet penuh (maks 12 tetes). Gunakan Buang Setengah atau Bersihkan Palet.',
+          'اللوحة ممتلئة (الحد الأقصى 12 قطرة). استخدم إزالة النصف أو مسح اللوحة.',
+        ),
       );
       return;
     }
@@ -264,9 +270,12 @@ export function ColormixingGame({ locale, onExit }: ColormixingGameProps) {
     const currentCount = squeezesCountRef.current;
     if (currentCount >= MAX_DABS) {
       setStatusNotice(
-        locale === 'id'
-          ? 'Palet penuh (maks 12 tetes). Bersihkan Palet terlebih dahulu.'
-          : 'Slab full (max 12 dabs). Wipe the slab first.',
+        pickText(
+          locale,
+          'Slab full (max 12 dabs). Wipe the slab first.',
+          'Palet penuh (maks 12 tetes). Bersihkan Palet terlebih dahulu.',
+          'اللوحة ممتلئة (الحد الأقصى 12 قطرة). امسح اللوحة أولًا.',
+        ),
       );
       return;
     }
@@ -290,9 +299,12 @@ export function ColormixingGame({ locale, onExit }: ColormixingGameProps) {
     });
     setLastResult(null);
     setStatusNotice(
-      locale === 'id'
-        ? `"${name}" diteteskan ke palet. Seret pisau untuk mencampur!`
-        : `Squeezed "${name}" onto slab. Drag knife to blend!`,
+      pickText(
+        locale,
+        `Squeezed "${name}" onto slab. Drag knife to blend!`,
+        `"${name}" diteteskan ke palet. Seret pisau untuk mencampur!`,
+        `تمت إضافة "${name}" إلى اللوحة. اسحب السكين للمزج!`,
+      ),
     );
     setCommands((prev) => [
       ...prev,
@@ -320,9 +332,12 @@ export function ColormixingGame({ locale, onExit }: ColormixingGameProps) {
       return next;
     });
     setStatusNotice(
-      locale === 'id'
-        ? 'Setengah cat dibersihkan. Tambahkan pigmen lagi lalu aduk!'
-        : 'Half of the paint cleared! Add more pigment and keep blending.',
+      pickText(
+        locale,
+        'Half of the paint cleared! Add more pigment and keep blending.',
+        'Setengah cat dibersihkan. Tambahkan pigmen lagi lalu aduk!',
+        'تمت إزالة نصف الطلاء! أضف مزيدًا من اللون وواصل المزج.',
+      ),
     );
     setCommands((prev) => [...prev, { seq: ++seqRef.current, kind: 'tossHalf' }]);
   };
@@ -367,9 +382,12 @@ export function ColormixingGame({ locale, onExit }: ColormixingGameProps) {
     setSqueezes(nextSqueezes);
     setCommands(nextCmds);
     setStatusNotice(
-      locale === 'id'
-        ? 'Resep diteteskan! Seret pisau palet untuk melihat warna hasilnya.'
-        : 'Recipe squeezed onto slab! Drag the palette knife to mix.',
+      pickText(
+        locale,
+        'Recipe squeezed onto slab! Drag the palette knife to mix.',
+        'Resep diteteskan! Seret pisau palet untuk melihat warna hasilnya.',
+        'تمت إضافة الوصفة إلى اللوحة! اسحب السكين للمزج.',
+      ),
     );
   };
 
@@ -386,12 +404,18 @@ export function ColormixingGame({ locale, onExit }: ColormixingGameProps) {
     setSaveState(res.state);
     setStatusNotice(
       res.added
-        ? locale === 'id'
-          ? `Disimpan ke Buku Swatch: ${closestNamedColor.name}`
-          : `Saved to Swatch Book: ${closestNamedColor.name}`
-        : locale === 'id'
-          ? 'Warna & resep ini sudah ada di Buku Swatch.'
-          : 'This color and recipe is already in your Swatch Book.',
+        ? pickText(
+            locale,
+            `Saved to Swatch Book: ${closestNamedColor.name}`,
+            `Disimpan ke Buku Swatch: ${closestNamedColor.name}`,
+            `تم الحفظ في دفتر الألوان: ${closestNamedColor.name}`,
+          )
+        : pickText(
+            locale,
+            'This color and recipe is already in your Swatch Book.',
+            'Warna & resep ini sudah ada di Buku Swatch.',
+            'هذا اللون والوصفة محفوظان بالفعل في دفتر الألوان.',
+          ),
     );
   };
 
@@ -413,7 +437,9 @@ export function ColormixingGame({ locale, onExit }: ColormixingGameProps) {
     if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
       void navigator.clipboard.writeText(hex).catch(() => {});
     }
-    setStatusNotice(locale === 'id' ? `HEX disalin: ${hex}` : `Copied ${hex}`);
+    setStatusNotice(
+      pickText(locale, `Copied ${hex}`, `HEX disalin: ${hex}`, `تم نسخ ${hex}`),
+    );
   };
 
   const handleSwitchMode = (nextMode: 'studio' | 'challenge') => {
@@ -476,44 +502,57 @@ export function ColormixingGame({ locale, onExit }: ColormixingGameProps) {
   const handleStartRefine = () => {
     setLastResult(null);
     setStatusNotice(
-      locale === 'id'
-        ? 'Tambahkan tetesan pigmen atau Buang Setengah lalu aduk lagi untuk mendekati 3★!'
-        : 'Add more dabs or Toss Half, then drag to refine toward 3★!',
+      pickText(
+        locale,
+        'Add more dabs or Toss Half, then drag to refine toward 3★!',
+        'Tambahkan tetesan pigmen atau Buang Setengah lalu aduk lagi untuk mendekati 3★!',
+        'أضف قطرات جديدة أو أزل النصف ثم امزج للوصول إلى 3★!',
+      ),
     );
   };
 
   return (
-    <div className="cz-cm-root" aria-label={locale === 'id' ? 'Studio Pencampur Warna' : 'Color Mixing Studio'}>
+    <div
+      className="cz-cm-root"
+      aria-label={pickText(locale, 'Color Mixing Studio', 'Studio Pencampur Warna', 'استوديو مزج الألوان')}
+    >
       <header className="cz-cm-header">
         <div className="cz-cm-brand">
           <button
             type="button"
             className="cz-cm-back-btn"
             onClick={onExit}
-            aria-label={locale === 'id' ? 'Kembali ke New Tab' : 'Back to New Tab'}
+            aria-label={pickText(locale, 'Back to New Tab', 'Kembali ke New Tab', 'العودة إلى التبويب الجديد')}
           >
             <IconArrowLeft size={15} className="cz-arrow-slide-left" />
-            <span>{locale === 'id' ? 'Kembali' : 'Back'}</span>
+            <span>{pickText(locale, 'Back', 'Kembali', 'رجوع')}</span>
           </button>
           <div>
             <h1 className="cz-cm-title">Colormixing Studio</h1>
             <p className="cz-cm-subtitle">
-              {locale === 'id'
-                ? 'Teteskan pigmen dan seret pisau palet di atas kanvas'
-                : 'Squeeze real pigments & drag the palette knife across the slab'}
+              {pickText(
+                locale,
+                'Squeeze real pigments & drag the palette knife across the slab',
+                'Teteskan pigmen dan seret pisau palet di atas kanvas',
+                'أضف الألوان الحقيقية واسحب سكين اللوحة لمزجها',
+              )}
             </p>
           </div>
         </div>
 
         <div className="cz-cm-controls">
-          <div className="cz-cm-mode-tabs" role="group" aria-label={locale === 'id' ? 'Mode Permainan' : 'Game Mode'}>
+          <div
+            className="cz-cm-mode-tabs"
+            role="group"
+            aria-label={pickText(locale, 'Game Mode', 'Mode Permainan', 'وضع اللعب')}
+          >
             <button
               type="button"
               aria-pressed={mode === 'studio'}
               className={`cz-cm-tab ${mode === 'studio' ? 'is-active' : ''}`}
               onClick={() => handleSwitchMode('studio')}
             >
-              {locale === 'id' ? 'Studio Bebas' : 'Free Studio'}
+              {pickText(locale, 'Free Studio', 'Studio Bebas', 'استوديو حر')}
             </button>
             <button
               type="button"
@@ -521,7 +560,7 @@ export function ColormixingGame({ locale, onExit }: ColormixingGameProps) {
               className={`cz-cm-tab ${mode === 'challenge' ? 'is-active' : ''}`}
               onClick={() => handleSwitchMode('challenge')}
             >
-              {locale === 'id' ? 'Tantangan Warna' : 'Color Challenge'}
+              {pickText(locale, 'Color Challenge', 'Tantangan Warna', 'تحدي الألوان')}
             </button>
           </div>
 
@@ -530,12 +569,8 @@ export function ColormixingGame({ locale, onExit }: ColormixingGameProps) {
             className="cz-cm-mute-btn"
             aria-label={
               saveState.muted
-                ? locale === 'id'
-                  ? 'Nyalakan suara'
-                  : 'Unmute audio'
-                : locale === 'id'
-                  ? 'Bisukan suara'
-                  : 'Mute audio'
+                ? pickText(locale, 'Unmute audio', 'Nyalakan suara', 'تشغيل الصوت')
+                : pickText(locale, 'Mute audio', 'Bisukan suara', 'كتم الصوت')
             }
             onClick={() => setSaveState((prev) => ({ ...prev, muted: !prev.muted }))}
           >
@@ -551,10 +586,15 @@ export function ColormixingGame({ locale, onExit }: ColormixingGameProps) {
       )}
 
       <div className="cz-cm-workspace">
-        <aside className="cz-cm-panel cz-cm-tubes-panel" aria-label={locale === 'id' ? 'Tube Cat' : 'Pigment Tubes'}>
+        <aside
+          className="cz-cm-panel cz-cm-tubes-panel"
+          aria-label={pickText(locale, 'Pigment Tubes', 'Tube Cat', 'أنابيب الألوان')}
+        >
           <div className="cz-cm-panel-head">
-            <h3>{locale === 'id' ? 'Tube Pigmen' : 'Pigment Tubes'}</h3>
-            <span className="cz-cm-cap-hint">{locale === 'id' ? `Maks ${MAX_DABS}` : `Max ${MAX_DABS}`}</span>
+            <h3>{pickText(locale, 'Pigment Tubes', 'Tube Pigmen', 'أنابيب الألوان')}</h3>
+            <span className="cz-cm-cap-hint">
+              {pickText(locale, `Max ${MAX_DABS}`, `Maks ${MAX_DABS}`, `الحد ${MAX_DABS}`)}
+            </span>
           </div>
 
           <div className="cz-tube-grid">
@@ -577,7 +617,7 @@ export function ColormixingGame({ locale, onExit }: ColormixingGameProps) {
 
           {mode === 'studio' && (
             <div className="cz-inspiration-box">
-              <h4>{locale === 'id' ? 'Inspirasi Campuran' : 'Starter Prompts'}</h4>
+              <h4>{pickText(locale, 'Starter Prompts', 'Inspirasi Campuran', 'أفكار للمزج')}</h4>
               <div className="cz-inspiration-chips">
                 {INSPIRATION_PROMPTS.map((item) => (
                   <button
@@ -594,7 +634,10 @@ export function ColormixingGame({ locale, onExit }: ColormixingGameProps) {
           )}
         </aside>
 
-        <section className="cz-cm-slab-col" aria-label={locale === 'id' ? 'Area Palet' : 'Mixing Slab Workspace'}>
+        <section
+          className="cz-cm-slab-col"
+          aria-label={pickText(locale, 'Mixing Slab Workspace', 'Area Palet', 'مساحة لوحة المزج')}
+        >
           <MixingSlabCanvas
             dabCount={squeezes.length}
             commands={commands}
@@ -608,18 +651,24 @@ export function ColormixingGame({ locale, onExit }: ColormixingGameProps) {
         <aside className="cz-cm-panel cz-cm-insights-panel">
           {mode === 'studio' ? (
             <div className="cz-discovery-card">
-              <h3>{locale === 'id' ? 'Penemuan Warna' : 'Color Discovery'}</h3>
+              <h3>{pickText(locale, 'Color Discovery', 'Penemuan Warna', 'اكتشاف اللون')}</h3>
 
               {!isStudioMixed || !revealedHex || !closestNamedColor ? (
                 <div className="cz-discovery-pending">
                   <p>
                     {paintStats.hasPaint
-                      ? locale === 'id'
-                        ? `Terus seret pisau palet hingga kehalusan minimal ${STUDIO_MIX_THRESHOLD}% (${paintStats.uniformity}%).`
-                        : `Keep dragging the palette knife across the paint until smoothness reaches ${STUDIO_MIX_THRESHOLD}% (currently ${paintStats.uniformity}%).`
-                      : locale === 'id'
-                        ? 'Teteskan 2 pigmen atau lebih lalu seret pisau palet untuk menemukan nama & kode warnanya!'
-                        : 'Squeeze 2 or more pigments and drag the palette knife to reveal your custom color name & HEX!'}
+                      ? pickText(
+                          locale,
+                          `Keep dragging the palette knife across the paint until smoothness reaches ${STUDIO_MIX_THRESHOLD}% (currently ${paintStats.uniformity}%).`,
+                          `Terus seret pisau palet hingga kehalusan minimal ${STUDIO_MIX_THRESHOLD}% (${paintStats.uniformity}%).`,
+                          `واصل تحريك السكين حتى يصل التجانس إلى ${STUDIO_MIX_THRESHOLD}% (${paintStats.uniformity}% حاليًا).`,
+                        )
+                      : pickText(
+                          locale,
+                          'Squeeze 2 or more pigments and drag the palette knife to reveal your custom color name & HEX!',
+                          'Teteskan 2 pigmen atau lebih lalu seret pisau palet untuk menemukan nama & kode warnanya!',
+                          'أضف لونين أو أكثر ثم اسحب السكين لاكتشاف اسم اللون ورمز HEX!',
+                        )}
                   </p>
                 </div>
               ) : (
@@ -639,14 +688,17 @@ export function ColormixingGame({ locale, onExit }: ColormixingGameProps) {
                           className="cz-copy-inline-btn"
                           onClick={() => handleCopyHex(revealedHex)}
                         >
-                          {locale === 'id' ? 'Salin' : 'Copy'}
+                          {pickText(locale, 'Copy', 'Salin', 'نسخ')}
                         </button>
                       </div>
                     </div>
                   </div>
 
                   {!tossedSinceWipe && recipeMix && recipeMix.ratios.length > 0 && (
-                    <div className="cz-ratio-pills" aria-label={locale === 'id' ? 'Komposisi pigmen' : 'Pigment ratios'}>
+                    <div
+                      className="cz-ratio-pills"
+                      aria-label={pickText(locale, 'Pigment ratios', 'Komposisi pigmen', 'نسب الصبغات')}
+                    >
                       {recipeMix.ratios.map((r) => (
                         <span key={r.pigmentId} className="cz-ratio-pill">
                           <i style={{ backgroundColor: PIGMENTS[r.pigmentId].hex }} aria-hidden="true" />
@@ -668,7 +720,7 @@ export function ColormixingGame({ locale, onExit }: ColormixingGameProps) {
                     className="cz-save-swatch-btn"
                     onClick={handleSaveToSwatchBook}
                   >
-                    {locale === 'id' ? 'Simpan ke Buku Swatch' : 'Save to Swatch Book'}
+                    {pickText(locale, 'Save to Swatch Book', 'Simpan ke Buku Swatch', 'حفظ في دفتر الألوان')}
                   </button>
                 </div>
               )}

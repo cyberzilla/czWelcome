@@ -7,8 +7,10 @@ import { PomodoroWidget } from '../../src/newtab/widgets/PomodoroWidget';
 import { QuoteFooter } from '../../src/newtab/widgets/QuoteFooter';
 import {
   fetchQuotesFromUrl,
+  getEffectiveQuotesUrl,
   parseCustomQuotesText,
   parseQuotesPayload,
+  resolveQuotesEndpointUrl,
 } from '../../src/newtab/widgets/quotesService';
 
 describe('Focus widgets and Quotes URL/Custom Engine', () => {
@@ -16,14 +18,47 @@ describe('Focus widgets and Quotes URL/Custom Engine', () => {
     window.localStorage.clear();
   });
 
-  it('returns deterministic daily quotes per date and rotates across days', () => {
+  it('returns deterministic daily quotes across en, id, and ar locales and rotates across days', () => {
     const q1 = getDailyQuote(new Date('2026-12-17T08:00:00Z'), 'id');
     const q2 = getDailyQuote(new Date('2026-12-17T22:00:00Z'), 'id');
     const q3 = getDailyQuote(new Date('2026-12-18T08:00:00Z'), 'id');
+    const qAr = getDailyQuote(new Date('2026-12-17T08:00:00Z'), 'ar');
 
     expect(q1).toEqual(q2);
     expect(q1.text.length).toBeGreaterThan(5);
     expect(q1.text).not.toBe(q3.text);
+    expect(qAr.text).toMatch(/[\u0600-\u06FF]/);
+  });
+
+  it('resolves QuranicQuotes GitHub URL per locale (en/id/ar) and parses quotes/reference schema', async () => {
+    expect(resolveQuotesEndpointUrl('https://github.com/cyberzilla/QuranicQuotes', 'en')).toBe(
+      'https://raw.githubusercontent.com/cyberzilla/QuranicQuotes/main/en-quotes.json',
+    );
+    expect(resolveQuotesEndpointUrl('https://github.com/cyberzilla/QuranicQuotes', 'id')).toBe(
+      'https://raw.githubusercontent.com/cyberzilla/QuranicQuotes/main/id-quotes.json',
+    );
+    expect(resolveQuotesEndpointUrl('https://github.com/cyberzilla/QuranicQuotes', 'ar')).toBe(
+      'https://raw.githubusercontent.com/cyberzilla/QuranicQuotes/main/ar-quotes.json',
+    );
+    expect(getEffectiveQuotesUrl(DEFAULT_SETTINGS.quotes, 'ar')).toBe(
+      'https://raw.githubusercontent.com/cyberzilla/QuranicQuotes/main/ar-quotes.json',
+    );
+
+    const fromQuranicJson = parseQuotesPayload(
+      JSON.stringify([
+        {
+          id: '1',
+          quotes: 'Pujian yang sempurna hanya milik Allah.',
+          reference: "QS. Al-Fatihah: 2 (Tafsir As-Sa'di)",
+        },
+      ]),
+    );
+    expect(fromQuranicJson).toEqual([
+      {
+        text: 'Pujian yang sempurna hanya milik Allah.',
+        author: "QS. Al-Fatihah: 2 (Tafsir As-Sa'di)",
+      },
+    ]);
   });
 
   it('parses JSON, CSV, and plain text quotes payloads and fetches/caches remote URL', async () => {

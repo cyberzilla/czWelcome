@@ -5,6 +5,7 @@ import { createStorageAdapter } from '../../core/storage';
 import type { AppSettings, Locale, StorageAdapter } from '../../core/types';
 import {
   fetchQuotesFromUrl,
+  getEffectiveQuotesUrl,
   selectQuoteForDisplay,
 } from './quotesService';
 import type { QuoteItem } from './quotesService';
@@ -28,9 +29,11 @@ export function QuoteFooter({
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  const effectiveRemoteUrl = quotes.source === 'url' ? getEffectiveQuotesUrl(quotes, locale) : '';
+
   useEffect(() => {
     let active = true;
-    if (!quotes.enabled || quotes.source !== 'url' || !quotes.remoteUrl.trim()) {
+    if (!quotes.enabled || quotes.source !== 'url' || !effectiveRemoteUrl) {
       setLoading(false);
       setErrorMsg(null);
       return;
@@ -39,7 +42,7 @@ export function QuoteFooter({
     setLoading(true);
     setErrorMsg(null);
 
-    fetchQuotesFromUrl(quotes.remoteUrl, resolvedStorage, fetchImpl).then((res) => {
+    fetchQuotesFromUrl(effectiveRemoteUrl, resolvedStorage, fetchImpl, locale).then((res) => {
       if (!active) return;
       setLoading(false);
       if (res.ok) {
@@ -54,11 +57,16 @@ export function QuoteFooter({
     return () => {
       active = false;
     };
-  }, [quotes.enabled, quotes.source, quotes.remoteUrl, resolvedStorage, fetchImpl, locale]);
+  }, [quotes.enabled, quotes.source, effectiveRemoteUrl, resolvedStorage, fetchImpl, locale]);
 
   if (!quotes.enabled) return null;
 
-  const activeQuote = selectQuoteForDisplay(quotes, remoteQuotes, locale, offset);
+  const activeQuote = selectQuoteForDisplay(
+    quotes.source === 'url' && effectiveRemoteUrl ? { ...quotes, remoteUrl: effectiveRemoteUrl } : quotes,
+    remoteQuotes,
+    locale,
+    offset,
+  );
 
   if (!activeQuote) {
     return (
@@ -79,19 +87,27 @@ export function QuoteFooter({
       }}
     >
       <blockquote className="cz-quote-footer">
-        <span data-testid="quote-text">“{activeQuote.text}”</span>
-        {quotes.showAuthor && activeQuote.author && (
-          <cite className="cz-quote-author">{activeQuote.author}</cite>
-        )}
-        <button
-          type="button"
-          className="cz-quote-next"
-          onClick={() => setOffset((o) => o + 1)}
-          aria-label={t(locale, 'quotes.next')}
-          title={t(locale, 'quotes.next')}
-        >
-          <IconRefresh size={14} className="cz-quote-refresh-icon" />
-        </button>
+        <span className="cz-quote-body" data-testid="quote-text" dir={locale === 'ar' ? 'rtl' : 'ltr'}>
+          “{activeQuote.text}”
+        </span>
+        {(quotes.showAuthor && activeQuote.author) || quotes.source !== 'custom' || activeQuote ? (
+          <div className="cz-quote-meta">
+            {quotes.showAuthor && activeQuote.author && (
+              <cite className="cz-quote-author" dir={locale === 'ar' ? 'rtl' : 'ltr'}>
+                {activeQuote.author}
+              </cite>
+            )}
+            <button
+              type="button"
+              className="cz-quote-next"
+              onClick={() => setOffset((o) => o + 1)}
+              aria-label={t(locale, 'quotes.next')}
+              title={t(locale, 'quotes.next')}
+            >
+              <IconRefresh size={14} className="cz-quote-refresh-icon" />
+            </button>
+          </div>
+        ) : null}
       </blockquote>
       {loading && (
         <p className="cz-quote-status" role="status">

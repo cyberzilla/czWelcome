@@ -1,5 +1,6 @@
 import { detectDefaultLocale } from './i18n';
 import { resolveFaviconHref } from '../newtab/tabAppearance';
+import { DEFAULT_QUOTES_URL } from './types';
 import type { AppSettings, ChromeStorageArea, StorageAdapter } from './types';
 
 export const SETTINGS_STORAGE_KEY = 'czw_settings_v2';
@@ -94,9 +95,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   },
   quotes: {
     enabled: true,
-    source: 'curated',
+    source: 'url',
     customQuotesText: '',
-    remoteUrl: '',
+    remoteUrl: DEFAULT_QUOTES_URL,
     rotation: 'day',
     showAuthor: true,
   },
@@ -154,7 +155,7 @@ export function isValidHexColor(raw: string): boolean {
 
 export function isValidSettings(value: unknown): value is AppSettings {
   if (!isObject(value) || value.version !== 2) return false;
-  if (value.locale !== 'id' && value.locale !== 'en') return false;
+  if (value.locale !== 'id' && value.locale !== 'en' && value.locale !== 'ar') return false;
   if (value.themeMode !== 'auto' && value.themeMode !== 'light' && value.themeMode !== 'dark') {
     return false;
   }
@@ -351,7 +352,10 @@ export function migrateSettings(raw: unknown): AppSettings {
 
     const candidate: AppSettings = {
       ...DEFAULT_SETTINGS,
-      locale: raw.locale === 'id' || raw.locale === 'en' ? raw.locale : DEFAULT_SETTINGS.locale,
+      locale:
+        raw.locale === 'id' || raw.locale === 'en' || raw.locale === 'ar'
+          ? raw.locale
+          : DEFAULT_SETTINGS.locale,
       themeMode:
         raw.themeMode === 'auto' || raw.themeMode === 'light' || raw.themeMode === 'dark'
           ? raw.themeMode
@@ -522,6 +526,7 @@ export function syncPaintSnapshot(settings: AppSettings): void {
     if (typeof window === 'undefined' || !window.localStorage) return;
     const presetBg = PRESET_GRADIENTS[settings.background.presetId] ?? PRESET_GRADIENTS['ocean-calm'];
     const snapshot = {
+      locale: settings.locale,
       themeMode: settings.themeMode,
       presetId: settings.background.presetId,
       presetBg,

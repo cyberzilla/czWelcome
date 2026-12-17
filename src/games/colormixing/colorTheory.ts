@@ -4,6 +4,9 @@ import type { MixResult } from './pigmentEngine';
 
 export type ColorRoleKind = 'pure' | 'tint' | 'shade' | 'secondary' | 'complex';
 
+const pickText = (locale: Locale, en: string, id: string, ar: string) =>
+  locale === 'id' ? id : locale === 'ar' ? ar : en;
+
 export function analyzeColorEducation(
   mix: MixResult,
   locale: Locale,
@@ -32,39 +35,49 @@ export function analyzeColorEducation(
 
   if (mix.ratios.length === 1) {
     roleKind = 'pure';
-    roleLabel = locale === 'id' ? 'Pigmen Murni' : 'Pure Pigment';
-    lesson =
-      locale === 'id'
-        ? 'Satu pigmen murni memantulkan spektrum warnanya tanpa bercampur. Coba tambahkan warna lain untuk melihat reaksi subtraktif!'
-        : 'A single pure pigment reflects its own spectrum cleanly. Try adding a second tube to see subtractive mixing in action!';
+    roleLabel = pickText(locale, 'Pure Pigment', 'Pigmen Murni', 'صبغة نقية');
+    lesson = pickText(
+      locale,
+      'A single pure pigment reflects its own spectrum cleanly. Try adding a second tube to see subtractive mixing in action!',
+      'Satu pigmen murni memantulkan spektrum warnanya tanpa bercampur. Coba tambahkan warna lain untuk melihat reaksi subtraktif!',
+      'تعكس الصبغة النقية طيفها اللوني بوضوح. جرّب إضافة لون آخر لمشاهدة المزج الطرحي للألوان!',
+    );
   } else if (hasWhite && !hasBlack && chromaticCount <= 1) {
     roleKind = 'tint';
-    roleLabel = locale === 'id' ? 'Tint (Warna Cerah)' : 'Tint (Lighter Value)';
-    lesson =
-      locale === 'id'
-        ? 'Putih Titanium memantulkan cahaya ke segala arah sehingga membuat warna asli terlihat lebih lembut dan pastel (disebut Tint).'
-        : 'Titanium White scatters extra light back to your eyes, turning rich paint into a softer pastel version called a Tint.';
+    roleLabel = pickText(locale, 'Tint (Lighter Value)', 'Tint (Warna Cerah)', 'تفتيح (درجة فاتحة)');
+    lesson = pickText(
+      locale,
+      'Titanium White scatters extra light back to your eyes, turning rich paint into a softer pastel version called a Tint.',
+      'Putih Titanium memantulkan cahaya ke segala arah sehingga membuat warna asli terlihat lebih lembut dan pastel (disebut Tint).',
+      'يعكس الأبيض التيتانيوم الضوء بكثافة ليحوّل اللون القوي إلى درجة باستيل ناعمة.',
+    );
   } else if (hasBlack && !hasWhite && chromaticCount <= 1) {
     roleKind = 'shade';
-    roleLabel = locale === 'id' ? 'Shade (Warna Gelap)' : 'Shade (Darker Value)';
-    lesson =
-      locale === 'id'
-        ? 'Hitam Mars menyerap lebih banyak cahaya sehingga warna menjadi lebih dalam dan teduh (disebut Shade).'
-        : 'Mars Black absorbs incoming light across all wavelengths, deepening a color into a richer Shade.';
+    roleLabel = pickText(locale, 'Shade (Darker Value)', 'Shade (Warna Gelap)', 'تعتيم (درجة داكنة)');
+    lesson = pickText(
+      locale,
+      'Mars Black absorbs incoming light across all wavelengths, deepening a color into a richer Shade.',
+      'Hitam Mars menyerap lebih banyak cahaya sehingga warna menjadi lebih dalam dan teduh (disebut Shade).',
+      'يمتص الأسود معظم الضوء الساقط فيمنح اللون عمقًا ودرجة داكنة غنية.',
+    );
   } else if (chromaticCount === 2) {
     roleKind = 'secondary';
-    roleLabel = locale === 'id' ? 'Campuran Sekunder' : 'Secondary / Blend';
-    lesson =
-      locale === 'id'
-        ? 'Pigmen bekerja dengan cara menyerap (subtraktif) panjang gelombang cahaya. Setiap pigmen menahan warna tertentu dan memantulkan sisanya!'
-        : 'Real paint mixes subtractively: each pigment absorbs part of the light spectrum, and only the wavelengths both reflect reach your eyes!';
+    roleLabel = pickText(locale, 'Secondary / Blend', 'Campuran Sekunder', 'لون ثانوي / مزيج');
+    lesson = pickText(
+      locale,
+      'Real paint mixes subtractively: each pigment absorbs part of the light spectrum, and only the wavelengths both reflect reach your eyes!',
+      'Pigmen bekerja dengan cara menyerap (subtraktif) panjang gelombang cahaya. Setiap pigmen menahan warna tertentu dan memantulkan sisanya!',
+      'تمتزج الألوان الحقيقية طرحيًا؛ كل صبغة تمتص جزءًا من الضوء ولا ينعكس لعينك إلا الطيف المشترك!',
+    );
   } else {
     roleKind = 'complex';
-    roleLabel = locale === 'id' ? 'Campuran Kompleks / Nada Bumi' : 'Complex / Muted Harmony';
-    lesson =
-      locale === 'id'
-        ? 'Mencampur tiga warna atau lebih membuat banyak cahaya terserap, menghasilkan nada alami yang tenang seperti warna tanah dan daun.'
-        : 'Blending three or more pigments absorbs more wavelengths at once, creating natural, earthy, and muted harmonies.';
+    roleLabel = pickText(locale, 'Complex / Muted Harmony', 'Campuran Kompleks / Nada Bumi', 'مزيج مركب / ألوان ترابية');
+    lesson = pickText(
+      locale,
+      'Blending three or more pigments absorbs more wavelengths at once, creating natural, earthy, and muted harmonies.',
+      'Mencampur tiga warna atau lebih membuat banyak cahaya terserap, menghasilkan nada alami yang tenang seperti warna tanah dan daun.',
+      'مزج ثلاث صبغات أو أكثر يمتص أطوالًا موجية أكثر فينتج درجات طبيعية هادئة وترابية.',
+    );
   }
 
   return { temperature, roleKind, roleLabel, lesson };
@@ -84,32 +97,50 @@ export function generateChallengeHint(
 
   if (Math.abs(dL) >= Math.max(Math.abs(da), Math.abs(db), 0.06)) {
     if (dL > 0) {
-      return locale === 'id'
-        ? 'Terlalu gelap! Coba tambahkan Putih Titanium atau kurangi warna gelap.'
-        : 'Too dark! Try adding Titanium White to lift the lightness.';
+      return pickText(
+        locale,
+        'Too dark! Try adding Titanium White to lift the lightness.',
+        'Terlalu gelap! Coba tambahkan Putih Titanium atau kurangi warna gelap.',
+        'داكن جدًا! جرّب إضافة الأبيض التيتانيوم لرفع الإضاءة.',
+      );
     }
-    return locale === 'id'
-      ? 'Terlalu terang! Tambahkan sedikit Hitam Mars atau warna yang lebih pekat.'
-      : 'Too light! Deepen it with a touch more pigment or Mars Black.';
+    return pickText(
+      locale,
+      'Too light! Deepen it with a touch more pigment or Mars Black.',
+      'Terlalu terang! Tambahkan sedikit Hitam Mars atau warna yang lebih pekat.',
+      'فاتح جدًا! عمّق اللون بقطرة إضافية من الصبغة أو الأسود.',
+    );
   }
 
   if (Math.abs(da) >= Math.abs(db)) {
     if (da > 0) {
-      return locale === 'id'
-        ? 'Masih kurang hangat kemerahan, coba tambah Merah Karmin atau Magenta.'
-        : 'Needs a warmer red/magenta push. Try Crimson Red or Magenta Rose.';
+      return pickText(
+        locale,
+        'Needs a warmer red/magenta push. Try Crimson Red or Magenta Rose.',
+        'Masih kurang hangat kemerahan, coba tambah Merah Karmin atau Magenta.',
+        'يحتاج دفعة أكثر دفئًا نحو الأحمر أو الأرجواني.',
+      );
     }
-    return locale === 'id'
-      ? 'Terlalu kemerahan. Seimbangkan dengan Biru atau Kuning untuk menarik ke arah hijau.'
-      : 'Too red/warm. Shift cooler toward green by adding Cyan or Yellow + Blue.';
+    return pickText(
+      locale,
+      'Too red/warm. Shift cooler toward green by adding Cyan or Yellow + Blue.',
+      'Terlalu kemerahan. Seimbangkan dengan Biru atau Kuning untuk menarik ke arah hijau.',
+      'مائل للحمرة! أضف السماوي أو الأصفر مع الأزرق ليصبح أكثر برودة.',
+    );
   }
 
   if (db > 0) {
-    return locale === 'id'
-      ? 'Butuh lebih banyak unsur hangat kekuningan. Tambah Kuning Kadmium atau Cokelat Sienna.'
-      : 'Needs more sunny yellow warmth. Try adding Cadmium Yellow or Burnt Sienna.';
+    return pickText(
+      locale,
+      'Needs more sunny yellow warmth. Try adding Cadmium Yellow or Burnt Sienna.',
+      'Butuh lebih banyak unsur hangat kekuningan. Tambah Kuning Kadmium atau Cokelat Sienna.',
+      'يحتاج مزيدًا من الدفء الأصفر؛ جرّب الأصفر الكادميوم أو السيينا.',
+    );
   }
-  return locale === 'id'
-    ? 'Terlalu kekuningan. Tambahkan Biru Kobalt atau Biru Sian untuk menyejukkan warna.'
-    : 'Too yellow. Add Cobalt Blue or Cerulean Cyan to shift cooler.';
+  return pickText(
+    locale,
+    'Too yellow. Add Cobalt Blue or Cerulean Cyan to shift cooler.',
+    'Terlalu kekuningan. Tambahkan Biru Kobalt atau Biru Sian untuk menyejukkan warna.',
+    'مائل للاصفرار؛ أضف الأزرق الكوبالت أو السماوي لتبريد الدرجة.',
+  );
 }

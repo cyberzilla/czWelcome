@@ -113,6 +113,7 @@ export function App() {
   useEffect(() => {
     const root = document.documentElement;
     root.lang = settings.locale;
+    root.dir = settings.locale === 'ar' ? 'rtl' : 'ltr';
     root.dataset.theme = effectiveTheme;
     root.style.setProperty('--cz-accent', settings.appearance.accentColor);
     root.style.setProperty('--cz-focus-ring', effectiveTheme === 'light' ? '#0f766e' : '#fbbf24');

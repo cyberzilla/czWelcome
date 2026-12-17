@@ -124,14 +124,16 @@ export function SettingsDrawer({
   };
 
   const handleCitySearch = async () => {
-    setCityStatus(loc === 'id' ? 'Mencari kota...' : 'Searching cities...');
+    setCityStatus(loc === 'id' ? 'Mencari kota...' : loc === 'ar' ? 'جارٍ البحث عن المدينة...' : 'Searching cities...');
     const results = await searchCities(cityQuery);
     setCityResults(results);
     setCityStatus(
       results.length === 0
         ? loc === 'id'
           ? 'Kota tidak ditemukan.'
-          : 'No matching cities found.'
+          : loc === 'ar'
+            ? 'لم يتم العثور على مدن مطابقة.'
+            : 'No matching cities found.'
         : null,
     );
   };
@@ -140,9 +142,14 @@ export function SettingsDrawer({
     setQuoteTesting(true);
     setQuoteTestMsg({
       kind: 'ok',
-      text: loc === 'id' ? 'Memuat kutipan...' : 'Loading quotes...',
+      text: loc === 'id' ? 'Memuat kutipan...' : loc === 'ar' ? 'جارٍ تحميل الاقتباسات...' : 'Loading quotes...',
     });
-    const res = await fetchQuotesFromUrl(settings.quotes.remoteUrl, createStorageAdapter());
+    const res = await fetchQuotesFromUrl(
+      settings.quotes.remoteUrl,
+      createStorageAdapter(),
+      undefined,
+      loc,
+    );
     setQuoteTesting(false);
     if (res.ok) {
       setQuoteTestMsg({
@@ -150,12 +157,19 @@ export function SettingsDrawer({
         text:
           loc === 'id'
             ? `Berhasil memuat ${res.quotes.length} kutipan.`
-            : `Loaded ${res.quotes.length} quotes.`,
+            : loc === 'ar'
+              ? `تم تحميل ${res.quotes.length} اقتباسًا بنجاح.`
+              : `Loaded ${res.quotes.length} quotes.`,
       });
     } else {
       setQuoteTestMsg({
         kind: 'err',
-        text: loc === 'id' ? 'Gagal memuat URL kutipan.' : res.error,
+        text:
+          loc === 'id'
+            ? 'Gagal memuat URL kutipan.'
+            : loc === 'ar'
+              ? 'تعذر تحميل الاقتباسات من الرابط.'
+              : res.error,
       });
     }
   };
@@ -208,7 +222,7 @@ export function SettingsDrawer({
           <div className="cz-drawer-heading">
             <h2>{t(loc, 'settings.title')}</h2>
             <span className="cz-drawer-subtitle">
-              {loc === 'id' ? 'Kustomisasi real-time' : 'Live customization'}
+              {loc === 'id' ? 'Kustomisasi real-time' : loc === 'ar' ? 'تخصيص فوري' : 'Live customization'}
             </span>
           </div>
           <button
@@ -353,9 +367,9 @@ export function SettingsDrawer({
                     }))
                   }
                 >
-                  <option value="top">{loc === 'id' ? 'Atas' : 'Top'}</option>
-                  <option value="center">{loc === 'id' ? 'Tengah' : 'Center'}</option>
-                  <option value="bottom">{loc === 'id' ? 'Bawah' : 'Bottom'}</option>
+                  <option value="top">{loc === 'id' ? 'Atas' : loc === 'ar' ? 'أعلى' : 'Top'}</option>
+                  <option value="center">{loc === 'id' ? 'Tengah' : loc === 'ar' ? 'وسط' : 'Center'}</option>
+                  <option value="bottom">{loc === 'id' ? 'Bawah' : loc === 'ar' ? 'أسفل' : 'Bottom'}</option>
                 </select>
               </label>
 
@@ -454,10 +468,10 @@ export function SettingsDrawer({
                         }))
                       }
                     >
-                      <option value="tab">{loc === 'id' ? 'Setiap tab baru' : 'Every new tab'}</option>
-                      <option value="hour">{loc === 'id' ? 'Setiap jam' : 'Hourly'}</option>
-                      <option value="day">{loc === 'id' ? 'Setiap hari' : 'Daily'}</option>
-                      <option value="pause">{loc === 'id' ? 'Tetap' : 'Paused'}</option>
+                      <option value="tab">{loc === 'id' ? 'Setiap tab baru' : loc === 'ar' ? 'كل تبويب جديد' : 'Every new tab'}</option>
+                      <option value="hour">{loc === 'id' ? 'Setiap jam' : loc === 'ar' ? 'كل ساعة' : 'Hourly'}</option>
+                      <option value="day">{loc === 'id' ? 'Setiap hari' : loc === 'ar' ? 'يوميًا' : 'Daily'}</option>
+                      <option value="pause">{loc === 'id' ? 'Tetap' : loc === 'ar' ? 'ثابت' : 'Paused'}</option>
                     </select>
                   </label>
 
@@ -802,9 +816,9 @@ export function SettingsDrawer({
                     }))
                   }
                 >
-                  <option value="full">{loc === 'id' ? 'Lengkap' : 'Full'}</option>
-                  <option value="short">{loc === 'id' ? 'Ringkas' : 'Short'}</option>
-                  <option value="numeric">{loc === 'id' ? 'Angka' : 'Numeric'}</option>
+                  <option value="full">{loc === 'id' ? 'Lengkap' : loc === 'ar' ? 'كامل' : 'Full'}</option>
+                  <option value="short">{loc === 'id' ? 'Ringkas' : loc === 'ar' ? 'مختصر' : 'Short'}</option>
+                  <option value="numeric">{loc === 'id' ? 'Angka' : loc === 'ar' ? 'رقمي' : 'Numeric'}</option>
                 </select>
               </label>
 
@@ -945,7 +959,7 @@ export function SettingsDrawer({
                       {eng.label}
                     </option>
                   ))}
-                  <option value="custom">{loc === 'id' ? 'Kustom' : 'Custom'}</option>
+                  <option value="custom">{loc === 'id' ? 'Kustom' : loc === 'ar' ? 'مخصص' : 'Custom'}</option>
                 </select>
               </label>
 
@@ -1174,7 +1188,7 @@ export function SettingsDrawer({
                           quotes: { ...p.quotes, remoteUrl: e.target.value },
                         }))
                       }
-                      placeholder="https://example.com/quotes.json"
+                      placeholder="https://github.com/cyberzilla/QuranicQuotes"
                     />
                   </label>
                   <button
@@ -1204,9 +1218,9 @@ export function SettingsDrawer({
                     }))
                   }
                 >
-                  <option value="tab">{loc === 'id' ? 'Setiap tab baru' : 'Every new tab'}</option>
-                  <option value="hour">{loc === 'id' ? 'Setiap jam' : 'Hourly'}</option>
-                  <option value="day">{loc === 'id' ? 'Setiap hari' : 'Daily'}</option>
+                  <option value="tab">{loc === 'id' ? 'Setiap tab baru' : loc === 'ar' ? 'كل تبويب جديد' : 'Every new tab'}</option>
+                  <option value="hour">{loc === 'id' ? 'Setiap jam' : loc === 'ar' ? 'كل ساعة' : 'Hourly'}</option>
+                  <option value="day">{loc === 'id' ? 'Setiap hari' : loc === 'ar' ? 'يوميًا' : 'Daily'}</option>
                 </select>
               </label>
 
@@ -1335,6 +1349,7 @@ export function SettingsDrawer({
                 >
                   <option value="id">Bahasa Indonesia</option>
                   <option value="en">English</option>
+                  <option value="ar">العربية</option>
                 </select>
               </label>
 
@@ -1366,8 +1381,8 @@ export function SettingsDrawer({
                     }))
                   }
                 >
-                  <option value="bottom-left">{loc === 'id' ? 'Kiri Bawah' : 'Bottom Left'}</option>
-                  <option value="bottom-right">{loc === 'id' ? 'Kanan Bawah' : 'Bottom Right'}</option>
+                  <option value="bottom-left">{loc === 'id' ? 'Kiri Bawah' : loc === 'ar' ? 'أسفل اليسار' : 'Bottom Left'}</option>
+                  <option value="bottom-right">{loc === 'id' ? 'Kanan Bawah' : loc === 'ar' ? 'أسفل اليمين' : 'Bottom Right'}</option>
                 </select>
               </label>
 

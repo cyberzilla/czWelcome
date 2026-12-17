@@ -63,7 +63,7 @@ function formatDigitalTime(date: Date, hour24: boolean, showSeconds: boolean): {
 }
 
 function formatLocalizedDate(date: Date, format: AppSettings['clock']['dateFormat'], locale: Locale): string {
-  const loc = locale === 'id' ? 'id-ID' : 'en-US';
+  const loc = locale === 'id' ? 'id-ID' : locale === 'ar' ? 'ar-EG-u-nu-latn' : 'en-US';
   if (format === 'numeric') {
     return date.toLocaleDateString(loc, { year: 'numeric', month: '2-digit', day: '2-digit' });
   }
@@ -258,7 +258,7 @@ export function ClockGreeting({ clock, locale, now }: ClockGreetingProps) {
   return (
     <section
       className="cz-clock-section cz-enter-1"
-      aria-label={locale === 'id' ? 'Jam dan sapaan' : 'Clock and greeting'}
+      aria-label={locale === 'id' ? 'Jam dan sapaan' : locale === 'ar' ? 'الساعة والتحية' : 'Clock and greeting'}
     >
       {clock.enabled && (
         clock.style === 'analog' ? (
@@ -268,7 +268,7 @@ export function ClockGreeting({ clock, locale, now }: ClockGreetingProps) {
             width="168"
             height="168"
             role="img"
-            aria-label={locale === 'id' ? 'Jam analog' : 'Analog clock'}
+            aria-label={locale === 'id' ? 'Jam analog' : locale === 'ar' ? 'ساعة عقارب' : 'Analog clock'}
           >
             {/* Slender outer bezel with fully transparent interior */}
             <circle

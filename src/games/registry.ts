@@ -6,10 +6,12 @@ export const GAME_REGISTRY: EducationalGameManifest[] = [
     title: {
       en: 'Colormixing Lab',
       id: 'Lab Campur Warna',
+      ar: 'مختبر مزج الألوان',
     },
     subtitle: {
       en: 'Stir real paints on a palette slab, discover color names, and beat matching challenges.',
       id: 'Aduk cat asli di atas palet, temukan nama warna, dan selesaikan tantangan mencocokkan warna.',
+      ar: 'امزج الألوان على اللوحة، اكتشف أسماء الدرجات، وتجاوز تحديات مطابقة الألوان.',
     },
     ageRange: '6–14',
     category: 'art',

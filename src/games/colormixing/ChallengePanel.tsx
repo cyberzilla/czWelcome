@@ -19,10 +19,13 @@ export interface ChallengePanelProps {
 }
 
 const TIER_LABELS: Record<ChallengeTier, Record<Locale, string>> = {
-  explorer: { en: 'Explorer (6–8)', id: 'Explorer (6–8 th)' },
-  artist: { en: 'Artist (9–11)', id: 'Artist (9–11 th)' },
-  alchemist: { en: 'Alchemist (12–14)', id: 'Alchemist (12–14 th)' },
+  explorer: { en: 'Explorer (6–8)', id: 'Explorer (6–8 th)', ar: 'مستكشف (6–8)' },
+  artist: { en: 'Artist (9–11)', id: 'Artist (9–11 th)', ar: 'فنان (9–11)' },
+  alchemist: { en: 'Alchemist (12–14)', id: 'Alchemist (12–14 th)', ar: 'خبير (12–14)' },
 };
+
+const pickText = (locale: Locale, en: string, id: string, ar: string) =>
+  locale === 'id' ? id : locale === 'ar' ? ar : en;
 
 export function ChallengePanel({
   locale,
@@ -42,7 +45,7 @@ export function ChallengePanel({
   const totalStars = Object.values(stats.starsByChallenge).reduce((a, b) => a + b, 0);
 
   return (
-    <section className="cz-challenge-panel" aria-label="Color Match Challenge">
+    <section className="cz-challenge-panel" aria-label={pickText(locale, 'Color Match Challenge', 'Tantangan Cocokkan Warna', 'تحدي مطابقة الألوان')}>
       <div className="cz-tier-tabs">
         {(['explorer', 'artist', 'alchemist'] as const).map((tKey) => (
           <button
@@ -59,7 +62,7 @@ export function ChallengePanel({
       <div className="cz-challenge-stats-row">
         <span>★ {totalStars}</span>
         <span>
-          {locale === 'id' ? 'Beruntun:' : 'Streak:'} {stats.streakByTier[tier]}
+          {pickText(locale, 'Streak:', 'Beruntun:', 'السلسلة:')} {stats.streakByTier[tier]}
         </span>
       </div>
 
@@ -86,7 +89,7 @@ export function ChallengePanel({
           className="cz-target-swatch"
           style={{ backgroundColor: challenge.targetHex }}
           role="img"
-          aria-label={locale === 'id' ? 'Warna target' : 'Target color'}
+          aria-label={pickText(locale, 'Target color', 'Warna target', 'اللون المطلوب')}
         />
         <div className="cz-target-info">
           <h4>{challenge.title[locale]}</h4>
@@ -94,7 +97,7 @@ export function ChallengePanel({
           <small>{challenge.starterHint[locale]}</small>
           {bestStars > 0 && (
             <span className="cz-best-stars">
-              {locale === 'id' ? 'Terbaik:' : 'Best:'} {'★'.repeat(bestStars)}
+              {pickText(locale, 'Best:', 'Terbaik:', 'الأفضل:')} {'★'.repeat(bestStars)}
             </span>
           )}
         </div>
@@ -106,7 +109,7 @@ export function ChallengePanel({
         disabled={!canSubmit}
         onClick={onCheckMix}
       >
-        {locale === 'id' ? 'Periksa Campuran! (Check My Mix!)' : 'Check My Mix!'}
+        {pickText(locale, 'Check My Mix!', 'Periksa Campuran! (Check My Mix!)', 'افحص المزيج!')}
       </button>
 
       {lastResult && (
@@ -116,9 +119,12 @@ export function ChallengePanel({
             <span>
               {lastResult.passed
                 ? `${'★'.repeat(lastResult.stars)}${'☆'.repeat(3 - lastResult.stars)}`
-                : locale === 'id'
-                  ? 'Belum pas, coba lagi!'
-                  : 'Not quite yet, adjust and try again!'}
+                : pickText(
+                    locale,
+                    'Not quite yet, adjust and try again!',
+                    'Belum pas, coba lagi!',
+                    'ليس مطابقًا بعد، عدّل المزيج وحاول مرة أخرى!',
+                  )}
             </span>
           </div>
 
@@ -128,11 +134,16 @@ export function ChallengePanel({
             <div className="cz-eval-actions">
               {lastResult.stars < 3 && (
                 <button type="button" className="cz-btn-secondary" onClick={onStartRefine}>
-                  {locale === 'id' ? 'Sempurnakan ke 3★ (Refine for 3★)' : 'Refine for 3★'}
+                  {pickText(
+                    locale,
+                    'Refine for 3★',
+                    'Sempurnakan ke 3★ (Refine for 3★)',
+                    'حسّن للحصول على 3★',
+                  )}
                 </button>
               )}
               <button type="button" className="cz-btn-primary" onClick={onNextChallenge}>
-                <span>{locale === 'id' ? 'Tantangan Berikutnya' : 'Next Challenge'}</span>
+                <span>{pickText(locale, 'Next Challenge', 'Tantangan Berikutnya', 'التحدي التالي')}</span>
                 <IconArrowRight size={15} className="cz-arrow-slide-right" />
               </button>
             </div>

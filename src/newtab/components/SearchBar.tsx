@@ -76,7 +76,7 @@ export function SearchBar({
           </option>
         ))}
         {search.customUrlTemplate.trim() && (
-          <option value="custom">{locale === 'id' ? 'Kustom' : 'Custom'}</option>
+          <option value="custom">{locale === 'id' ? 'Kustom' : locale === 'ar' ? 'مخصص' : 'Custom'}</option>
         )}
       </select>
       <input
@@ -94,7 +94,7 @@ export function SearchBar({
       <button
         type="submit"
         className="cz-search-submit"
-        aria-label={locale === 'id' ? 'Cari' : 'Search'}
+        aria-label={locale === 'id' ? 'Cari' : locale === 'ar' ? 'بحث' : 'Search'}
       >
         <IconSearch size={17} />
       </button>

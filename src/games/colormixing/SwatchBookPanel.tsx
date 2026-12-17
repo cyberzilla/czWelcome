@@ -16,6 +16,9 @@ export interface SwatchBookPanelProps {
   onCopyHex: (hex: string) => void;
 }
 
+const pickText = (locale: Locale, en: string, id: string, ar: string) =>
+  locale === 'id' ? id : locale === 'ar' ? ar : en;
+
 export function SwatchBookPanel({
   locale,
   swatches,
@@ -37,27 +40,30 @@ export function SwatchBookPanel({
   });
 
   return (
-    <section className="cz-swatch-book" aria-label={locale === 'id' ? 'Buku Koleksi Warna' : 'My Swatch Book'}>
+    <section
+      className="cz-swatch-book"
+      aria-label={pickText(locale, 'My Swatch Book', 'Buku Koleksi Warna', 'دفتر الألوان')}
+    >
       <div className="cz-swatch-book-head">
         <h3>
-          {locale === 'id' ? 'Buku Koleksi Warna' : 'My Swatch Book'} ({swatches.length})
+          {pickText(locale, 'My Swatch Book', 'Buku Koleksi Warna', 'دفتر الألوان')} ({swatches.length})
         </h3>
         <div className="cz-swatch-filters">
           <select
-            aria-label={locale === 'id' ? 'Urutkan warna' : 'Sort swatches'}
+            aria-label={pickText(locale, 'Sort swatches', 'Urutkan warna', 'ترتيب الألوان')}
             value={sortBy}
             onChange={(e) => setSortBy(e.target.value as 'newest' | 'hue')}
           >
-            <option value="newest">{locale === 'id' ? 'Terbaru' : 'Newest'}</option>
-            <option value="hue">{locale === 'id' ? 'Urutan Warna (Hue)' : 'Hue'}</option>
+            <option value="newest">{pickText(locale, 'Newest', 'Terbaru', 'الأحدث')}</option>
+            <option value="hue">{pickText(locale, 'Hue', 'Urutan Warna (Hue)', 'حسب التدرج')}</option>
           </select>
 
           <select
-            aria-label={locale === 'id' ? 'Filter palet' : 'Filter palette'}
+            aria-label={pickText(locale, 'Filter palette', 'Filter palet', 'تصفية اللوحة')}
             value={paletteFilter}
             onChange={(e) => setPaletteFilter(e.target.value)}
           >
-            <option value="All">{locale === 'id' ? 'Semua' : 'All'}</option>
+            <option value="All">{pickText(locale, 'All', 'Semua', 'الكل')}</option>
             {palettes.map((p) => (
               <option key={p} value={p}>
                 {p}
@@ -71,16 +77,19 @@ export function SwatchBookPanel({
             aria-pressed={onlyFavorites}
             onClick={() => setOnlyFavorites((v) => !v)}
           >
-            ★ {locale === 'id' ? 'Favorit' : 'Favorites'}
+            ★ {pickText(locale, 'Favorites', 'Favorit', 'المفضلة')}
           </button>
         </div>
       </div>
 
       {visibleSwatches.length === 0 ? (
         <p className="cz-swatch-empty">
-          {locale === 'id'
-            ? 'Belum ada warna tersimpan. Campur cat lalu tekan "Simpan ke Buku Swatch"!'
-            : 'No saved swatches yet. Mix paint and click "Save to Swatch Book"!'}
+          {pickText(
+            locale,
+            'No saved swatches yet. Mix paint and click "Save to Swatch Book"!',
+            'Belum ada warna tersimpan. Campur cat lalu tekan "Simpan ke Buku Swatch"!',
+            'لا توجد ألوان محفوظة بعد. امزج لونًا واضغط "حفظ في دفتر الألوان"!',
+          )}
         </p>
       ) : (
         <div className="cz-swatch-grid">
@@ -91,12 +100,18 @@ export function SwatchBookPanel({
                 className="cz-swatch-color"
                 style={{ backgroundColor: swatch.hex }}
                 onClick={() => onLoadRecipe(swatch.recipe)}
-                aria-label={
-                  locale === 'id'
-                    ? `Muat resep ${swatch.name} ke palet`
-                    : `Load ${swatch.name} recipe onto slab`
-                }
-                title={locale === 'id' ? 'Muat resep warna ini ke palet' : 'Load recipe onto slab'}
+                aria-label={pickText(
+                  locale,
+                  `Load ${swatch.name} recipe onto slab`,
+                  `Muat resep ${swatch.name} ke palet`,
+                  `تحميل وصفة ${swatch.name} إلى اللوحة`,
+                )}
+                title={pickText(
+                  locale,
+                  'Load recipe onto slab',
+                  'Muat resep warna ini ke palet',
+                  'تحميل الوصفة إلى اللوحة',
+                )}
               />
               <div className="cz-swatch-meta">
                 <strong>{swatch.name}</strong>
@@ -113,20 +128,25 @@ export function SwatchBookPanel({
                   type="button"
                   className="cz-swatch-use-btn"
                   onClick={() => onUseAsPaint(swatch.hex, swatch.name)}
-                  title={locale === 'id' ? 'Tambahkan warna ini ke palet' : 'Squeeze onto mixing slab'}
+                  title={pickText(
+                    locale,
+                    'Squeeze onto mixing slab',
+                    'Tambahkan warna ini ke palet',
+                    'أضف هذا اللون إلى اللوحة',
+                  )}
                 >
-                  {locale === 'id' ? 'Pakai Cat' : 'Use as Paint'}
+                  {pickText(locale, 'Use as Paint', 'Pakai Cat', 'استخدم كلون')}
                 </button>
                 <button
                   type="button"
-                  aria-label={locale === 'id' ? 'Favorit' : 'Favorite'}
+                  aria-label={pickText(locale, 'Favorite', 'Favorit', 'مفضلة')}
                   onClick={() => onToggleFavorite(swatch.id)}
                 >
                   {swatch.favorite ? '★' : '☆'}
                 </button>
                 <button
                   type="button"
-                  aria-label={locale === 'id' ? 'Hapus warna' : 'Delete swatch'}
+                  aria-label={pickText(locale, 'Delete swatch', 'Hapus warna', 'حذف اللون')}
                   onClick={() => onDeleteSwatch(swatch.id)}
                 >
                   <IconClose size={14} />

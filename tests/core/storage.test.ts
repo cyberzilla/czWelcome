@@ -128,12 +128,16 @@ describe('storage, v2 migration, tab appearance, and i18n core', () => {
     expect(renderEmojiFaviconDataUri('🎨')).toContain('data:image/svg+xml');
   });
 
-  it('detects default locale, translates bilingual strings, and contains zero em dashes (R-02)', () => {
+  it('detects default locale, translates trilingual strings (en/id/ar), and sets QuranicQuotes URL default (R-02)', () => {
     expect(detectDefaultLocale('id-ID')).toBe('id');
+    expect(detectDefaultLocale('ar-SA')).toBe('ar');
     expect(detectDefaultLocale('en-US')).toBe('en');
     expect(t('id', 'greeting.morning')).not.toBe(t('en', 'greeting.morning'));
+    expect(t('ar', 'greeting.morning')).toMatch(/[\u0600-\u06FF]/);
+    expect(DEFAULT_SETTINGS.quotes.source).toBe('url');
+    expect(DEFAULT_SETTINGS.quotes.remoteUrl).toBe('https://github.com/cyberzilla/QuranicQuotes');
 
-    for (const dict of [TRANSLATIONS.en, TRANSLATIONS.id]) {
+    for (const dict of [TRANSLATIONS.en, TRANSLATIONS.id, TRANSLATIONS.ar]) {
       for (const value of Object.values(dict)) {
         expect(value).not.toContain('—');
       }
