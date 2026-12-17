@@ -5,6 +5,7 @@ import {
   applyCustomCursorStylesheet,
   buildCursorSvgAsset,
   buildCustomCursorCssText,
+  buildTaperedRibbonGeometry,
   clampNumber,
   hexToRgb,
   resolveCursorColor,
@@ -19,10 +20,9 @@ interface CursorEffectsLayerProps {
   includeShadowStyle?: boolean;
 }
 
-interface TrailPoint {
+interface RibbonNode {
   x: number;
   y: number;
-  time: number;
 }
 
 interface SparkleParticle {
@@ -207,13 +207,21 @@ export function CursorEffectsLayer({
     let hoveringInteractive = false;
     let lastEmitX = -999;
     let lastEmitY = -999;
-    let lastMoveTime = 0;
     let rafId: number | null = null;
     let lastFrameTime = performance.now();
 
-    const trail: TrailPoint[] = [];
+    const RIBBON_COUNT = 22;
+    const ribbonNodes: RibbonNode[] = [];
     const particles: SparkleParticle[] = [];
     const ripples: RippleWave[] = [];
+
+    const ensureRibbonInitialized = (x: number, y: number) => {
+      if (ribbonNodes.length === RIBBON_COUNT) return;
+      ribbonNodes.length = 0;
+      for (let i = 0; i < RIBBON_COUNT; i++) {
+        ribbonNodes.push({ x, y });
+      }
+    };
 
     const clearCanvas = () => {
       ctx?.clearRect(0, 0, width, height);
@@ -334,37 +342,77 @@ export function CursorEffectsLayer({
           keepRunning = true;
         }
       } else if (cur.style === 'silk-ribbon') {
-        const maxAge = 360;
-        while (trail.length > 0 && now - trail[0].time > maxAge) {
-          trail.shift();
-        }
-        if (trail.length >= 2) {
-          ctx.save();
-          ctx.lineCap = 'round';
-          ctx.lineJoin = 'round';
-          for (let i = 1; i < trail.length; i++) {
-            const p0 = trail[i - 1];
-            const p1 = trail[i];
-            const t = i / (trail.length - 1);
-            const age = (now - p1.time) / maxAge;
-            const fade = Math.max(0, 1 - age) * t;
-            const widthPx = Math.max(1, 9 * scale * fade);
+        if (pointerInside) {
+          ensureRibbonInitialized(pointerX, pointerY);
+          const headEase = 1 - Math.pow(0.28, dt);
+          ribbonNodes[0].x += (pointerX - ribbonNodes[0].x) * headEase;
+          ribbonNodes[0].y += (pointerY - ribbonNodes[0].y) * headEase;
 
-            ctx.beginPath();
-            ctx.moveTo(p0.x, p0.y);
-            ctx.lineTo(p1.x, p1.y);
-            ctx.lineWidth = widthPx;
-            ctx.strokeStyle = `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${(0.62 * fade * alphaFactor).toFixed(3)})`;
-            ctx.stroke();
-
-            if (widthPx > 2) {
-              ctx.lineWidth = widthPx * 0.4;
-              ctx.strokeStyle = `rgba(${hiRgb[0]}, ${hiRgb[1]}, ${hiRgb[2]}, ${(0.82 * fade * alphaFactor).toFixed(3)})`;
-              ctx.stroke();
-            }
+          const followEase = 1 - Math.pow(0.56, dt);
+          let maxSegSpan = Math.hypot(pointerX - ribbonNodes[0].x, pointerY - ribbonNodes[0].y);
+          for (let i = 1; i < ribbonNodes.length; i++) {
+            const prev = ribbonNodes[i - 1];
+            const node = ribbonNodes[i];
+            node.x += (prev.x - node.x) * followEase;
+            node.y += (prev.y - node.y) * followEase;
+            maxSegSpan = Math.max(maxSegSpan, Math.hypot(prev.x - node.x, prev.y - node.y));
           }
-          ctx.restore();
-          keepRunning = true;
+
+          if (maxSegSpan > 0.25) {
+            const head = ribbonNodes[0];
+            const tail = ribbonNodes[ribbonNodes.length - 1];
+            const outerGeom = buildTaperedRibbonGeometry(ribbonNodes, 7.2 * scale);
+            const coreGeom = buildTaperedRibbonGeometry(ribbonNodes, 2.5 * scale);
+
+            if (outerGeom) {
+              const fillRibbon = (
+                geom: { left: RibbonNode[]; right: RibbonNode[] },
+                fill: string | CanvasGradient,
+              ) => {
+                ctx!.beginPath();
+                ctx!.moveTo(geom.left[0].x, geom.left[0].y);
+                for (let i = 1; i < geom.left.length; i++) {
+                  ctx!.lineTo(geom.left[i].x, geom.left[i].y);
+                }
+                for (let i = geom.right.length - 1; i >= 0; i--) {
+                  ctx!.lineTo(geom.right[i].x, geom.right[i].y);
+                }
+                ctx!.closePath();
+                ctx!.fillStyle = fill;
+                ctx!.fill();
+              };
+
+              const outerGrad = ctx.createLinearGradient(head.x, head.y, tail.x, tail.y);
+              outerGrad.addColorStop(
+                0,
+                `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${(0.72 * alphaFactor).toFixed(3)})`,
+              );
+              outerGrad.addColorStop(
+                0.6,
+                `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${(0.36 * alphaFactor).toFixed(3)})`,
+              );
+              outerGrad.addColorStop(1, `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, 0)`);
+
+              ctx.save();
+              fillRibbon(outerGeom, outerGrad);
+
+              if (coreGeom) {
+                const coreGrad = ctx.createLinearGradient(head.x, head.y, tail.x, tail.y);
+                coreGrad.addColorStop(
+                  0,
+                  `rgba(${hiRgb[0]}, ${hiRgb[1]}, ${hiRgb[2]}, ${(0.9 * alphaFactor).toFixed(3)})`,
+                );
+                coreGrad.addColorStop(
+                  0.55,
+                  `rgba(${hiRgb[0]}, ${hiRgb[1]}, ${hiRgb[2]}, ${(0.42 * alphaFactor).toFixed(3)})`,
+                );
+                coreGrad.addColorStop(1, `rgba(${hiRgb[0]}, ${hiRgb[1]}, ${hiRgb[2]}, 0)`);
+                fillRibbon(coreGeom, coreGrad);
+              }
+              ctx.restore();
+            }
+            keepRunning = true;
+          }
         }
       }
 
@@ -431,11 +479,6 @@ export function CursorEffectsLayer({
         if (ripples.length > 0) keepRunning = true;
       }
 
-      // Keep trail gently draining briefly after last pointer motion
-      if (cur.style === 'silk-ribbon' && now - lastMoveTime < 380 && trail.length > 0) {
-        keepRunning = true;
-      }
-
       if (keepRunning) {
         scheduleFrame();
       }
@@ -449,7 +492,6 @@ export function CursorEffectsLayer({
       }
       const x = e.clientX;
       const y = e.clientY;
-      const now = performance.now();
 
       if (!pointerInside) {
         pointerInside = true;
@@ -459,6 +501,7 @@ export function CursorEffectsLayer({
         springY = y;
         lastEmitX = x;
         lastEmitY = y;
+        ensureRibbonInitialized(x, y);
       }
       pointerX = x;
       pointerY = y;
@@ -467,14 +510,7 @@ export function CursorEffectsLayer({
       hoveringInteractive = isInteractiveElement(rawTarget as EventTarget | null);
 
       const cur = cfgRef.current;
-      if (cur.style === 'silk-ribbon') {
-        const last = trail[trail.length - 1];
-        if (!last || Math.hypot(x - last.x, y - last.y) >= 3) {
-          trail.push({ x, y, time: now });
-          if (trail.length > 28) trail.shift();
-        }
-        lastMoveTime = now;
-      } else if (cur.style === 'stardust') {
+      if (cur.style === 'stardust') {
         const dist = Math.hypot(x - lastEmitX, y - lastEmitY);
         if (dist >= 12) {
           const count = Math.min(4, Math.max(1, Math.floor(dist / 16)));
@@ -521,7 +557,7 @@ export function CursorEffectsLayer({
       pointerInside = false;
       pointerDown = false;
       hoveringInteractive = false;
-      trail.length = 0;
+      ribbonNodes.length = 0;
       if (rafId !== null) {
         window.cancelAnimationFrame(rafId);
         rafId = null;

@@ -16,6 +16,7 @@ import {
   CURSOR_SVG_PRESETS,
   buildCursorSvgAsset,
   buildCustomCursorCssText,
+  buildTaperedRibbonGeometry,
   resolveCursorColor,
 } from '../../src/newtab/effects/cursorStyles';
 
@@ -248,6 +249,24 @@ describe('Cursor Effects Engine, Settings Controls, SVG Pointers, and Website To
   });
 
   it('draws spring-ring, aura-glow, silk-ribbon, stardust, and ripple frames cleanly on pointer events', () => {
+    const geom = buildTaperedRibbonGeometry(
+      [
+        { x: 100, y: 100 },
+        { x: 75, y: 105 },
+        { x: 45, y: 120 },
+        { x: 20, y: 150 },
+      ],
+      8,
+    );
+    expect(geom).not.toBeNull();
+    expect(geom!.left.length).toBeGreaterThan(6);
+    expect(geom!.right.length).toBe(geom!.left.length);
+    const tailGap = Math.hypot(
+      geom!.left[geom!.left.length - 1].x - geom!.right[geom!.right.length - 1].x,
+      geom!.left[geom!.left.length - 1].y - geom!.right[geom!.right.length - 1].y,
+    );
+    expect(tailGap).toBeLessThan(0.5);
+
     const ctxStub = {
       setTransform: vi.fn(),
       clearRect: vi.fn(),
@@ -261,6 +280,9 @@ describe('Cursor Effects Engine, Settings Controls, SVG Pointers, and Website To
       save: vi.fn(),
       restore: vi.fn(),
       createRadialGradient: vi.fn(() => ({
+        addColorStop: vi.fn(),
+      })),
+      createLinearGradient: vi.fn(() => ({
         addColorStop: vi.fn(),
       })),
       fillStyle: '',
@@ -315,6 +337,7 @@ describe('Cursor Effects Engine, Settings Controls, SVG Pointers, and Website To
       expect(ctxStub.arc).toHaveBeenCalled();
       expect(ctxStub.stroke).toHaveBeenCalled();
       expect(ctxStub.createRadialGradient).toHaveBeenCalled();
+      expect(ctxStub.createLinearGradient).toHaveBeenCalled();
     } finally {
       HTMLCanvasElement.prototype.getContext = origGetContext;
       window.requestAnimationFrame = origRaf;

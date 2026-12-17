@@ -40,6 +40,79 @@ export function clampNumber(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
 
+export interface RibbonPoint {
+  x: number;
+  y: number;
+}
+
+/**
+ * Generates left/right normal-offset polygon vertices along quadratic midpoints
+ * so the Silk Ribbon renders as one continuous tapered curved ribbon instead of disjointed round caps.
+ */
+export function buildTaperedRibbonGeometry(
+  nodes: readonly RibbonPoint[],
+  baseHalfWidth: number,
+): { left: RibbonPoint[]; right: RibbonPoint[] } | null {
+  if (nodes.length < 2 || !Number.isFinite(baseHalfWidth) || baseHalfWidth <= 0) {
+    return null;
+  }
+
+  // Subdivide via Chaikin-style quadratic midpoint sampling for smooth curves without corners
+  const spine: RibbonPoint[] = [nodes[0]];
+  for (let i = 1; i < nodes.length - 1; i++) {
+    const pPrev = nodes[i - 1];
+    const pCurr = nodes[i];
+    const pNext = nodes[i + 1];
+    const mx0 = (pPrev.x + pCurr.x) * 0.5;
+    const my0 = (pPrev.y + pCurr.y) * 0.5;
+    const mx1 = (pCurr.x + pNext.x) * 0.5;
+    const my1 = (pCurr.y + pNext.y) * 0.5;
+
+    for (let s = 1; s <= 3; s++) {
+      const t = s / 3;
+      const inv = 1 - t;
+      spine.push({
+        x: inv * inv * mx0 + 2 * inv * t * pCurr.x + t * t * mx1,
+        y: inv * inv * my0 + 2 * inv * t * pCurr.y + t * t * my1,
+      });
+    }
+  }
+  spine.push(nodes[nodes.length - 1]);
+
+  const left: RibbonPoint[] = [];
+  const right: RibbonPoint[] = [];
+  const total = spine.length - 1;
+  let lastNx = 0;
+  let lastNy = -1;
+
+  for (let i = 0; i < spine.length; i++) {
+    const prev = spine[Math.max(0, i - 1)];
+    const next = spine[Math.min(total, i + 1)];
+    const dx = next.x - prev.x;
+    const dy = next.y - prev.y;
+    const len = Math.hypot(dx, dy);
+    let nx = lastNx;
+    let ny = lastNy;
+    if (len > 0.001) {
+      nx = -dy / len;
+      ny = dx / len;
+      lastNx = nx;
+      lastNy = ny;
+    }
+
+    // u = 0 at head (nodes[0]), u = 1 at tail (nodes[last])
+    const u = total > 0 ? i / total : 1;
+    // Slight teardrop bulge just behind the tip, tapering smoothly to zero at tail
+    const envelope = Math.pow(1 - u, 1.45) * (0.68 + 0.32 * Math.sin(Math.min(1, u * 4.5) * Math.PI * 0.5));
+    const halfW = Math.max(0.05, baseHalfWidth * envelope);
+
+    left.push({ x: spine[i].x + nx * halfW, y: spine[i].y + ny * halfW });
+    right.push({ x: spine[i].x - nx * halfW, y: spine[i].y - ny * halfW });
+  }
+
+  return { left, right };
+}
+
 export interface CursorSvgAsset {
   svg: string;
   dataUrl: string;
