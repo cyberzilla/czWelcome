@@ -13,6 +13,10 @@ import {
 import { t } from '../../core/i18n';
 import type { Locale } from '../../core/types';
 import type { MasterPasswordConfig } from './notesCrypto';
+import {
+  doesNoteMatchWebUrlRule,
+  extractSiteHost,
+} from './notesStore';
 import type { NoteContentPayload, StickyNote } from './notesStore';
 import { NoteSitesPanel } from './NoteSitesPanel';
 import { bindEscapeKey } from './shadowDom';
@@ -69,6 +73,7 @@ export function NotesListDrawer({
   onLockAll,
 }: NotesListDrawerProps) {
   const [query, setQuery] = useState('');
+  const [listScope, setListScope] = useState<'site' | 'all'>('site');
   const [confirmDeleteNote, setConfirmDeleteNote] = useState<StickyNote | null>(null);
   const [sitesNoteId, setSitesNoteId] = useState<string | null>(null);
   const confirmRef = useRef<StickyNote | null>(null);
@@ -82,9 +87,10 @@ export function NotesListDrawer({
   useEffect(() => {
     if (!open) return;
     setQuery('');
+    setListScope('site');
     setConfirmDeleteNote(null);
     setSitesNoteId(null);
-  }, [open]);
+  }, [open, currentPageUrl]);
 
   useEffect(() => {
     if (!open) return;
@@ -102,9 +108,14 @@ export function NotesListDrawer({
 
   if (!open) return null;
 
+  const hasSiteScope = Boolean(currentPageUrl && extractSiteHost(currentPageUrl));
   const trimmedQuery = query.trim().toLowerCase();
   const sorted = [...notes].sort((a, b) => b.updatedAt - a.updatedAt);
-  const filtered = sorted.filter((note) => {
+  const siteMatchedNotes = hasSiteScope
+    ? sorted.filter((note) => doesNoteMatchWebUrlRule(note, currentPageUrl!))
+    : sorted;
+  const scopedNotes = hasSiteScope && listScope === 'site' ? siteMatchedNotes : sorted;
+  const filtered = scopedNotes.filter((note) => {
     if (!trimmedQuery) return true;
     const title = (note.title || t(locale, 'notes.untitled')).toLowerCase();
     if (title.includes(trimmedQuery)) return true;
@@ -138,13 +149,19 @@ export function NotesListDrawer({
           <div className="cz-notes-drawer-titleblock">
             <h2>{t(locale, 'notes.stickyTitle')}</h2>
             <p className="cz-notes-drawer-meta">
-              {t(locale, 'notes.pinnedCount', {
-                count: notes.filter((n) => n.pinned).length,
-              })}
-              {' · '}
-              {t(locale, 'notes.hiddenCount', {
-                count: notes.filter((n) => !n.pinned).length,
-              })}
+              {hasSiteScope && listScope === 'site' ? (
+                t(locale, 'notes.siteRegisteredCount', { count: siteMatchedNotes.length })
+              ) : (
+                <>
+                  {t(locale, 'notes.pinnedCount', {
+                    count: notes.filter((n) => n.pinned).length,
+                  })}
+                  {' · '}
+                  {t(locale, 'notes.hiddenCount', {
+                    count: notes.filter((n) => !n.pinned).length,
+                  })}
+                </>
+              )}
             </p>
           </div>
           <div className="cz-notes-drawer-head-btns">
@@ -170,6 +187,27 @@ export function NotesListDrawer({
           </div>
         </header>
 
+        {hasSiteScope && (
+          <div className="cz-notes-scope-tabs" role="group" aria-label={t(locale, 'notes.list')}>
+            <button
+              type="button"
+              className={`cz-notes-scope-btn${listScope === 'site' ? ' is-active' : ''}`}
+              aria-pressed={listScope === 'site'}
+              onClick={() => setListScope('site')}
+            >
+              {t(locale, 'notes.filterThisSite')} ({siteMatchedNotes.length})
+            </button>
+            <button
+              type="button"
+              className={`cz-notes-scope-btn${listScope === 'all' ? ' is-active' : ''}`}
+              aria-pressed={listScope === 'all'}
+              onClick={() => setListScope('all')}
+            >
+              {t(locale, 'notes.filterAllNotes')} ({notes.length})
+            </button>
+          </div>
+        )}
+
         <label className="cz-notes-search">
           <IconSearch size={14} />
           <input
@@ -182,9 +220,13 @@ export function NotesListDrawer({
         </label>
 
         <div className="cz-notes-drawer-list cz-custom-scroll">
-          {notes.length === 0 ? (
+          {scopedNotes.length === 0 ? (
             <div className="cz-notes-empty-card">
-              <p>{t(locale, 'notes.empty')}</p>
+              <p>
+                {hasSiteScope && listScope === 'site'
+                  ? t(locale, 'notes.siteListEmpty')
+                  : t(locale, 'notes.empty')}
+              </p>
             </div>
           ) : filtered.length === 0 ? (
             <div className="cz-notes-empty-card">

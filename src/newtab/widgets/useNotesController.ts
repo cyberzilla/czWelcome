@@ -189,7 +189,7 @@ export function useNotesController({ storage, onBeforeShowNote }: NotesControlle
                   n.id === noteId
                     ? {
                         ...n,
-                        pinned: true,
+                        pinned: siteUrl ? n.pinned : true,
                         collapsed: false,
                         sites: withSite(n),
                         ...unhidePatch(n),
@@ -211,7 +211,7 @@ export function useNotesController({ storage, onBeforeShowNote }: NotesControlle
                 n.id === noteId
                   ? {
                       ...n,
-                      pinned: true,
+                      pinned: siteUrl ? n.pinned : true,
                       collapsed: false,
                       sites: withSite(n),
                       ...unhidePatch(n),
@@ -233,7 +233,7 @@ export function useNotesController({ storage, onBeforeShowNote }: NotesControlle
               n.id === noteId
                 ? {
                     ...n,
-                    pinned: true,
+                    pinned: siteUrl ? n.pinned : true,
                     collapsed: false,
                     sites: withSite(n),
                     ...unhidePatch(n),

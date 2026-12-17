@@ -42,6 +42,47 @@ function extractHostFromUrl(rawUrl) {
   }
 }
 
+function doesSitePatternMatchUrl(rawPattern, rawUrl) {
+  if (typeof rawPattern !== 'string' || typeof rawUrl !== 'string') return false;
+  let u;
+  try {
+    u = new URL(rawUrl.trim());
+  } catch {
+    return false;
+  }
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') return false;
+  const targetHost = u.hostname.toLowerCase();
+  const targetHostPort = u.port ? `${targetHost}:${u.port}` : targetHost;
+  const targetPath = u.pathname || '/';
+
+  const pat = rawPattern.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/+$/, '');
+  if (!pat) return false;
+
+  const slashIdx = pat.indexOf('/');
+  const patHost = slashIdx === -1 ? pat : pat.slice(0, slashIdx);
+  const patPath = slashIdx === -1 ? '' : pat.slice(slashIdx);
+
+  let hostMatches = false;
+  if (patHost.startsWith('*.')) {
+    const base = patHost.slice(2);
+    hostMatches = targetHost === base || targetHost.endsWith(`.${base}`);
+  } else if (patHost.includes(':')) {
+    hostMatches = targetHostPort === patHost;
+  } else {
+    hostMatches = targetHost === patHost || targetHost.endsWith(`.${patHost}`);
+  }
+  if (!hostMatches) return false;
+  if (!patPath) return true;
+  return targetPath === patPath || targetPath.startsWith(`${patPath}/`);
+}
+
+function doesNoteMatchUrlRule(note, rawUrl) {
+  if (!extractHostFromUrl(rawUrl)) return false;
+  if (note && note.showOnAllSites) return true;
+  if (!note || !Array.isArray(note.sites) || note.sites.length === 0) return false;
+  return note.sites.some((pat) => doesSitePatternMatchUrl(pat, rawUrl));
+}
+
 function sendTabWebNoteCommand(tabId, payload, onUnavailable) {
   if (typeof tabId !== 'number' || !chrome.tabs || !chrome.tabs.sendMessage) {
     if (typeof onUnavailable === 'function') onUnavailable();
@@ -268,7 +309,7 @@ function createNoteObject(existingNotes, overrides) {
     width: 320,
     zIndex: maxZ + 1,
     collapsed: false,
-    pinned: true,
+    pinned: overrides.pinned !== undefined ? Boolean(overrides.pinned) : true,
     locked: false,
     sites: overrides.sites,
     showOnAllSites: Boolean(overrides.showOnAllSites),
@@ -286,6 +327,7 @@ async function createBlankNoteForUrl(rawUrl) {
     title: '',
     sites: host ? [host] : undefined,
     showOnAllSites: host ? false : true,
+    pinned: false,
     webHidden: false,
     content: { body: '', bodyHtml: '', checklist: [], media: [] },
   });
@@ -379,6 +421,7 @@ async function saveClipToStorage(targetNoteId, clip, isIncognito = isWorkerIncog
       title: titleSeed,
       sites: clipHost ? [clipHost] : undefined,
       showOnAllSites: clipHost ? false : true,
+      pinned: clipHost ? false : true,
       webHidden: false,
       content: applyClipToContent({ body: '', checklist: [], media: [] }, clip),
     });
@@ -404,7 +447,7 @@ async function saveClipToStorage(targetNoteId, clip, isIncognito = isWorkerIncog
       const pending = Array.isArray(note.pendingClips) ? note.pendingClips : [];
       return {
         ...note,
-        pinned: true,
+        pinned: clipHost ? Boolean(note.pinned) : true,
         sites: nextSites,
         ...clearHide,
         zIndex: maxZ + 1,
@@ -425,7 +468,7 @@ async function saveClipToStorage(targetNoteId, clip, isIncognito = isWorkerIncog
     }
     return {
       ...note,
-      pinned: true,
+      pinned: clipHost ? Boolean(note.pinned) : true,
       collapsed: false,
       sites: nextSites,
       ...clearHide,
@@ -588,7 +631,11 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (message.type === 'CZW_GET_NOTES') {
     readNotesState()
       .then((state) => {
-        const notes = [...state.notes]
+        const pageUrl = typeof message.pageUrl === 'string' ? message.pageUrl.trim() : '';
+        const scoped = pageUrl
+          ? state.notes.filter((n) => doesNoteMatchUrlRule(n, pageUrl))
+          : state.notes;
+        const notes = [...scoped]
           .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
           .slice(0, MAX_MENU_NOTES)
           .map((n) => ({

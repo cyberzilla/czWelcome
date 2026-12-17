@@ -174,6 +174,7 @@ export function PopupApp() {
           notesForLayout: prev.notes,
           sites: host ? [host] : undefined,
           showOnAllSites: host ? false : true,
+          pinned: false,
         }),
       ],
     }));

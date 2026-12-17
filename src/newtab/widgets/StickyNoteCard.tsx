@@ -221,6 +221,10 @@ export function StickyNoteCard({
   const resizeCleanupRef = useRef<(() => void) | null>(null);
   const bubbleDraggedRef = useRef(false);
   const prevCollapsedRef = useRef(note.collapsed);
+  const liveDragPosRef = useRef<{ x: number; y: number } | null>(null);
+  const liveResizeRef = useRef<{ w: number; h: number } | null>(null);
+  const dragRafRef = useRef<number | null>(null);
+  const resizeRafRef = useRef<number | null>(null);
 
   const [dragging, setDragging] = useState(false);
   const [fileDropOver, setFileDropOver] = useState(false);
@@ -699,7 +703,16 @@ export function StickyNoteCard({
         origY + (ev.clientY - startY),
         noteWidthRef.current,
       );
-      onMoveRef.current(note.id, next.x, next.y, false);
+      liveDragPosRef.current = next;
+      if (dragRafRef.current === null) {
+        dragRafRef.current = window.requestAnimationFrame(() => {
+          dragRafRef.current = null;
+          const pos = liveDragPosRef.current;
+          if (pos && cardRef.current) {
+            cardRef.current.style.transform = `translate3d(${pos.x}px, ${pos.y}px, 0)`;
+          }
+        });
+      }
     };
 
     const onWindowUp = (ev: PointerEvent) => {
@@ -710,6 +723,9 @@ export function StickyNoteCard({
         noteWidthRef.current,
       );
       cleanup();
+      if (cardRef.current) {
+        cardRef.current.style.transform = `translate3d(${next.x}px, ${next.y}px, 0)`;
+      }
       onMoveRef.current(note.id, next.x, next.y, true);
     };
 
@@ -717,6 +733,11 @@ export function StickyNoteCard({
       window.removeEventListener('pointermove', onWindowMove);
       window.removeEventListener('pointerup', onWindowUp);
       window.removeEventListener('pointercancel', onWindowUp);
+      if (dragRafRef.current !== null) {
+        window.cancelAnimationFrame(dragRafRef.current);
+        dragRafRef.current = null;
+      }
+      liveDragPosRef.current = null;
       setDragging(false);
       dragCleanupRef.current = null;
     };
@@ -767,7 +788,16 @@ export function StickyNoteCard({
         setDragging(true);
       }
       const next = clampNotePosition(origX + dx, origY + dy, COLLAPSED_BUBBLE_SIZE);
-      onMoveRef.current(note.id, next.x, next.y, false);
+      liveDragPosRef.current = next;
+      if (dragRafRef.current === null) {
+        dragRafRef.current = window.requestAnimationFrame(() => {
+          dragRafRef.current = null;
+          const pos = liveDragPosRef.current;
+          if (pos && cardRef.current) {
+            cardRef.current.style.transform = `translate3d(${pos.x}px, ${pos.y}px, 0)`;
+          }
+        });
+      }
     };
 
     const onWindowUp = (ev: PointerEvent) => {
@@ -777,6 +807,9 @@ export function StickyNoteCard({
       cleanup();
       if (moved) {
         const next = clampNotePosition(origX + dx, origY + dy, COLLAPSED_BUBBLE_SIZE);
+        if (cardRef.current) {
+          cardRef.current.style.transform = `translate3d(${next.x}px, ${next.y}px, 0)`;
+        }
         onMoveRef.current(note.id, next.x, next.y, true);
         window.setTimeout(() => {
           bubbleDraggedRef.current = false;
@@ -788,6 +821,11 @@ export function StickyNoteCard({
       window.removeEventListener('pointermove', onWindowMove);
       window.removeEventListener('pointerup', onWindowUp);
       window.removeEventListener('pointercancel', onWindowUp);
+      if (dragRafRef.current !== null) {
+        window.cancelAnimationFrame(dragRafRef.current);
+        dragRafRef.current = null;
+      }
+      liveDragPosRef.current = null;
       setDragging(false);
       dragCleanupRef.current = null;
     };
@@ -828,14 +866,28 @@ export function StickyNoteCard({
 
     const onWindowMove = (ev: PointerEvent) => {
       if (ev.pointerId !== pointerId) return;
-      const { w, h } = calcSize(ev);
-      onResizeRef.current(note.id, w, h, false);
+      const size = calcSize(ev);
+      liveResizeRef.current = size;
+      if (resizeRafRef.current === null) {
+        resizeRafRef.current = window.requestAnimationFrame(() => {
+          resizeRafRef.current = null;
+          const live = liveResizeRef.current;
+          if (live && cardRef.current) {
+            cardRef.current.style.width = `min(${live.w}px, calc(100vw - 16px))`;
+            cardRef.current.style.height = `${live.h}px`;
+          }
+        });
+      }
     };
 
     const onWindowUp = (ev: PointerEvent) => {
       if (ev.pointerId !== pointerId) return;
       const { w, h } = calcSize(ev);
       cleanup();
+      if (cardRef.current) {
+        cardRef.current.style.width = `min(${w}px, calc(100vw - 16px))`;
+        cardRef.current.style.height = `${h}px`;
+      }
       onResizeRef.current(note.id, w, h, true);
     };
 
@@ -843,6 +895,11 @@ export function StickyNoteCard({
       window.removeEventListener('pointermove', onWindowMove);
       window.removeEventListener('pointerup', onWindowUp);
       window.removeEventListener('pointercancel', onWindowUp);
+      if (resizeRafRef.current !== null) {
+        window.cancelAnimationFrame(resizeRafRef.current);
+        resizeRafRef.current = null;
+      }
+      liveResizeRef.current = null;
       resizeCleanupRef.current = null;
     };
 
@@ -1005,20 +1062,22 @@ export function StickyNoteCard({
     note.color === 'transparent' ? 32 : 100,
   );
   const clampedPos = clampNotePosition(note.x, note.y, renderWidth);
+  const activePos = liveDragPosRef.current ?? clampedPos;
+  const liveSize = liveResizeRef.current;
   const vw = typeof window !== 'undefined' && window.innerWidth > 0 ? window.innerWidth : 1280;
-  const tooltipBelow = note.collapsed && clampedPos.y < 52;
-  const tooltipAlignStart = note.collapsed && clampedPos.x < 88;
-  const tooltipAlignEnd = note.collapsed && !tooltipAlignStart && clampedPos.x > vw - 132;
+  const tooltipBelow = note.collapsed && activePos.y < 52;
+  const tooltipAlignStart = note.collapsed && activePos.x < 88;
+  const tooltipAlignEnd = note.collapsed && !tooltipAlignStart && activePos.x > vw - 132;
 
   const style = {
-    transform: `translate3d(${clampedPos.x}px, ${clampedPos.y}px, 0)`,
+    transform: `translate3d(${activePos.x}px, ${activePos.y}px, 0)`,
     width: note.collapsed
       ? `${COLLAPSED_BUBBLE_SIZE}px`
-      : `min(${renderWidth}px, calc(100vw - 16px))`,
+      : `min(${liveSize ? liveSize.w : renderWidth}px, calc(100vw - 16px))`,
     height: note.collapsed
       ? `${COLLAPSED_BUBBLE_SIZE}px`
-      : !isCurrentlyLocked && note.height
-        ? `${note.height}px`
+      : !isCurrentlyLocked && (liveSize ? liveSize.h : note.height)
+        ? `${liveSize ? liveSize.h : note.height}px`
         : undefined,
     zIndex: note.zIndex,
     '--cz-note-alpha': String(effectiveOpacity / 100),

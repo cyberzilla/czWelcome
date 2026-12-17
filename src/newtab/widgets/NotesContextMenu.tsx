@@ -10,6 +10,7 @@ import {
 } from '../../components/Icons';
 import { t } from '../../core/i18n';
 import type { Locale } from '../../core/types';
+import { doesNoteMatchWebUrlRule } from './notesStore';
 import type { PendingNoteClip, StickyNote } from './notesStore';
 import { bindEscapeKey, bindOutsideMouseDown, getActiveElementInRoot } from './shadowDom';
 
@@ -24,6 +25,7 @@ export interface NotesContextMenuProps {
   menu: ContextMenuState;
   locale: Locale;
   notes: StickyNote[];
+  currentPageUrl?: string;
   notesEnabled: boolean;
   hasUnlockedSession: boolean;
   onClose: () => void;
@@ -42,6 +44,7 @@ export function NotesContextMenu({
   menu,
   locale,
   notes,
+  currentPageUrl,
   notesEnabled,
   hasUnlockedSession,
   onClose,
@@ -59,10 +62,14 @@ export function NotesContextMenu({
   const [showSaveTargets, setShowSaveTargets] = useState(true);
   const [showNotesList, setShowNotesList] = useState(true);
 
+  const visibleNotes = currentPageUrl
+    ? notes.filter((n) => doesNoteMatchWebUrlRule(n, currentPageUrl))
+    : notes;
+
   useEffect(() => {
     if (!menu.open) return;
     setShowSaveTargets(Boolean(menu.clip));
-    setShowNotesList(notes.length > 0 && notes.length <= 8);
+    setShowNotesList(visibleNotes.length > 0 && visibleNotes.length <= 8);
 
     const unbindMouse = bindOutsideMouseDown(menuRef.current, onClose);
     const unbindEsc = bindEscapeKey(menuRef.current, (event) => {
@@ -100,7 +107,7 @@ export function NotesContextMenu({
       unbindEsc();
       root.removeEventListener('keydown', onArrowKey as EventListener);
     };
-  }, [menu.open, menu.clip, notes.length, onClose]);
+  }, [menu.open, menu.clip, visibleNotes.length, onClose]);
 
   if (!menu.open) return null;
 
@@ -111,7 +118,7 @@ export function NotesContextMenu({
   const left = Math.max(8, Math.min(menu.x, vw - menuW - 8));
   const top = Math.max(8, Math.min(menu.y, vh - estH - 8));
 
-  const sortedNotes = [...notes].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 12);
+  const sortedNotes = [...visibleNotes].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 12);
   const clip = menu.clip;
 
   return (
@@ -198,7 +205,7 @@ export function NotesContextMenu({
         >
           <IconList size={14} />
           <span>
-            {t(locale, 'notes.list')} ({notes.length})
+            {t(locale, 'notes.list')} ({visibleNotes.length})
           </span>
         </button>
 

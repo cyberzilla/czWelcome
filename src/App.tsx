@@ -383,11 +383,13 @@ export function App() {
 
   const handleStageMouseMove = (event: MouseEvent<HTMLElement>) => {
     if (
+      event.buttons !== 0 ||
       !settings.background.motionEnabled ||
       motionPaused ||
       settings.background.parallaxStrength === 0 ||
       (typeof window.matchMedia === 'function' &&
-        window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches) ||
+      document.querySelector('.cz-sticky-note.is-dragging')
     ) {
       return;
     }

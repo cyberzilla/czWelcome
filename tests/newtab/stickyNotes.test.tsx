@@ -466,4 +466,57 @@ describe('Sticky Notes crypto, media parsing, drag positioning, and context menu
     expect(lockedCard.style.height).toBe('580px');
     expect(screen.getByText('Hidden roadmap details')).toBeInTheDocument();
   });
+
+  it('keeps New Tab canvas free of unpinned website notes and updates drag position smoothly without per-pixel storage churn', async () => {
+    const webNote = createStickyNote({
+      id: 'sn-web-unpinned',
+      title: 'Docs Note',
+      pinned: false,
+      sites: ['developer.mozilla.org'],
+      content: { body: 'Stay on MDN', checklist: [], media: [] },
+    });
+    const pinnedHome = createStickyNote({
+      id: 'sn-home-fast',
+      title: 'Home Fast Drag',
+      pinned: true,
+      x: 100,
+      y: 100,
+      content: { body: 'Smooth drag', checklist: [], media: [] },
+    });
+
+    window.localStorage.setItem(
+      SETTINGS_STORAGE_KEY,
+      JSON.stringify({
+        ...DEFAULT_SETTINGS,
+        locale: 'en',
+        widgets: { ...DEFAULT_SETTINGS.widgets, notesEnabled: true },
+      }),
+    );
+    window.localStorage.setItem(
+      STICKY_NOTES_STORAGE_KEY,
+      JSON.stringify({ version: 2, notes: [webNote, pinnedHome] }),
+    );
+
+    render(<App />);
+
+    const homeCard = await screen.findByTestId('sticky-note-sn-home-fast');
+    expect(homeCard).toBeInTheDocument();
+    expect(screen.queryByTestId('sticky-note-sn-web-unpinned')).toBeNull();
+
+    // Pointer move updates GPU transform directly without committing every pixel, committing cleanly on pointerup
+    const dragHandle = homeCard.querySelector('[data-drag-handle="sn-home-fast"]')!;
+    fireEvent.pointerDown(dragHandle, { button: 0, pointerId: 3, clientX: 100, clientY: 100 });
+    fireEvent.pointerMove(window, { pointerId: 3, clientX: 150, clientY: 140 });
+    fireEvent.pointerMove(window, { pointerId: 3, clientX: 210, clientY: 195 });
+    const midSaved = JSON.parse(window.localStorage.getItem(STICKY_NOTES_STORAGE_KEY) || '{}');
+    expect(midSaved.notes.find((n: { id: string }) => n.id === 'sn-home-fast').x).toBe(100);
+
+    fireEvent.pointerUp(window, { pointerId: 3, clientX: 210, clientY: 195 });
+    await waitFor(() => {
+      const doneSaved = JSON.parse(window.localStorage.getItem(STICKY_NOTES_STORAGE_KEY) || '{}');
+      const moved = doneSaved.notes.find((n: { id: string }) => n.id === 'sn-home-fast');
+      expect(moved.x).toBe(210);
+      expect(moved.y).toBe(195);
+    });
+  });
 });

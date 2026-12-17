@@ -167,7 +167,7 @@ describe('Web page Notes injection, per-note site matching, Shadow DOM CSS, and 
       expect(shadow.querySelector('[data-testid="sticky-note-sn-web-2"]')).toBeNull();
     });
 
-    // Triggering "create-here" command creates a new note scoped to github.com
+    // Triggering "create-here" command creates a new note scoped to github.com and NOT pinned to New Tab
     sendCmd!({ type: 'create-here', x: 100, y: 120 });
     await waitFor(() => {
       expect(shadow.querySelectorAll('article.cz-sticky-note')).toHaveLength(2);
@@ -176,6 +176,23 @@ describe('Web page Notes injection, per-note site matching, Shadow DOM CSS, and 
     const saved = await storage.get(STICKY_NOTES_STORAGE_KEY, { version: 2, notes: [] as typeof ghNote[] });
     const createdNote = saved.notes.find((n) => n.id !== 'sn-web-1' && n.id !== 'sn-web-2');
     expect(createdNote?.sites).toEqual(['github.com']);
+    expect(createdNote?.pinned).toBe(false);
+
+    // Website Notes List defaults to showing ONLY notes registered on github.com
+    sendCmd!({ type: 'open-list' });
+    await waitFor(() => {
+      expect(shadow.querySelector('[role="dialog"][aria-label="Notes list"]')).toBeInTheDocument();
+    });
+    const drawerEl = shadow.querySelector('[role="dialog"][aria-label="Notes list"]')!;
+    expect(drawerEl.textContent).toContain('GitHub Tasks');
+    expect(drawerEl.textContent).not.toContain('MDN Docs Only');
+
+    // Switching to "All notes" reveals non-matching notes too
+    const allNotesTab = Array.from(drawerEl.querySelectorAll('button')).find((b) =>
+      /all notes/i.test(b.textContent || ''),
+    )!;
+    fireEvent.click(allNotesTab);
+    expect(drawerEl.textContent).toContain('MDN Docs Only');
 
     hostEl.remove();
   });
@@ -292,10 +309,13 @@ describe('Web page Notes injection, per-note site matching, Shadow DOM CSS, and 
 
       await waitFor(() => {
         const raw = window.localStorage.getItem(STICKY_NOTES_STORAGE_KEY);
-        const parsed = raw ? (JSON.parse(raw) as { notes: Array<{ sites?: string[]; showOnAllSites?: boolean }> }) : null;
+        const parsed = raw
+          ? (JSON.parse(raw) as { notes: Array<{ sites?: string[]; showOnAllSites?: boolean; pinned?: boolean }> })
+          : null;
         expect(parsed?.notes).toHaveLength(1);
         expect(parsed?.notes[0]?.sites).toEqual(['en.wikipedia.org']);
         expect(parsed?.notes[0]?.showOnAllSites).toBe(false);
+        expect(parsed?.notes[0]?.pinned).toBe(false);
       });
     } finally {
       g.chrome = prevChrome;
@@ -450,5 +470,67 @@ describe('Web page Notes injection, per-note site matching, Shadow DOM CSS, and 
     );
     expect(clip?.kind).toBe('video');
     expect(clip?.src).toBe('https://www.youtube.com/watch?v=dQw4w9WgXcQ');
+  });
+
+  it('keeps website-saved clips unpinned from New Tab and filters website context menu list to matching site', async () => {
+    const storage = createStorageAdapter(undefined);
+    const ghNote = createStickyNote({
+      id: 'sn-site-only',
+      title: 'GitHub Only Note',
+      pinned: false,
+      sites: ['github.com'],
+      content: { body: 'Stay off New Tab', checklist: [], media: [] },
+    });
+    const otherNote = createStickyNote({
+      id: 'sn-newtab-only',
+      title: 'Personal Home Note',
+      pinned: true,
+      sites: [],
+      content: { body: 'New Tab only', checklist: [], media: [] },
+    });
+    await storage.set(SETTINGS_STORAGE_KEY, {
+      ...DEFAULT_SETTINGS,
+      locale: 'en',
+      widgets: { ...DEFAULT_SETTINGS.widgets, webNotesEnabled: true, notesEnabled: true },
+    });
+    await storage.set(STICKY_NOTES_STORAGE_KEY, { version: 2, notes: [ghNote, otherNote] });
+
+    const hostEl = document.createElement('div');
+    document.body.appendChild(hostEl);
+
+    render(
+      <WebNotesOverlay
+        pageUrl="https://github.com/cyberzilla/czWelcome"
+        storage={storage}
+        initialSettings={{
+          ...DEFAULT_SETTINGS,
+          locale: 'en',
+          widgets: { ...DEFAULT_SETTINGS.widgets, webNotesEnabled: true },
+        }}
+        initialNotesState={{ version: 2, notes: [ghNote, otherNote] }}
+      />,
+      { container: hostEl },
+    );
+
+    const card = await waitFor(() => screen.getByTestId('sticky-note-sn-site-only'));
+    fireEvent.contextMenu(card, { clientX: 90, clientY: 100 });
+    const ctxMenu = screen.getByRole('menu');
+    expect(ctxMenu.textContent).toContain('GitHub Only Note');
+    expect(ctxMenu.textContent).not.toContain('Personal Home Note');
+    expect(ctxMenu.textContent).toContain('(1)');
+
+    // Clip to existing website note -> must remain pinned: false
+    const saveToExistingBtn = Array.from(ctxMenu.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('GitHub Only Note'),
+    )!;
+    fireEvent.click(saveToExistingBtn);
+
+    await waitFor(async () => {
+      const saved = await storage.get(STICKY_NOTES_STORAGE_KEY, { version: 2, notes: [] as typeof ghNote[] });
+      const updated = saved.notes.find((n) => n.id === 'sn-site-only');
+      expect(updated?.pinned).toBe(false);
+    });
+
+    hostEl.remove();
   });
 });

@@ -310,7 +310,9 @@
         if (!event.defaultPrevented) return;
         // Native right-click was disabled by the website -> open our fallback Notes menu.
         try {
-          chrome.runtime.sendMessage({ type: 'CZW_GET_NOTES' }, (res) => {
+          chrome.runtime.sendMessage(
+            { type: 'CZW_GET_NOTES', pageUrl: window.location.href },
+            (res) => {
             if (chrome.runtime.lastError) return;
             const notes = res && Array.isArray(res.notes) ? res.notes : [];
             renderFallbackMenu(x, y, clip, notes);

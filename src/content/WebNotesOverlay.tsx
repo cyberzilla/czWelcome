@@ -186,6 +186,7 @@ export function WebNotesOverlay({
       handleCreateNoteAt(x, y, undefined, undefined, {
         sites: host ? [host] : undefined,
         showOnAllSites: host ? false : true,
+        pinned: false,
       });
     },
     [handleCreateNoteAt, liveUrl],
@@ -350,6 +351,7 @@ export function WebNotesOverlay({
         menu={contextMenu}
         locale={loc}
         notes={notesState.notes}
+        currentPageUrl={liveUrl}
         notesEnabled={webVisible}
         hasUnlockedSession={masterSessionUnlocked || Object.keys(unlockedSessions).length > 0}
         onClose={() => setContextMenu((prev) => ({ ...prev, open: false }))}
@@ -360,6 +362,7 @@ export function WebNotesOverlay({
           const title = clip.pageTitle?.trim().slice(0, 48) || '';
           handleCreateNoteAt(x, y, content, title, {
             sites: host ? [host] : undefined,
+            pinned: false,
           });
           showToast(t(loc, 'notes.savedToast', { title: title || t(loc, 'notes.untitled') }));
         }}

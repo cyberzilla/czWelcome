@@ -70,6 +70,7 @@ html[data-theme='light'] .cz-custom-scroll::-webkit-scrollbar-thumb:hover {
   inset: 0;
   z-index: 15;
   pointer-events: none;
+  contain: layout style;
 }
 
 .cz-sticky-note {
@@ -278,6 +279,8 @@ html[data-theme='light'] .cz-sticky-bubble-tooltip {
   box-shadow:
     0 24px 52px rgba(0, 0, 0, 0.38),
     0 6px 14px rgba(0, 0, 0, 0.22);
+  will-change: transform;
+  transition: none;
   user-select: none;
 }
 
@@ -1954,6 +1957,45 @@ html[data-theme='light'] .cz-notes-lockall-btn:hover {
   background: rgba(255, 255, 255, 0.92);
 }
 
+.cz-notes-scope-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  padding: 4px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.05);
+}
+
+html[data-theme='light'] .cz-notes-scope-tabs {
+  border-color: rgba(15, 23, 42, 0.1);
+  background: rgba(15, 23, 42, 0.04);
+}
+
+.cz-notes-scope-btn {
+  min-height: 32px;
+  padding: 5px 10px;
+  border: none;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--cz-text-muted);
+  font-size: 0.76rem;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: background 140ms ease, color 140ms ease;
+}
+
+.cz-notes-scope-btn:hover {
+  color: var(--cz-text-primary);
+}
+
+.cz-notes-scope-btn.is-active {
+  background: var(--cz-accent);
+  color: var(--cz-accent-text);
+}
+
 .cz-notes-search {
   display: flex;
   align-items: center;
@@ -1964,7 +2006,46 @@ html[data-theme='light'] .cz-notes-lockall-btn:hover {
   background: rgba(255, 255, 255, 0.06);
 }
 
-html[data-theme='light'] .cz-notes-search {
+html[data-theme='light'] .cz-notes-scope-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  padding: 4px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.05);
+}
+
+html[data-theme='light'] .cz-notes-scope-tabs {
+  border-color: rgba(15, 23, 42, 0.1);
+  background: rgba(15, 23, 42, 0.04);
+}
+
+.cz-notes-scope-btn {
+  min-height: 32px;
+  padding: 5px 10px;
+  border: none;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--cz-text-muted);
+  font-size: 0.76rem;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: background 140ms ease, color 140ms ease;
+}
+
+.cz-notes-scope-btn:hover {
+  color: var(--cz-text-primary);
+}
+
+.cz-notes-scope-btn.is-active {
+  background: var(--cz-accent);
+  color: var(--cz-accent-text);
+}
+
+.cz-notes-search {
   border-color: rgba(15, 23, 42, 0.12);
   background: rgba(255, 255, 255, 0.7);
 }
