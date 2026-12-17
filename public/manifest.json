@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "czWelcome: Calm New Tab & Kids Edu Games",
-  "version": "0.0.5",
+  "version": "0.0.6",
   "description": "Minimalist Bonjourr-inspired New Tab startpage with an offline-ready Educational Game Hub for kids.",
   "homepage_url": "https://github.com/cyberzilla/czWelcome",
   "incognito": "split",
