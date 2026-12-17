@@ -76,4 +76,38 @@ describe('ClockGreeting and SearchBar', () => {
     fireEvent.keyDown(document, { key: '/' });
     expect(document.activeElement).toBe(input);
   });
+
+  it('renders transparent classic dial with numerals 1-12, 60 ticks, and red second hand', () => {
+    const { container } = render(
+      <ClockGreeting
+        clock={{
+          enabled: true,
+          style: 'analog',
+          hour24: true,
+          showSeconds: true,
+          showDate: false,
+          dateFormat: 'full',
+          showGreeting: false,
+          customGreeting: '',
+          userName: '',
+          timezone: '',
+        }}
+        locale="id"
+        now={new Date(2026, 11, 17, 10, 10, 35)}
+      />,
+    );
+
+    const svg = screen.getByRole('img', { name: /jam analog/i });
+    const bezel = container.querySelector('.cz-analog-bezel');
+    expect(bezel).toHaveAttribute('fill', 'none');
+    expect(container.querySelectorAll('.cz-analog-tick')).toHaveLength(60);
+    expect(container.querySelectorAll('.cz-analog-numeral')).toHaveLength(12);
+    expect(svg.textContent).toContain('12');
+    expect(svg.textContent).toContain('6');
+
+    const secondGroup = container.querySelector('.cz-analog-second-group');
+    expect(secondGroup).not.toBeNull();
+    expect(secondGroup).toHaveAttribute('data-second-angle', '210');
+    expect(secondGroup?.getAttribute('transform')).toBe('rotate(210 100 100)');
+  });
 });

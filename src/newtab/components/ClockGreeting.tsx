@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { t } from '../../core/i18n';
 import type { AppSettings, Locale } from '../../core/types';
 
@@ -7,6 +7,13 @@ export interface ClockGreetingProps {
   locale: Locale;
   now?: Date;
 }
+
+const HOUR_NUMERALS = [12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] as const;
+const DIAL_TICKS = Array.from({ length: 60 }, (_, index) => index);
+
+// Underdamped spring constants (zeta ~= 0.40, peak overshoot ~25% at ~122ms, settles < 400ms)
+const SPRING_STIFFNESS = 780;
+const SPRING_DAMPING = 22.5;
 
 export function formatGreeting(hour: number, userName: string, locale: Locale): string {
   let key: 'greeting.morning' | 'greeting.afternoon' | 'greeting.evening' | 'greeting.night';
@@ -66,16 +73,61 @@ function formatLocalizedDate(date: Date, format: AppSettings['clock']['dateForma
   return date.toLocaleDateString(loc, { weekday: 'long', month: 'long', day: 'numeric' });
 }
 
+function prefersReducedMotion(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  );
+}
+
 export function ClockGreeting({ clock, locale, now }: ClockGreetingProps) {
   const [liveDate, setLiveDate] = useState<Date>(() => now ?? new Date());
+  const secondHandRef = useRef<SVGGElement | null>(null);
+
+  const springRef = useRef<{
+    initialized: boolean;
+    prevSec: number;
+    targetDeg: number;
+    currentDeg: number;
+    velocity: number;
+    rafId: number;
+    lastTs: number;
+  }>({
+    initialized: false,
+    prevSec: 0,
+    targetDeg: 0,
+    currentDeg: 0,
+    velocity: 0,
+    rafId: 0,
+    lastTs: 0,
+  });
 
   useEffect(() => {
     if (now) {
       setLiveDate(now);
       return;
     }
-    const timer = window.setInterval(() => setLiveDate(new Date()), 1000);
-    return () => window.clearInterval(timer);
+
+    let timeoutId = 0;
+    let active = true;
+
+    const scheduleNextTick = () => {
+      const delay = Math.max(20, 1004 - (Date.now() % 1000));
+      timeoutId = window.setTimeout(() => {
+        if (!active) return;
+        setLiveDate(new Date());
+        scheduleNextTick();
+      }, delay);
+    };
+
+    setLiveDate(new Date());
+    scheduleNextTick();
+
+    return () => {
+      active = false;
+      window.clearTimeout(timeoutId);
+    };
   }, [now]);
 
   const rawDate = now ?? liveDate;
@@ -89,10 +141,115 @@ export function ClockGreeting({ clock, locale, now }: ClockGreetingProps) {
     : formatGreeting(zonedDate.getHours(), clock.userName, locale);
 
   const dateLabel = formatLocalizedDate(zonedDate, clock.dateFormat, locale);
-  const secondsAngle = zonedDate.getSeconds() * 6;
-  const minutesAngle = zonedDate.getMinutes() * 6 + zonedDate.getSeconds() * 0.1;
+  const currentSec = zonedDate.getSeconds();
+  const secondsAngle = currentSec * 6;
+  const minutesAngle = zonedDate.getMinutes() * 6 + currentSec * 0.1;
   const hoursAngle = (zonedDate.getHours() % 12) * 30 + zonedDate.getMinutes() * 0.5;
   const digital = formatDigitalTime(zonedDate, clock.hour24, clock.showSeconds);
+
+  // Underdamped velocity spring on live analog second hand ticks (resets cleanly for static tests/reduced motion)
+  useLayoutEffect(() => {
+    const hand = secondHandRef.current;
+    const state = springRef.current;
+
+    if (!clock.enabled || clock.style !== 'analog' || !clock.showSeconds || !hand) {
+      if (state.rafId) {
+        cancelAnimationFrame(state.rafId);
+        state.rafId = 0;
+      }
+      state.initialized = false;
+      return;
+    }
+
+    const staticMode = Boolean(now) || prefersReducedMotion() || typeof requestAnimationFrame !== 'function';
+    if (staticMode) {
+      if (state.rafId) {
+        cancelAnimationFrame(state.rafId);
+        state.rafId = 0;
+      }
+      state.targetDeg = secondsAngle;
+      state.currentDeg = secondsAngle;
+      state.velocity = 0;
+      state.prevSec = currentSec;
+      state.initialized = true;
+      hand.setAttribute('transform', `rotate(${secondsAngle} 100 100)`);
+      return;
+    }
+
+    if (!state.initialized) {
+      state.initialized = true;
+      state.prevSec = currentSec;
+      state.targetDeg = secondsAngle;
+      state.currentDeg = secondsAngle;
+      state.velocity = 0;
+      hand.setAttribute('transform', `rotate(${secondsAngle} 100 100)`);
+      return;
+    }
+
+    if (currentSec === state.prevSec) return;
+
+    const deltaSec = (currentSec - state.prevSec + 60) % 60;
+    state.prevSec = currentSec;
+
+    if (deltaSec > 2) {
+      // Tab resumed after pause: jump cleanly close to new second then perform one subtle landing bounce
+      state.targetDeg += deltaSec * 6;
+      state.currentDeg = state.targetDeg - 6;
+      state.velocity = 24;
+    } else {
+      state.targetDeg += deltaSec * 6;
+    }
+
+    if (state.rafId) return;
+    state.lastTs = performance.now();
+
+    const step = (ts: number) => {
+      const dt = Math.min(0.032, Math.max(0.001, (ts - state.lastTs) / 1000));
+      state.lastTs = ts;
+
+      const accel = SPRING_STIFFNESS * (state.targetDeg - state.currentDeg) - SPRING_DAMPING * state.velocity;
+      state.velocity += accel * dt;
+      state.currentDeg += state.velocity * dt;
+
+      if (secondHandRef.current) {
+        secondHandRef.current.setAttribute(
+          'transform',
+          `rotate(${state.currentDeg.toFixed(3)} 100 100)`,
+        );
+      }
+
+      const settled =
+        Math.abs(state.targetDeg - state.currentDeg) < 0.015 &&
+        Math.abs(state.velocity) < 0.08;
+
+      if (settled) {
+        state.currentDeg = state.targetDeg;
+        state.velocity = 0;
+        state.rafId = 0;
+        if (secondHandRef.current) {
+          secondHandRef.current.setAttribute(
+            'transform',
+            `rotate(${state.targetDeg.toFixed(3)} 100 100)`,
+          );
+        }
+        return;
+      }
+
+      state.rafId = requestAnimationFrame(step);
+    };
+
+    state.rafId = requestAnimationFrame(step);
+  }, [clock.enabled, clock.style, clock.showSeconds, currentSec, secondsAngle, now]);
+
+  useEffect(() => {
+    const state = springRef.current;
+    return () => {
+      if (state.rafId) {
+        cancelAnimationFrame(state.rafId);
+        state.rafId = 0;
+      }
+    };
+  }, []);
 
   if (!clock.enabled && !clock.showGreeting && !clock.showDate) {
     return null;
@@ -107,59 +264,100 @@ export function ClockGreeting({ clock, locale, now }: ClockGreetingProps) {
         clock.style === 'analog' ? (
           <svg
             className="cz-analog-clock"
-            viewBox="0 0 120 120"
-            width="116"
-            height="116"
+            viewBox="0 0 200 200"
+            width="168"
+            height="168"
             role="img"
             aria-label={locale === 'id' ? 'Jam analog' : 'Analog clock'}
           >
-            <circle cx="60" cy="60" r="54" fill="var(--cz-hud-bg)" stroke="var(--cz-hud-border)" strokeWidth="1.75" />
-            {[0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330].map((deg) => (
-              <line
-                key={deg}
-                x1="60"
-                y1="12"
-                x2="60"
-                y2={deg % 90 === 0 ? '19' : '15'}
-                stroke="var(--cz-backdrop-muted)"
-                strokeWidth={deg % 90 === 0 ? '2.2' : '1.3'}
-                strokeLinecap="round"
-                transform={`rotate(${deg} 60 60)`}
+            {/* Bold outer bezel with fully transparent interior */}
+            <circle
+              className="cz-analog-bezel"
+              cx="100"
+              cy="100"
+              r="92"
+              fill="none"
+            />
+            <circle
+              className="cz-analog-rim-inner"
+              cx="100"
+              cy="100"
+              r="87"
+              fill="none"
+            />
+
+            {/* 60 perimeter tick marks matching classic dial layout */}
+            {DIAL_TICKS.map((idx) => {
+              const deg = idx * 6;
+              const isMajor = idx % 5 === 0;
+              return (
+                <line
+                  key={idx}
+                  className={isMajor ? 'cz-analog-tick is-major' : 'cz-analog-tick'}
+                  x1="100"
+                  y1="14.5"
+                  x2="100"
+                  y2={isMajor ? '21.5' : '19.5'}
+                  transform={`rotate(${deg} 100 100)`}
+                />
+              );
+            })}
+
+            {/* Bold upright geometric numerals 1-12 */}
+            {HOUR_NUMERALS.map((num, idx) => {
+              const rad = ((idx * 30 - 90) * Math.PI) / 180;
+              const radius = 64.5;
+              const x = Number((100 + radius * Math.cos(rad)).toFixed(2));
+              const y = Number((100 + radius * Math.sin(rad)).toFixed(2));
+              return (
+                <text
+                  key={num}
+                  className="cz-analog-numeral"
+                  x={x}
+                  y={y}
+                  textAnchor="middle"
+                  dominantBaseline="central"
+                >
+                  {num}
+                </text>
+              );
+            })}
+
+            {/* Tapered hour hand */}
+            <g transform={`rotate(${hoursAngle} 100 100)`}>
+              <polygon
+                className="cz-analog-hand cz-analog-hour"
+                points="100,45 104,97 102.2,110.5 97.8,110.5 96,97"
               />
-            ))}
-            <line
-              x1="60"
-              y1="60"
-              x2="60"
-              y2="32"
-              stroke="var(--cz-backdrop-text)"
-              strokeWidth="3.2"
-              strokeLinecap="round"
-              transform={`rotate(${hoursAngle} 60 60)`}
-            />
-            <line
-              x1="60"
-              y1="60"
-              x2="60"
-              y2="22"
-              stroke="var(--cz-backdrop-text)"
-              strokeWidth="2.2"
-              strokeLinecap="round"
-              transform={`rotate(${minutesAngle} 60 60)`}
-            />
+            </g>
+
+            {/* Tapered minute hand */}
+            <g transform={`rotate(${minutesAngle} 100 100)`}>
+              <polygon
+                className="cz-analog-hand cz-analog-minute"
+                points="100,23.5 103.2,97 101.8,112 98.2,112 96.8,97"
+              />
+            </g>
+
+            {/* Classic red second needle with counterweight & spring bounce */}
             {clock.showSeconds && (
-              <line
-                x1="60"
-                y1="64"
-                x2="60"
-                y2="18"
-                stroke="var(--cz-accent)"
-                strokeWidth="1.4"
-                strokeLinecap="round"
-                transform={`rotate(${secondsAngle} 60 60)`}
-              />
+              <g
+                ref={secondHandRef}
+                className="cz-analog-second-group"
+                data-second-angle={secondsAngle}
+              >
+                <polygon
+                  className="cz-analog-second"
+                  points="100,19 101.05,98 102.1,122 97.9,122 98.95,98"
+                />
+              </g>
             )}
-            <circle cx="60" cy="60" r="3.5" fill="var(--cz-backdrop-text)" />
+
+            {/* Bronze/amber metallic collar & red center jewel matching reference dial */}
+            <circle cx="100" cy="100" r="6" className="cz-analog-hub-shadow" />
+            <circle cx="100" cy="100" r="5" className="cz-analog-hub-brass" />
+            <circle cx="100" cy="100" r="3" className="cz-analog-hub-ring" />
+            <circle cx="100" cy="100" r="2.3" className="cz-analog-hub-cap" />
           </svg>
         ) : (
           <div className="cz-digital-clock">
@@ -168,6 +366,7 @@ export function ClockGreeting({ clock, locale, now }: ClockGreetingProps) {
           </div>
         )
       )}
+
       {clock.showGreeting && <h1 className="cz-greeting-text">{greeting}</h1>}
       {clock.showDate && <p className="cz-date-text">{dateLabel}</p>}
     </section>

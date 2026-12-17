@@ -19,6 +19,7 @@
   padding: 20px 28px 24px;
   --cz-backdrop-text: #ffffff;
   --cz-backdrop-muted: rgba(255, 255, 255, 0.84);
+  --cz-clock-hand-edge: rgba(15, 23, 42, 0.28);
   --cz-hud-bg: rgba(12, 18, 30, 0.16);
   --cz-hud-bg-hover: rgba(255, 255, 255, 0.15);
   --cz-hud-border: rgba(255, 255, 255, 0.18);
@@ -30,6 +31,7 @@
 .cz-newtab[data-backdrop-tone='dark'] {
   --cz-backdrop-text: #0f172a;
   --cz-backdrop-muted: rgba(15, 23, 42, 0.76);
+  --cz-clock-hand-edge: rgba(255, 255, 255, 0.35);
   --cz-hud-bg: rgba(15, 23, 42, 0.05);
   --cz-hud-bg-hover: rgba(15, 23, 42, 0.12);
   --cz-hud-border: rgba(15, 23, 42, 0.16);
@@ -289,6 +291,80 @@
   gap: 6px;
   color: var(--cz-backdrop-text);
   text-shadow: 0 4px 24px rgba(0, 0, 0, var(--cz-text-shadow-alpha, 0.28));
+}
+
+.cz-analog-clock {
+  width: calc(168px * var(--cz-clock-scale, 1));
+  height: calc(168px * var(--cz-clock-scale, 1));
+  display: block;
+  overflow: visible;
+  filter: drop-shadow(0 6px 20px rgba(0, 0, 0, var(--cz-text-shadow-alpha, 0.28)));
+}
+
+.cz-analog-bezel {
+  stroke: var(--cz-backdrop-text);
+  stroke-width: 6.2;
+  opacity: 0.9;
+}
+
+.cz-analog-rim-inner {
+  stroke: var(--cz-backdrop-muted);
+  stroke-width: 0.9;
+  opacity: 0.34;
+}
+
+.cz-analog-tick {
+  stroke: var(--cz-backdrop-muted);
+  stroke-width: 1.05;
+  stroke-linecap: round;
+  opacity: 0.74;
+}
+
+.cz-analog-tick.is-major {
+  stroke: var(--cz-backdrop-text);
+  stroke-width: 2.5;
+  opacity: 0.96;
+}
+
+.cz-analog-numeral {
+  fill: var(--cz-backdrop-text);
+  font-family: var(--cz-font-sans);
+  font-size: 21.5px;
+  font-weight: 650;
+  letter-spacing: -0.04em;
+  user-select: none;
+}
+
+.cz-analog-hand {
+  fill: var(--cz-backdrop-text);
+  stroke: var(--cz-clock-hand-edge);
+  stroke-width: 0.8;
+  stroke-linejoin: round;
+}
+
+.cz-analog-second {
+  fill: #ef4444;
+  stroke: rgba(127, 29, 29, 0.35);
+  stroke-width: 0.4;
+  stroke-linejoin: round;
+}
+
+.cz-analog-hub-shadow {
+  fill: rgba(15, 23, 42, 0.42);
+}
+
+.cz-analog-hub-brass {
+  fill: #b45309;
+  stroke: #f59e0b;
+  stroke-width: 0.9;
+}
+
+.cz-analog-hub-ring {
+  fill: #1e293b;
+}
+
+.cz-analog-hub-cap {
+  fill: #ef4444;
 }
 
 .cz-digital-clock {

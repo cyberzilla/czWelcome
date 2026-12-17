@@ -742,7 +742,11 @@ export function SettingsDrawer({
                   onChange={(e) =>
                     patch((p) => ({
                       ...p,
-                      clock: { ...p.clock, style: e.target.value as 'digital' | 'analog' },
+                      clock: {
+                        ...p.clock,
+                        style: e.target.value as 'digital' | 'analog',
+                        showSeconds: e.target.value === 'analog' ? true : p.clock.showSeconds,
+                      },
                     }))
                   }
                 >
