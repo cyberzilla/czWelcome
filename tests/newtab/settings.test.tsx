@@ -156,4 +156,38 @@ describe('Settings v2, Full Customizability, Expressive Motion, and Backup', () 
     const saveBtn = await screen.findByRole('button', { name: /save background photo|simpan foto/i });
     expect(saveBtn.closest('.cz-photo-credit')).not.toBeNull();
   });
+
+  it('applies glass opacity, glass blur, content width, vertical align, and section spacing live', async () => {
+    window.localStorage.setItem(
+      SETTINGS_STORAGE_KEY,
+      JSON.stringify({
+        ...DEFAULT_SETTINGS,
+        locale: 'en',
+        themeMode: 'dark',
+        appearance: {
+          ...DEFAULT_SETTINGS.appearance,
+          glassOpacity: 8,
+          glassBlur: 28,
+        },
+        layout: {
+          maxWidthPx: 1040,
+          verticalAlign: 'top',
+          elementGapPx: 36,
+        },
+      }),
+    );
+
+    render(<App />);
+    await waitFor(() => {
+      expect(document.documentElement.style.getPropertyValue('--cz-glass-alpha')).toBe('0.08');
+    });
+
+    expect(document.documentElement.style.getPropertyValue('--cz-glass-bg')).toBe('rgba(12, 18, 30, 0.08)');
+    expect(document.documentElement.style.getPropertyValue('--cz-blur')).toBe('28px');
+
+    const main = screen.getByRole('main');
+    expect(main).toHaveAttribute('data-vertical-align', 'top');
+    expect(main.style.getPropertyValue('--cz-stage-max-width')).toBe('1040px');
+    expect(main.style.getPropertyValue('--cz-stage-gap')).toBe('36px');
+  });
 });

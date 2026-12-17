@@ -122,14 +122,16 @@ export function App() {
       '--cz-active-font',
       resolveFontStack(settings.appearance.fontPreset, settings.appearance.customFontFamily),
     );
+    const glassAlpha = Math.min(0.9, Math.max(0, settings.appearance.glassOpacity / 100));
     root.style.setProperty('--cz-clock-scale', String(settings.appearance.clockScale));
     root.style.setProperty('--cz-text-shadow-alpha', String(settings.appearance.textShadow / 100));
     root.style.setProperty('--cz-blur', `${settings.appearance.glassBlur}px`);
+    root.style.setProperty('--cz-glass-alpha', String(glassAlpha));
     root.style.setProperty(
       '--cz-glass-bg',
       effectiveTheme === 'light'
-        ? `rgba(255, 255, 255, ${Math.max(0.45, settings.appearance.glassOpacity / 100)})`
-        : `rgba(15, 23, 42, ${Math.max(0.16, settings.appearance.glassOpacity / 100)})`,
+        ? `rgba(255, 255, 255, ${glassAlpha})`
+        : `rgba(12, 18, 30, ${glassAlpha})`,
     );
     applyTabAppearance(settings.tab, document);
   }, [effectiveTheme, settings.appearance, settings.tab, settings.locale]);

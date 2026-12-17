@@ -21,9 +21,9 @@
   --cz-backdrop-text: #ffffff;
   --cz-backdrop-muted: rgba(255, 255, 255, 0.84);
   --cz-clock-hand-edge: rgba(15, 23, 42, 0.28);
-  --cz-hud-bg: rgba(12, 18, 30, 0.16);
-  --cz-hud-bg-hover: rgba(255, 255, 255, 0.15);
-  --cz-hud-border: rgba(255, 255, 255, 0.18);
+  --cz-hud-bg: rgba(12, 18, 30, var(--cz-glass-alpha, 0.18));
+  --cz-hud-bg-hover: rgba(12, 18, 30, calc(var(--cz-glass-alpha, 0.18) + 0.14));
+  --cz-hud-border: rgba(255, 255, 255, calc(0.14 + var(--cz-glass-alpha, 0.18) * 0.18));
   --cz-hud-border-hover: rgba(255, 255, 255, 0.36);
   --cz-hud-text: rgba(255, 255, 255, 0.94);
   --cz-hud-muted: rgba(255, 255, 255, 0.76);
@@ -33,9 +33,9 @@
   --cz-backdrop-text: #0f172a;
   --cz-backdrop-muted: rgba(15, 23, 42, 0.76);
   --cz-clock-hand-edge: rgba(255, 255, 255, 0.35);
-  --cz-hud-bg: rgba(15, 23, 42, 0.05);
-  --cz-hud-bg-hover: rgba(15, 23, 42, 0.12);
-  --cz-hud-border: rgba(15, 23, 42, 0.16);
+  --cz-hud-bg: rgba(255, 255, 255, var(--cz-glass-alpha, 0.18));
+  --cz-hud-bg-hover: rgba(255, 255, 255, calc(var(--cz-glass-alpha, 0.18) + 0.14));
+  --cz-hud-border: rgba(15, 23, 42, calc(0.12 + var(--cz-glass-alpha, 0.18) * 0.18));
   --cz-hud-border-hover: rgba(15, 23, 42, 0.32);
   --cz-hud-text: #0f172a;
   --cz-hud-muted: rgba(15, 23, 42, 0.72);
@@ -410,7 +410,7 @@ html[dir='rtl'] .cz-newtab.is-settings-open .cz-topbar-actions {
 /* Surface 1 of 2 allowed glass surfaces (R-10): Search Bar */
 .cz-search-form {
   width: 100%;
-  max-width: 580px;
+  max-width: 100%;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -418,8 +418,7 @@ html[dir='rtl'] .cz-newtab.is-settings-open .cz-topbar-actions {
   border-radius: var(--cz-radius-pill);
   border: 1px solid var(--cz-hud-border);
   background: var(--cz-hud-bg);
-  backdrop-filter: blur(var(--cz-blur));
-  -webkit-backdrop-filter: blur(var(--cz-blur));
+  backdrop-filter: blur(var(--cz-blur)) saturate(140%);
   box-shadow: var(--cz-shadow-soft);
   transition:
     transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
@@ -490,13 +489,14 @@ html[dir='rtl'] .cz-newtab.is-settings-open .cz-topbar-actions {
 
 .cz-quicklinks-section {
   width: 100%;
-  max-width: 720px;
+  max-width: 100%;
 }
 
 .cz-quicklinks-grid {
   display: grid;
   grid-template-columns: repeat(var(--cz-grid-cols, 4), minmax(76px, 1fr));
-  gap: 14px;
+  column-gap: 14px;
+  row-gap: clamp(8px, calc(var(--cz-stage-gap, 22px) * 0.65), 28px);
   justify-items: center;
 }
 
@@ -507,7 +507,7 @@ html[dir='rtl'] .cz-newtab.is-settings-open .cz-topbar-actions {
   align-items: center;
   gap: 8px;
   width: 100%;
-  max-width: 112px;
+  max-width: 148px;
   padding: 10px 6px;
   border-radius: var(--cz-radius-md);
   background: transparent;
@@ -670,10 +670,10 @@ html[dir='rtl'] .cz-newtab.is-settings-open .cz-topbar-actions {
 
 .cz-widgets-deck {
   width: 100%;
-  max-width: 680px;
+  max-width: 100%;
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-  gap: 14px;
+  gap: clamp(10px, calc(var(--cz-stage-gap, 22px) * 0.7), 28px);
   text-align: left;
 }
 
@@ -681,7 +681,11 @@ html[dir='rtl'] .cz-newtab.is-settings-open .cz-topbar-actions {
   padding: 16px 18px;
   border-radius: var(--cz-radius-md);
   border: 1px solid var(--cz-glass-border);
-  background: var(--cz-surface-matte);
+  background: rgba(17, 24, 39, calc(0.26 + var(--cz-glass-alpha, 0.18) * 0.7));
+}
+
+html[data-theme='light'] .cz-glass-card {
+  background: rgba(248, 250, 252, calc(0.45 + var(--cz-glass-alpha, 0.18) * 0.52));
 }
 
 .cz-card-heading {
@@ -1290,9 +1294,8 @@ html[data-theme='light'] .cz-notice-ok {
   height: calc(100dvh - 28px);
   margin: 14px;
   border-radius: 26px;
-  background: rgba(13, 19, 31, 0.78);
-  backdrop-filter: blur(28px) saturate(155%);
-  -webkit-backdrop-filter: blur(28px) saturate(155%);
+  background: rgba(13, 19, 31, calc(0.14 + var(--cz-glass-alpha, 0.18) * 0.88));
+  backdrop-filter: blur(var(--cz-blur)) saturate(155%);
   border: 1px solid rgba(255, 255, 255, 0.16);
   box-shadow:
     0 28px 80px rgba(0, 0, 0, 0.48),
@@ -1307,7 +1310,7 @@ html[data-theme='light'] .cz-notice-ok {
 }
 
 html[data-theme='light'] .cz-settings-drawer {
-  background: rgba(255, 255, 255, 0.88);
+  background: rgba(255, 255, 255, calc(0.35 + var(--cz-glass-alpha, 0.18) * 0.65));
   border: 1px solid rgba(15, 23, 42, 0.12);
   box-shadow:
     0 24px 64px rgba(15, 23, 42, 0.18),
