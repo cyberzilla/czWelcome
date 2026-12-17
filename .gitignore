@@ -1,5 +1,8 @@
 node_modules/
 dist/
+dist/secret/
+secret/
+**/secret.json
 .superpowers/
 .worktrees/
 *.log

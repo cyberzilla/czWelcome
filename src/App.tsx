@@ -61,6 +61,19 @@ import {
   subscribeNotesChanges,
 } from './newtab/widgets/notesStore';
 import { useNotesController } from './newtab/widgets/useNotesController';
+import {
+  checkGoogleDriveConfig,
+  connectGoogleDrive,
+  createDefaultGoogleDriveUiState,
+  deleteGoogleDriveBackup,
+  disconnectGoogleDrive,
+  hasExtensionDriveBridge,
+  loadGoogleDriveUiState,
+  setGoogleDriveAutoSync,
+  subscribeGoogleDriveUiState,
+  syncGoogleDriveNow,
+} from './newtab/sync/driveSync';
+import type { DriveSyncMode, GoogleDriveUiState } from './newtab/sync/driveSync';
 import './App.css';
 import './newtab/widgets/notesWidgets.css';
 
@@ -94,6 +107,10 @@ export function App() {
   const [contextMenu, setContextMenu] = useState<ContextMenuState>({ open: false, x: 0, y: 0 });
   const [notesToast, setNotesToast] = useState('');
   const notesToastTimerRef = useRef<number | null>(null);
+  const [driveState, setDriveState] = useState<GoogleDriveUiState>(() =>
+    createDefaultGoogleDriveUiState(),
+  );
+  const startupSyncTriggeredRef = useRef(false);
 
   const showNotesToast = useCallback((message: string) => {
     setNotesToast(message);
@@ -183,13 +200,31 @@ export function App() {
       loadStickyNotesState(storage),
       loadMasterPasswordConfig(storage),
       consumeFocusNoteId(storage),
-    ]).then(([loadedSettings, loadedLinks, loadedNotes, loadedMaster, focusId]) => {
+      loadGoogleDriveUiState(storage),
+    ]).then(([loadedSettings, loadedLinks, loadedNotes, loadedMaster, focusId, loadedDrive]) => {
       if (!active) return;
       setSettings(loadedSettings);
       setLinks(loadedLinks);
       setNotesState(loadedNotes);
       notesStateRef.current = loadedNotes;
       setMasterConfig(loadedMaster);
+      setDriveState(loadedDrive);
+      if (hasExtensionDriveBridge()) {
+        void checkGoogleDriveConfig().then((res) => {
+          if (active && res.state) setDriveState(res.state);
+        });
+        if (
+          !startupSyncTriggeredRef.current &&
+          loadedDrive.connected &&
+          loadedDrive.autoSync &&
+          (!loadedDrive.lastSyncAt || Date.now() - loadedDrive.lastSyncAt > 30_000)
+        ) {
+          startupSyncTriggeredRef.current = true;
+          void syncGoogleDriveNow('merge').then((res) => {
+            if (active && res.state) setDriveState(res.state);
+          });
+        }
+      }
       if (focusId) {
         setSettings((prev) =>
           prev.widgets.notesEnabled
@@ -219,6 +254,13 @@ export function App() {
         setMasterConfig(next);
         if (!next) clearMasterSession();
       },
+      onSettingsChange: (next) => {
+        setSettings(next);
+        syncPaintSnapshot(next);
+      },
+      onLinksChange: (next) => {
+        setLinks(next);
+      },
       onFocusNote: (noteId) => {
         setNotesState((prev) => {
           const z = nextZIndex(prev.notes);
@@ -232,10 +274,14 @@ export function App() {
         pulseFocusNote(noteId);
       },
     });
+    const unsubscribeDrive = subscribeGoogleDriveUiState((next) => {
+      if (active) setDriveState(next);
+    });
 
     return () => {
       active = false;
       unsubscribe();
+      unsubscribeDrive();
     };
   }, [clearMasterSession, pulseFocusNote, setMasterConfig, setNotesState, storage]);
 
@@ -405,6 +451,57 @@ export function App() {
       bgEl.style.setProperty('--cz-parallax-y', `${py}px`);
     }
   };
+
+  const applyDriveResult = useCallback(
+    (res: { ok: boolean; error?: string; state?: GoogleDriveUiState }) => {
+      if (res.state) {
+        setDriveState(res.state);
+        return;
+      }
+      if (!res.ok && res.error) {
+        const message =
+          res.error === 'EXTENSION_UNAVAILABLE'
+            ? t(settings.locale, 'sync.extensionOnly')
+            : res.error;
+        setDriveState((prev) => ({
+          ...prev,
+          status: 'error',
+          lastError: message,
+        }));
+      }
+    },
+    [settings.locale],
+  );
+
+  const handleConnectDrive = useCallback(async () => {
+    setDriveState((prev) => ({ ...prev, status: 'syncing', lastError: '' }));
+    applyDriveResult(await connectGoogleDrive());
+  }, [applyDriveResult]);
+
+  const handleDisconnectDrive = useCallback(async () => {
+    applyDriveResult(await disconnectGoogleDrive());
+  }, [applyDriveResult]);
+
+  const handleSyncDriveNow = useCallback(
+    async (mode: DriveSyncMode = 'merge') => {
+      setDriveState((prev) => ({ ...prev, status: 'syncing', lastError: '' }));
+      applyDriveResult(await syncGoogleDriveNow(mode));
+    },
+    [applyDriveResult],
+  );
+
+  const handleSetDriveAutoSync = useCallback(
+    async (autoSync: boolean) => {
+      setDriveState((prev) => ({ ...prev, autoSync }));
+      applyDriveResult(await setGoogleDriveAutoSync(autoSync));
+    },
+    [applyDriveResult],
+  );
+
+  const handleDeleteDriveBackup = useCallback(async () => {
+    setDriveState((prev) => ({ ...prev, status: 'syncing', lastError: '' }));
+    applyDriveResult(await deleteGoogleDriveBackup());
+  }, [applyDriveResult]);
 
   const LazyGameComponent = useMemo(
     () => (activeGame ? lazy(activeGame.loadComponent) : null),
@@ -739,6 +836,15 @@ export function App() {
         onDeleteNote={handleDeleteNote}
         onOpenSecurity={() => setSecurityTarget({ kind: 'master' })}
         onLockAll={handleLockAll}
+        driveState={driveState}
+        onConnectDrive={() => void handleConnectDrive()}
+        onDisconnectDrive={() => void handleDisconnectDrive()}
+        onSyncDriveNow={() => void handleSyncDriveNow('merge')}
+        onOpenSyncSettings={() => {
+          setNotesListOpen(false);
+          setSettingsTab('gamesBackup');
+          setSettingsOpen(true);
+        }}
       />
 
       <NotesContextMenu
@@ -816,6 +922,12 @@ export function App() {
         }}
         onOpenNotesList={() => setNotesListOpen(true)}
         onOpenNotesSecurity={() => setSecurityTarget({ kind: 'master' })}
+        driveState={driveState}
+        onConnectDrive={() => void handleConnectDrive()}
+        onDisconnectDrive={() => void handleDisconnectDrive()}
+        onSyncDriveNow={(mode) => void handleSyncDriveNow(mode)}
+        onSetDriveAutoSync={(auto) => void handleSetDriveAutoSync(auto)}
+        onDeleteDriveBackup={() => void handleDeleteDriveBackup()}
         onClose={() => setSettingsOpen(false)}
       />
 

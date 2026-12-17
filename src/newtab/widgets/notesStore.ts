@@ -1,6 +1,8 @@
 import { makeUniqueId } from '../../core/id';
 import { SETTINGS_STORAGE_KEY, isValidSettings } from '../../core/storage';
 import type { AppSettings, ChromeStorageArea, StorageAdapter } from '../../core/types';
+import { QUICK_LINKS_STORAGE_KEY, isValidQuickLinks } from '../quickLinks';
+import type { QuickLink } from '../quickLinks';
 import {
   isValidEncryptedEnvelope,
   isValidMasterConfig,
@@ -1621,6 +1623,7 @@ export function subscribeNotesChanges(callbacks: {
   onMasterChange: (next: MasterPasswordConfig | null) => void;
   onFocusNote?: (noteId: string) => void;
   onSettingsChange?: (next: AppSettings) => void;
+  onLinksChange?: (next: QuickLink[]) => void;
 }): () => void {
   const onStorageEvent = (event: StorageEvent) => {
     if (!canUseOwnLocalStorage()) return;
@@ -1638,6 +1641,8 @@ export function subscribeNotesChanges(callbacks: {
         callbacks.onFocusNote?.(parsed);
       } else if (event.key === SETTINGS_STORAGE_KEY && isValidSettings(parsed)) {
         callbacks.onSettingsChange?.(parsed);
+      } else if (event.key === QUICK_LINKS_STORAGE_KEY && isValidQuickLinks(parsed)) {
+        callbacks.onLinksChange?.(parsed);
       }
     } catch {
       // Ignore invalid external JSON
@@ -1694,6 +1699,12 @@ export function subscribeNotesChanges(callbacks: {
       const val = changes[SETTINGS_STORAGE_KEY].newValue;
       if (isValidSettings(val)) {
         callbacks.onSettingsChange?.(val);
+      }
+    }
+    if (changes[QUICK_LINKS_STORAGE_KEY]) {
+      const val = changes[QUICK_LINKS_STORAGE_KEY].newValue;
+      if (isValidQuickLinks(val)) {
+        callbacks.onLinksChange?.(val);
       }
     }
   };

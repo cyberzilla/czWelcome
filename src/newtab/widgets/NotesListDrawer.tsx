@@ -1,17 +1,28 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   IconClose,
+  IconCloud,
   IconGlobe,
   IconKey,
   IconLock,
+  IconLogOut,
   IconPin,
   IconPlus,
+  IconRefresh,
   IconSearch,
   IconTrash,
   IconUnlock,
 } from '../../components/Icons';
 import { t } from '../../core/i18n';
 import type { Locale } from '../../core/types';
+import {
+  createDefaultGoogleDriveUiState,
+  formatSyncStatusText,
+  getAccountDisplayName,
+  getAccountInitials,
+  isSafeAvatarSrc,
+} from '../sync/driveSync';
+import type { GoogleDriveUiState } from '../sync/driveSync';
 import type { MasterPasswordConfig } from './notesCrypto';
 import {
   doesNoteMatchWebUrlRule,
@@ -52,6 +63,11 @@ export interface NotesListDrawerProps {
   onDeleteNote: (id: string) => void;
   onOpenSecurity: () => void;
   onLockAll: () => void;
+  driveState?: GoogleDriveUiState;
+  onConnectDrive?: () => void;
+  onDisconnectDrive?: () => void;
+  onSyncDriveNow?: () => void;
+  onOpenSyncSettings?: () => void;
 }
 
 export function NotesListDrawer({
@@ -71,11 +87,17 @@ export function NotesListDrawer({
   onDeleteNote,
   onOpenSecurity,
   onLockAll,
+  driveState,
+  onConnectDrive,
+  onDisconnectDrive,
+  onSyncDriveNow,
+  onOpenSyncSettings,
 }: NotesListDrawerProps) {
   const [query, setQuery] = useState('');
   const [listScope, setListScope] = useState<'site' | 'all'>('site');
   const [confirmDeleteNote, setConfirmDeleteNote] = useState<StickyNote | null>(null);
   const [sitesNoteId, setSitesNoteId] = useState<string | null>(null);
+  const [avatarFailed, setAvatarFailed] = useState(false);
   const confirmRef = useRef<StickyNote | null>(null);
   const sitesIdRef = useRef<string | null>(null);
   const drawerRef = useRef<HTMLDivElement | null>(null);
@@ -106,6 +128,15 @@ export function NotesListDrawer({
     });
   }, [open, onClose]);
 
+  const effectiveDriveState = driveState ?? createDefaultGoogleDriveUiState();
+  const driveAccount = effectiveDriveState.account;
+  const rawAvatar = driveAccount?.avatarDataUrl || driveAccount?.picture || '';
+  const avatarSrc = isSafeAvatarSrc(rawAvatar) ? rawAvatar : '';
+
+  useEffect(() => {
+    setAvatarFailed(false);
+  }, [avatarSrc]);
+
   if (!open) return null;
 
   const hasSiteScope = Boolean(currentPageUrl && extractSiteHost(currentPageUrl));
@@ -134,6 +165,19 @@ export function NotesListDrawer({
       ? t(locale, 'notes.masterUnlocked')
       : t(locale, 'notes.masterSet')
     : t(locale, 'notes.masterNotSet');
+
+  const isDriveSyncing = effectiveDriveState.status === 'syncing';
+  const syncDotClass = !effectiveDriveState.connected
+    ? 'is-offline'
+    : `is-${effectiveDriveState.status}`;
+  const syncAccountName = effectiveDriveState.connected
+    ? getAccountDisplayName(driveAccount)
+    : t(locale, 'sync.title');
+  const syncAccountEmail =
+    effectiveDriveState.connected && driveAccount?.email && driveAccount.email !== syncAccountName
+      ? driveAccount.email
+      : '';
+  const syncStatusLabel = formatSyncStatusText(effectiveDriveState, locale);
 
   return (
     <div
@@ -328,30 +372,120 @@ export function NotesListDrawer({
         </div>
 
         <footer className="cz-notes-drawer-footer">
-          <button
-            type="button"
-            className="cz-notes-master-btn"
-            onClick={onOpenSecurity}
-          >
-            <span className={`cz-notes-master-icon${masterStateClass}`} aria-hidden="true">
-              <IconKey size={14} />
-            </span>
-            <span className="cz-notes-master-copy">
-              <strong>{t(locale, 'notes.masterPassword')}</strong>
-              <small>{masterStatusText}</small>
-            </span>
-            <span className={`cz-notes-master-dot${masterStateClass}`} aria-hidden="true" />
-          </button>
-          {hasUnlockedSession && (
+          <div className="cz-notes-sync-bar" data-testid="notes-drive-sync-bar">
+            <div
+              className={`cz-notes-sync-identity${onOpenSyncSettings ? ' is-clickable' : ''}`}
+              onClick={onOpenSyncSettings}
+              role={onOpenSyncSettings ? 'button' : undefined}
+              tabIndex={onOpenSyncSettings ? 0 : undefined}
+              onKeyDown={
+                onOpenSyncSettings
+                  ? (e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        onOpenSyncSettings();
+                      }
+                    }
+                  : undefined
+              }
+            >
+              <span className="cz-notes-sync-avatar" aria-hidden="true">
+                {avatarSrc && !avatarFailed ? (
+                  <img
+                    src={avatarSrc}
+                    alt=""
+                    referrerPolicy="no-referrer"
+                    onError={() => setAvatarFailed(true)}
+                  />
+                ) : effectiveDriveState.connected ? (
+                  <span className="cz-notes-sync-initials">
+                    {getAccountInitials(driveAccount)}
+                  </span>
+                ) : (
+                  <IconCloud size={15} />
+                )}
+              </span>
+
+              <span className="cz-notes-sync-copy">
+                <strong>{syncAccountName}</strong>
+                {syncAccountEmail && (
+                  <small className="cz-notes-sync-email">{syncAccountEmail}</small>
+                )}
+                <small className="cz-notes-sync-status">
+                  <span className={`cz-notes-sync-dot ${syncDotClass}`} aria-hidden="true" />
+                  <span>{syncStatusLabel}</span>
+                </small>
+              </span>
+            </div>
+
+            <div className="cz-notes-sync-actions">
+              {effectiveDriveState.connected ? (
+                <>
+                  {onSyncDriveNow && (
+                    <button
+                      type="button"
+                      className={`cz-sticky-icon-btn${isDriveSyncing ? ' is-spinning' : ''}`}
+                      aria-label={t(locale, 'sync.now')}
+                      title={t(locale, 'sync.now')}
+                      disabled={isDriveSyncing}
+                      onClick={onSyncDriveNow}
+                    >
+                      <IconRefresh size={14} />
+                    </button>
+                  )}
+                  {onDisconnectDrive && (
+                    <button
+                      type="button"
+                      className="cz-sticky-icon-btn"
+                      aria-label={t(locale, 'sync.disconnect')}
+                      title={t(locale, 'sync.disconnect')}
+                      onClick={onDisconnectDrive}
+                    >
+                      <IconLogOut size={14} />
+                    </button>
+                  )}
+                </>
+              ) : (
+                onConnectDrive && (
+                  <button
+                    type="button"
+                    className="cz-notes-sync-connect-btn"
+                    disabled={isDriveSyncing || effectiveDriveState.configAvailable === false}
+                    onClick={onConnectDrive}
+                  >
+                    {isDriveSyncing ? t(locale, 'sync.connecting') : t(locale, 'sync.connectShort')}
+                  </button>
+                )
+              )}
+            </div>
+          </div>
+
+          <div className="cz-notes-master-row">
             <button
               type="button"
-              className="cz-notes-lockall-btn"
-              onClick={onLockAll}
+              className="cz-notes-master-btn"
+              onClick={onOpenSecurity}
             >
-              <IconLock size={13} />
-              <span>{t(locale, 'notes.lockAll')}</span>
+              <span className={`cz-notes-master-icon${masterStateClass}`} aria-hidden="true">
+                <IconKey size={14} />
+              </span>
+              <span className="cz-notes-master-copy">
+                <strong>{t(locale, 'notes.masterPassword')}</strong>
+                <small>{masterStatusText}</small>
+              </span>
+              <span className={`cz-notes-master-dot${masterStateClass}`} aria-hidden="true" />
             </button>
-          )}
+            {hasUnlockedSession && (
+              <button
+                type="button"
+                className="cz-notes-lockall-btn"
+                onClick={onLockAll}
+              >
+                <IconLock size={13} />
+                <span>{t(locale, 'notes.lockAll')}</span>
+              </button>
+            )}
+          </div>
         </footer>
 
         {sitesNote && onUpdateMeta && (

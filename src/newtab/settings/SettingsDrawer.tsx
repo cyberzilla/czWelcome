@@ -3,12 +3,14 @@ import type { ChangeEvent, ReactNode } from 'react';
 import {
   IconClock,
   IconClose,
+  IconCloud,
   IconExternalLink,
   IconGitHub,
   IconGrid,
   IconImage,
   IconPalette,
   IconQuote,
+  IconRefresh,
   IconSliders,
 } from '../../components/Icons';
 import {
@@ -41,6 +43,14 @@ import {
 } from '../widgets/quotesService';
 import { exportBackupJson, parseBackupJson } from './backup';
 import { applyCustomCss } from './customCss';
+import {
+  createDefaultGoogleDriveUiState,
+  formatSyncStatusText,
+  getAccountDisplayName,
+  getAccountInitials,
+  isSafeAvatarSrc,
+} from '../sync/driveSync';
+import type { DriveSyncMode, GoogleDriveUiState } from '../sync/driveSync';
 
 export type SettingsTab =
   | 'appearance'
@@ -62,6 +72,12 @@ export interface SettingsDrawerProps {
   onResetDefaults?: () => void;
   onOpenNotesList?: () => void;
   onOpenNotesSecurity?: () => void;
+  driveState?: GoogleDriveUiState;
+  onConnectDrive?: () => void;
+  onDisconnectDrive?: () => void;
+  onSyncDriveNow?: (mode?: DriveSyncMode) => void;
+  onSetDriveAutoSync?: (autoSync: boolean) => void;
+  onDeleteDriveBackup?: () => void;
   onClose: () => void;
 }
 
@@ -86,6 +102,12 @@ export function SettingsDrawer({
   onResetDefaults,
   onOpenNotesList,
   onOpenNotesSecurity,
+  driveState,
+  onConnectDrive,
+  onDisconnectDrive,
+  onSyncDriveNow,
+  onSetDriveAutoSync,
+  onDeleteDriveBackup,
   onClose,
 }: SettingsDrawerProps) {
   const [tab, setTab] = useState<SettingsTab>(initialTab);
@@ -96,6 +118,7 @@ export function SettingsDrawer({
   const [quoteTestMsg, setQuoteTestMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const [quoteTesting, setQuoteTesting] = useState(false);
   const [cssInvalid, setCssInvalid] = useState(false);
+  const [driveAvatarFailed, setDriveAvatarFailed] = useState(false);
   const drawerRef = useRef<HTMLElement>(null);
   const photoInputRef = useRef<HTMLInputElement>(null);
   const importInputRef = useRef<HTMLInputElement>(null);
@@ -121,6 +144,16 @@ export function SettingsDrawer({
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [open, onClose]);
+
+  const effectiveDriveState = driveState ?? createDefaultGoogleDriveUiState();
+  const driveAccount = effectiveDriveState.account;
+  const rawDriveAvatar = driveAccount?.avatarDataUrl || driveAccount?.picture || '';
+  const driveAvatarSrc = isSafeAvatarSrc(rawDriveAvatar) ? rawDriveAvatar : '';
+  const isDriveSyncing = effectiveDriveState.status === 'syncing';
+
+  useEffect(() => {
+    setDriveAvatarFailed(false);
+  }, [driveAvatarSrc]);
 
   if (!open) return null;
 
@@ -1543,6 +1576,141 @@ export function SettingsDrawer({
                   />
                   {cssInvalid && <small className="cz-field-error">{t(loc, 'settings.customCssError')}</small>}
                 </label>
+              </SettingsSection>
+
+              <SettingsSection title={t(loc, 'sync.title')}>
+                <div className="cz-drive-card">
+                  <div className="cz-drive-account-row">
+                    <span className="cz-drive-avatar" aria-hidden="true">
+                      {driveAvatarSrc && !driveAvatarFailed ? (
+                        <img
+                          src={driveAvatarSrc}
+                          alt=""
+                          referrerPolicy="no-referrer"
+                          onError={() => setDriveAvatarFailed(true)}
+                        />
+                      ) : effectiveDriveState.connected ? (
+                        <span className="cz-drive-initials">
+                          {getAccountInitials(driveAccount)}
+                        </span>
+                      ) : (
+                        <IconCloud size={17} />
+                      )}
+                    </span>
+
+                    <div className="cz-drive-copy">
+                      <strong>
+                        {effectiveDriveState.connected
+                          ? getAccountDisplayName(driveAccount)
+                          : t(loc, 'sync.notConnected')}
+                      </strong>
+                      {effectiveDriveState.connected &&
+                        driveAccount?.email &&
+                        driveAccount.email !== getAccountDisplayName(driveAccount) && (
+                          <small>{driveAccount.email}</small>
+                        )}
+                      <small className={`cz-drive-status is-${effectiveDriveState.connected ? effectiveDriveState.status : 'offline'}`}>
+                        {formatSyncStatusText(effectiveDriveState, loc)}
+                      </small>
+                    </div>
+
+                    {effectiveDriveState.connected && onDisconnectDrive && (
+                      <button
+                        type="button"
+                        className="cz-btn-ghost cz-drive-disconnect"
+                        disabled={isDriveSyncing}
+                        onClick={onDisconnectDrive}
+                      >
+                        {t(loc, 'sync.disconnect')}
+                      </button>
+                    )}
+                  </div>
+
+                  {!effectiveDriveState.connected ? (
+                    <>
+                      <p className="cz-setting-hint">{t(loc, 'sync.signedOutHint')}</p>
+                      {effectiveDriveState.lastError && (
+                        <p className="cz-field-error">{effectiveDriveState.lastError}</p>
+                      )}
+                      {onConnectDrive && (
+                        <button
+                          type="button"
+                          className="cz-btn-primary"
+                          disabled={isDriveSyncing || effectiveDriveState.configAvailable === false}
+                          onClick={onConnectDrive}
+                        >
+                          <IconCloud size={15} />
+                          <span>
+                            {isDriveSyncing ? t(loc, 'sync.connecting') : t(loc, 'sync.connect')}
+                          </span>
+                        </button>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      {typeof effectiveDriveState.notesCount === 'number' && (
+                        <p className="cz-setting-hint">
+                          {t(loc, 'sync.summary', { notes: effectiveDriveState.notesCount })}
+                        </p>
+                      )}
+                      {onSetDriveAutoSync && (
+                        <label className="cz-setting-check">
+                          <input
+                            type="checkbox"
+                            checked={effectiveDriveState.autoSync}
+                            onChange={(e) => onSetDriveAutoSync(e.target.checked)}
+                          />
+                          <span>{t(loc, 'sync.autoSync')}</span>
+                        </label>
+                      )}
+                      {onSyncDriveNow && (
+                        <div className="cz-backup-actions">
+                          <button
+                            type="button"
+                            className="cz-btn-primary"
+                            disabled={isDriveSyncing}
+                            onClick={() => onSyncDriveNow('merge')}
+                          >
+                            <IconRefresh size={14} className={isDriveSyncing ? 'cz-spin' : ''} />
+                            <span>
+                              {isDriveSyncing ? t(loc, 'sync.statusSyncing') : t(loc, 'sync.now')}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            className="cz-btn-secondary"
+                            disabled={isDriveSyncing}
+                            onClick={() => onSyncDriveNow('push')}
+                          >
+                            {t(loc, 'sync.pushCloud')}
+                          </button>
+                        </div>
+                      )}
+                      <div className="cz-backup-actions">
+                        {onSyncDriveNow && (
+                          <button
+                            type="button"
+                            className="cz-btn-secondary"
+                            disabled={isDriveSyncing}
+                            onClick={() => onSyncDriveNow('pull')}
+                          >
+                            {t(loc, 'sync.pullCloud')}
+                          </button>
+                        )}
+                        {onDeleteDriveBackup && (
+                          <button
+                            type="button"
+                            className="cz-btn-ghost"
+                            disabled={isDriveSyncing}
+                            onClick={onDeleteDriveBackup}
+                          >
+                            {t(loc, 'sync.deleteCloud')}
+                          </button>
+                        )}
+                      </div>
+                    </>
+                  )}
+                </div>
               </SettingsSection>
 
               <SettingsSection title={t(loc, 'settings.section.backup')}>

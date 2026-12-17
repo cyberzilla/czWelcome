@@ -1881,6 +1881,107 @@ html[data-theme='light'] .cz-setting-check:hover {
   gap: 8px;
 }
 
+.cz-drive-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cz-drive-account-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+html[data-theme='light'] .cz-drive-account-row {
+  border-color: rgba(15, 23, 42, 0.09);
+  background: rgba(255, 255, 255, 0.62);
+}
+
+.cz-drive-avatar {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  overflow: hidden;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--cz-glass-border);
+  color: var(--cz-text-muted);
+}
+
+.cz-drive-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.cz-drive-initials {
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--cz-accent);
+}
+
+.cz-drive-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  line-height: 1.28;
+}
+
+.cz-drive-copy strong {
+  font-size: 0.84rem;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cz-drive-copy small {
+  font-size: 0.72rem;
+  color: var(--cz-text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cz-drive-status.is-synced,
+.cz-drive-status.is-idle {
+  color: #34d399;
+}
+
+html[data-theme='light'] .cz-drive-status.is-synced,
+html[data-theme='light'] .cz-drive-status.is-idle {
+  color: #047857;
+}
+
+.cz-drive-status.is-error {
+  color: #fca5a5;
+}
+
+html[data-theme='light'] .cz-drive-status.is-error {
+  color: #b91c1c;
+}
+
+.cz-drive-disconnect {
+  min-height: 34px;
+  padding: 4px 10px;
+  font-size: 0.74rem;
+}
+
+.cz-spin {
+  animation: czSpin 0.9s linear infinite;
+}
+
 .cz-hub-overlay {
   align-items: center;
   justify-content: center;

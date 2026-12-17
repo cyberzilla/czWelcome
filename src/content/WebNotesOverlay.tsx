@@ -12,6 +12,15 @@ import { resolveEffectiveTheme } from '../newtab/backgrounds/presets';
 import { NotesContextMenu } from '../newtab/widgets/NotesContextMenu';
 import type { ContextMenuState } from '../newtab/widgets/NotesContextMenu';
 import { NotesListDrawer } from '../newtab/widgets/NotesListDrawer';
+import {
+  connectGoogleDrive,
+  createDefaultGoogleDriveUiState,
+  disconnectGoogleDrive,
+  loadGoogleDriveUiState,
+  subscribeGoogleDriveUiState,
+  syncGoogleDriveNow,
+} from '../newtab/sync/driveSync';
+import type { GoogleDriveUiState } from '../newtab/sync/driveSync';
 import { NoteSecurityModal } from '../newtab/widgets/NoteSecurityModal';
 import type { SecurityModalTarget } from '../newtab/widgets/NoteSecurityModal';
 import { StickyNotesLayer } from '../newtab/widgets/StickyNotesLayer';
@@ -62,6 +71,7 @@ export function WebNotesOverlay({
   const [notesListOpen, setNotesListOpen] = useState(false);
   const [securityTarget, setSecurityTarget] = useState<SecurityModalTarget>(null);
   const [contextMenu, setContextMenu] = useState<ContextMenuState>({ open: false, x: 0, y: 0 });
+  const [driveState, setDriveState] = useState<GoogleDriveUiState>(createDefaultGoogleDriveUiState);
   const [isIncognito, setIsIncognito] = useState<boolean>(
     () => initialIsIncognito ?? isIncognitoContextSync(),
   );
@@ -129,12 +139,14 @@ export function WebNotesOverlay({
       initialIsIncognito !== undefined
         ? Promise.resolve(initialIsIncognito)
         : detectTabIncognitoContext(),
-    ]).then(([loadedSettings, loadedNotes, loadedMaster, detectedIncognito]) => {
+      loadGoogleDriveUiState(storage),
+    ]).then(([loadedSettings, loadedNotes, loadedMaster, detectedIncognito, loadedDrive]) => {
       if (!active) return;
       if (loadedSettings) setSettings(loadedSettings);
       if (loadedNotes) setNotesState(loadedNotes);
       setMasterConfig(loadedMaster);
       setIsIncognito(detectedIncognito);
+      setDriveState(loadedDrive);
       notesHydratedRef.current = true;
       setHydrationSeq((s) => s + 1);
     });
@@ -152,10 +164,14 @@ export function WebNotesOverlay({
         setSettings(next);
       },
     });
+    const unsubscribeDrive = subscribeGoogleDriveUiState((next) => {
+      setDriveState(next);
+    });
 
     return () => {
       active = false;
       unsubscribe();
+      unsubscribeDrive();
     };
     // Run only when storage adapter or clear callback changes; initial props are seed values only
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -345,6 +361,24 @@ export function WebNotesOverlay({
         onDeleteNote={handleDeleteNote}
         onOpenSecurity={() => setSecurityTarget({ kind: 'master' })}
         onLockAll={handleLockAll}
+        driveState={driveState}
+        onConnectDrive={() => {
+          void connectGoogleDrive().then((res) => {
+            if (res.state) setDriveState(res.state);
+            else if (!res.ok && res.error) showToast(res.error);
+          });
+        }}
+        onDisconnectDrive={() => {
+          void disconnectGoogleDrive().then((res) => {
+            if (res.state) setDriveState(res.state);
+          });
+        }}
+        onSyncDriveNow={() => {
+          void syncGoogleDriveNow('merge').then((res) => {
+            if (res.state) setDriveState(res.state);
+            else if (!res.ok && res.error) showToast(res.error);
+          });
+        }}
       />
 
       <NotesContextMenu

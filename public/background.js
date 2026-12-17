@@ -1,7 +1,31 @@
 const STICKY_NOTES_STORAGE_KEY = 'czw_sticky_notes_v2';
 const FOCUS_NOTE_ID_KEY = 'czw_focus_note_id';
+const SETTINGS_STORAGE_KEY = 'czw_settings_v2';
+const QUICK_LINKS_STORAGE_KEY = 'czw_quick_links_v1';
+const NOTES_MASTER_KEY = 'czw_notes_master_v1';
+const GDRIVE_STATE_STORAGE_KEY = 'czw_gdrive_state_v1';
+const GDRIVE_TOKENS_STORAGE_KEY = 'czw_gdrive_tokens_v1';
+const NOTES_TOMBSTONES_STORAGE_KEY = 'czw_notes_tombstones_v1';
+const SYNC_META_STORAGE_KEY = 'czw_sync_meta_v1';
+const GOOGLE_DRIVE_SYNC_FILENAME = 'czwelcome-sync-v1.json';
+const SECRET_JSON_RELATIVE_PATH = 'secret/secret.json';
+const GOOGLE_DRIVE_SCOPES = [
+  'https://www.googleapis.com/auth/drive.appdata',
+  'https://www.googleapis.com/auth/userinfo.email',
+  'https://www.googleapis.com/auth/userinfo.profile',
+];
+const TOMBSTONE_MAX_AGE_MS = 90 * 24 * 60 * 60 * 1000;
+const MAX_TOMBSTONES = 500;
+const MAX_AVATAR_BYTES = 128 * 1024;
 const NOTE_COLORS = ['amber', 'sage', 'rose', 'purple', 'sky', 'slate'];
 const MAX_MENU_NOTES = 25;
+
+let isApplyingRemoteSync = false;
+const remoteWrittenJsonByKey = new Map();
+let autoSyncDebounceTimer = null;
+let syncInFlightPromise = null;
+let syncMetaQueue = Promise.resolve();
+let driveStateQueue = Promise.resolve();
 
 function makeId(prefix) {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
@@ -623,9 +647,1135 @@ if (isWorkerIncognito()) {
   void buildContextMenus(true);
 }
 
+function readSyncStorageKeys(keys) {
+  return new Promise((resolve) => {
+    if (!chrome.storage || !chrome.storage.local || typeof chrome.storage.local.get !== 'function') {
+      resolve({});
+      return;
+    }
+    chrome.storage.local.get(keys, (items) => {
+      const err = chrome.runtime && chrome.runtime.lastError;
+      if (err) {
+        resolve({});
+        return;
+      }
+      resolve(items && typeof items === 'object' ? items : {});
+    });
+  });
+}
+
+function writeSyncStorageMap(map) {
+  return new Promise((resolve, reject) => {
+    if (!chrome.storage || !chrome.storage.local || typeof chrome.storage.local.set !== 'function') {
+      resolve();
+      return;
+    }
+    chrome.storage.local.set(map, () => {
+      const err = chrome.runtime && chrome.runtime.lastError;
+      if (err) {
+        reject(new Error(err.message || 'Storage write failed'));
+        return;
+      }
+      resolve();
+    });
+  });
+}
+
+function removeSyncStorageKeys(keys) {
+  return new Promise((resolve) => {
+    if (
+      !chrome.storage ||
+      !chrome.storage.local ||
+      typeof chrome.storage.local.remove !== 'function'
+    ) {
+      resolve();
+      return;
+    }
+    chrome.storage.local.remove(keys, () => {
+      void (chrome.runtime && chrome.runtime.lastError);
+      resolve();
+    });
+  });
+}
+
+function createDefaultDriveUiState(extra = {}) {
+  return {
+    version: 1,
+    connected: false,
+    account: null,
+    autoSync: true,
+    status: 'idle',
+    lastSyncAt: null,
+    lastError: '',
+    remoteFileId: null,
+    notesCount: 0,
+    configAvailable: true,
+    ...extra,
+  };
+}
+
+function isValidDriveUiState(value) {
+  return (
+    Boolean(value) &&
+    typeof value === 'object' &&
+    value.version === 1 &&
+    typeof value.connected === 'boolean' &&
+    typeof value.autoSync === 'boolean' &&
+    typeof value.lastError === 'string'
+  );
+}
+
+async function readDriveUiState() {
+  const items = await readSyncStorageKeys([GDRIVE_STATE_STORAGE_KEY]);
+  const raw = items[GDRIVE_STATE_STORAGE_KEY];
+  return isValidDriveUiState(raw) ? raw : createDefaultDriveUiState();
+}
+
+function updateDriveUiState(patchOrUpdater) {
+  driveStateQueue = driveStateQueue
+    .catch(() => undefined)
+    .then(async () => {
+      const current = await readDriveUiState();
+      const next =
+        typeof patchOrUpdater === 'function'
+          ? patchOrUpdater(current)
+          : { ...current, ...patchOrUpdater, version: 1 };
+      await writeSyncStorageMap({ [GDRIVE_STATE_STORAGE_KEY]: next });
+      return next;
+    });
+  return driveStateQueue;
+}
+
+function base64ToBase64Url(base64) {
+  return base64.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+}
+
+function randomBase64Url(byteLength) {
+  const bytes = new Uint8Array(byteLength);
+  crypto.getRandomValues(bytes);
+  return base64ToBase64Url(bytesToBase64(bytes));
+}
+
+async function createPkcePair() {
+  const verifier = randomBase64Url(48);
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
+  const challenge = base64ToBase64Url(bytesToBase64(new Uint8Array(digest)));
+  return { verifier, challenge };
+}
+
+function parseOAuthClientConfigJson(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const candidate =
+    raw.installed && typeof raw.installed === 'object'
+      ? raw.installed
+      : raw.web && typeof raw.web === 'object'
+        ? raw.web
+        : raw;
+  const clientId = typeof candidate.client_id === 'string' ? candidate.client_id.trim() : '';
+  if (!clientId) return null;
+  const clientSecret =
+    typeof candidate.client_secret === 'string' ? candidate.client_secret.trim() : '';
+  const authUri =
+    typeof candidate.auth_uri === 'string' && candidate.auth_uri.trim()
+      ? candidate.auth_uri.trim()
+      : 'https://accounts.google.com/o/oauth2/v2/auth';
+  const tokenUri =
+    typeof candidate.token_uri === 'string' && candidate.token_uri.trim()
+      ? candidate.token_uri.trim()
+      : 'https://oauth2.googleapis.com/token';
+  const redirectUris = Array.isArray(candidate.redirect_uris)
+    ? candidate.redirect_uris.filter((uri) => typeof uri === 'string' && uri.trim())
+    : [];
+  return {
+    clientId,
+    clientSecret,
+    authUri,
+    tokenUri,
+    redirectUris,
+  };
+}
+
+async function loadOAuthClientConfig() {
+  if (!chrome.runtime || typeof chrome.runtime.getURL !== 'function') {
+    return null;
+  }
+  try {
+    const url = chrome.runtime.getURL(SECRET_JSON_RELATIVE_PATH);
+    const res = await fetch(url, { cache: 'no-store' });
+    if (!res.ok) return null;
+    const raw = await res.json();
+    return parseOAuthClientConfigJson(raw);
+  } catch {
+    return null;
+  }
+}
+
+function resolveOAuthRedirectUri(config) {
+  const runtimeRedirect =
+    chrome.identity && typeof chrome.identity.getRedirectURL === 'function'
+      ? chrome.identity.getRedirectURL()
+      : chrome.runtime && chrome.runtime.id
+        ? `https://${chrome.runtime.id}.chromiumapp.org/`
+        : '';
+  const normalizedRuntime = runtimeRedirect.replace(/\/+$/, '');
+  if (config && Array.isArray(config.redirectUris) && normalizedRuntime) {
+    const exactMatch = config.redirectUris.find(
+      (uri) => uri.replace(/\/+$/, '') === normalizedRuntime,
+    );
+    if (exactMatch) return exactMatch;
+  }
+  if (runtimeRedirect) return runtimeRedirect;
+  if (config && Array.isArray(config.redirectUris) && config.redirectUris[0]) {
+    return config.redirectUris[0];
+  }
+  return '';
+}
+
+function pruneTombstoneList(items, now = Date.now()) {
+  const map = new Map();
+  const cutoff = now - TOMBSTONE_MAX_AGE_MS;
+  for (const item of Array.isArray(items) ? items : []) {
+    if (!item || typeof item.id !== 'string' || !item.id) continue;
+    if (typeof item.deletedAt !== 'number' || !Number.isFinite(item.deletedAt)) continue;
+    if (item.deletedAt < cutoff) continue;
+    const prev = map.get(item.id) || 0;
+    if (item.deletedAt > prev) {
+      map.set(item.id, item.deletedAt);
+    }
+  }
+  return Array.from(map.entries())
+    .map(([id, deletedAt]) => ({ id, deletedAt }))
+    .sort((a, b) => b.deletedAt - a.deletedAt)
+    .slice(0, MAX_TOMBSTONES);
+}
+
+function createSyncDeviceId() {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `dev_${crypto.randomUUID()}`;
+  }
+  return `dev_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function mutateSyncMeta(mutator) {
+  syncMetaQueue = syncMetaQueue
+    .catch(() => undefined)
+    .then(async () => {
+      const items = await readSyncStorageKeys([
+        SYNC_META_STORAGE_KEY,
+        SETTINGS_STORAGE_KEY,
+        QUICK_LINKS_STORAGE_KEY,
+        NOTES_MASTER_KEY,
+      ]);
+      const now = Date.now();
+      const rawMeta = items[SYNC_META_STORAGE_KEY];
+      const baseMeta =
+        rawMeta && typeof rawMeta === 'object' && typeof rawMeta.deviceId === 'string'
+          ? {
+              deviceId: rawMeta.deviceId,
+              settingsUpdatedAt:
+                typeof rawMeta.settingsUpdatedAt === 'number' ? rawMeta.settingsUpdatedAt : 0,
+              linksUpdatedAt:
+                typeof rawMeta.linksUpdatedAt === 'number' ? rawMeta.linksUpdatedAt : 0,
+              masterUpdatedAt:
+                typeof rawMeta.masterUpdatedAt === 'number' ? rawMeta.masterUpdatedAt : 0,
+              lastSyncedDigest:
+                typeof rawMeta.lastSyncedDigest === 'string' ? rawMeta.lastSyncedDigest : '',
+            }
+          : {
+              deviceId: createSyncDeviceId(),
+              settingsUpdatedAt: items[SETTINGS_STORAGE_KEY] ? now : 0,
+              linksUpdatedAt: items[QUICK_LINKS_STORAGE_KEY] ? now : 0,
+              masterUpdatedAt: items[NOTES_MASTER_KEY] ? now : 0,
+              lastSyncedDigest: '',
+            };
+      const nextMeta = mutator(baseMeta, items, now) || baseMeta;
+      await writeSyncStorageMap({ [SYNC_META_STORAGE_KEY]: nextMeta });
+      return nextMeta;
+    });
+  return syncMetaQueue;
+}
+
+function computePayloadDigest(payload) {
+  return JSON.stringify({
+    settings: payload.settings,
+    links: payload.links,
+    notes: payload.notes,
+    deletedNotes: payload.deletedNotes,
+    masterConfig: payload.masterConfig,
+  });
+}
+
+function parseRemoteDrivePayload(raw) {
+  if (!raw || typeof raw !== 'object' || raw.schemaVersion !== 1) return null;
+  const syncedAt =
+    typeof raw.syncedAt === 'number' && Number.isFinite(raw.syncedAt) ? raw.syncedAt : Date.now();
+  const rawSettings =
+    raw.settings && typeof raw.settings === 'object'
+      ? {
+          updatedAt:
+            typeof raw.settings.updatedAt === 'number' && Number.isFinite(raw.settings.updatedAt)
+              ? raw.settings.updatedAt
+              : 0,
+          data: raw.settings.data && typeof raw.settings.data === 'object' ? raw.settings.data : null,
+        }
+      : { updatedAt: 0, data: null };
+  const rawLinks =
+    raw.links && typeof raw.links === 'object'
+      ? {
+          updatedAt:
+            typeof raw.links.updatedAt === 'number' && Number.isFinite(raw.links.updatedAt)
+              ? raw.links.updatedAt
+              : 0,
+          data: Array.isArray(raw.links.data) ? raw.links.data : null,
+        }
+      : { updatedAt: 0, data: null };
+  const rawMaster =
+    raw.masterConfig && typeof raw.masterConfig === 'object'
+      ? {
+          updatedAt:
+            typeof raw.masterConfig.updatedAt === 'number' &&
+            Number.isFinite(raw.masterConfig.updatedAt)
+              ? raw.masterConfig.updatedAt
+              : 0,
+          data:
+            raw.masterConfig.data && typeof raw.masterConfig.data === 'object'
+              ? raw.masterConfig.data
+              : null,
+        }
+      : { updatedAt: 0, data: null };
+  const notes = Array.isArray(raw.notes)
+    ? raw.notes.filter((note) => note && typeof note === 'object' && typeof note.id === 'string')
+    : [];
+  const deletedNotes = pruneTombstoneList(raw.deletedNotes, syncedAt);
+  return {
+    schemaVersion: 1,
+    syncedAt,
+    deviceId: typeof raw.deviceId === 'string' && raw.deviceId ? raw.deviceId : 'remote',
+    settings: rawSettings,
+    links: rawLinks,
+    notes,
+    deletedNotes,
+    masterConfig: rawMaster,
+  };
+}
+
+function mergeDrivePayloadsInWorker(local, remote, mode = 'merge', now = Date.now()) {
+  if (!remote || mode === 'push') {
+    return {
+      ...local,
+      schemaVersion: 1,
+      syncedAt: now,
+      deletedNotes: pruneTombstoneList(local.deletedNotes, now),
+    };
+  }
+  if (mode === 'pull') {
+    return {
+      schemaVersion: 1,
+      syncedAt: now,
+      deviceId: local.deviceId,
+      settings: remote.settings.data ? remote.settings : local.settings,
+      links: remote.links.data ? remote.links : local.links,
+      notes: remote.notes,
+      deletedNotes: pruneTombstoneList(remote.deletedNotes, now),
+      masterConfig: remote.masterConfig,
+    };
+  }
+
+  let settings = local.settings;
+  if (!local.settings.data && remote.settings.data) {
+    settings = remote.settings;
+  } else if (remote.settings.data && remote.settings.updatedAt > local.settings.updatedAt) {
+    settings = remote.settings;
+  }
+
+  let links = local.links;
+  if (!local.links.data && remote.links.data) {
+    links = remote.links;
+  } else if (remote.links.data && remote.links.updatedAt > local.links.updatedAt) {
+    links = remote.links;
+  }
+
+  let masterConfig = local.masterConfig;
+  if (remote.masterConfig.data && !local.masterConfig.data && local.masterConfig.updatedAt === 0) {
+    masterConfig = remote.masterConfig;
+  } else if (remote.masterConfig.updatedAt > local.masterConfig.updatedAt) {
+    masterConfig = remote.masterConfig;
+  }
+
+  const deletedNotes = pruneTombstoneList(
+    [...local.deletedNotes, ...remote.deletedNotes],
+    now,
+  );
+  const deletedMap = new Map();
+  for (const entry of deletedNotes) {
+    deletedMap.set(entry.id, entry.deletedAt);
+  }
+
+  const noteById = new Map();
+  for (const note of remote.notes) {
+    noteById.set(note.id, note);
+  }
+  for (const note of local.notes) {
+    const existing = noteById.get(note.id);
+    const localUpdated =
+      typeof note.updatedAt === 'number' ? note.updatedAt : note.createdAt || 0;
+    const existingUpdated = existing
+      ? typeof existing.updatedAt === 'number'
+        ? existing.updatedAt
+        : existing.createdAt || 0
+      : -1;
+    if (!existing || localUpdated >= existingUpdated) {
+      noteById.set(note.id, note);
+    }
+  }
+
+  const mergedNotes = [];
+  for (const note of noteById.values()) {
+    const updatedAt = typeof note.updatedAt === 'number' ? note.updatedAt : note.createdAt || 0;
+    const deletedAt = deletedMap.get(note.id) || 0;
+    if (deletedAt > updatedAt) continue;
+    mergedNotes.push(note);
+  }
+  mergedNotes.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+
+  return {
+    schemaVersion: 1,
+    syncedAt: now,
+    deviceId: local.deviceId,
+    settings,
+    links,
+    notes: mergedNotes,
+    deletedNotes,
+    masterConfig,
+  };
+}
+
+function launchOAuthWebFlow(authUrl) {
+  return new Promise((resolve, reject) => {
+    if (!chrome.identity || typeof chrome.identity.launchWebAuthFlow !== 'function') {
+      reject(new Error('chrome.identity.launchWebAuthFlow is unavailable'));
+      return;
+    }
+    chrome.identity.launchWebAuthFlow({ url: authUrl, interactive: true }, (redirectedUrl) => {
+      const err = chrome.runtime && chrome.runtime.lastError;
+      if (err) {
+        reject(new Error(err.message || 'Sign-in cancelled'));
+        return;
+      }
+      if (!redirectedUrl) {
+        reject(new Error('Sign-in did not return a redirect URL'));
+        return;
+      }
+      resolve(redirectedUrl);
+    });
+  });
+}
+
+async function readStoredOAuthTokens() {
+  const items = await readSyncStorageKeys([GDRIVE_TOKENS_STORAGE_KEY]);
+  const raw = items[GDRIVE_TOKENS_STORAGE_KEY];
+  return raw && typeof raw === 'object' ? raw : null;
+}
+
+async function writeStoredOAuthTokens(tokens) {
+  await writeSyncStorageMap({ [GDRIVE_TOKENS_STORAGE_KEY]: tokens });
+}
+
+async function parseGoogleJsonError(res, fallbackMsg) {
+  try {
+    const data = await res.json();
+    const errCode =
+      typeof data.error === 'string'
+        ? data.error
+        : data.error && typeof data.error.message === 'string'
+          ? data.error.message
+          : '';
+    const desc =
+      typeof data.error_description === 'string' ? data.error_description : '';
+    return {
+      code: typeof data.error === 'string' ? data.error : '',
+      message: desc || errCode || `${fallbackMsg} (${res.status})`,
+    };
+  } catch {
+    return { code: '', message: `${fallbackMsg} (${res.status})` };
+  }
+}
+
+async function refreshAccessToken(config, refreshToken) {
+  const body = new URLSearchParams({
+    client_id: config.clientId,
+    refresh_token: refreshToken,
+    grant_type: 'refresh_token',
+  });
+  if (config.clientSecret) {
+    body.set('client_secret', config.clientSecret);
+  }
+  const res = await fetch(config.tokenUri, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: body.toString(),
+  });
+  if (!res.ok) {
+    const errInfo = await parseGoogleJsonError(res, 'Failed to refresh Google token');
+    const error = new Error(errInfo.message);
+    error.code = errInfo.code || (res.status === 400 || res.status === 401 ? 'invalid_grant' : '');
+    throw error;
+  }
+  const data = await res.json();
+  const expiresIn = typeof data.expires_in === 'number' ? data.expires_in : 3600;
+  const nextTokens = {
+    accessToken: String(data.access_token || ''),
+    refreshToken:
+      typeof data.refresh_token === 'string' && data.refresh_token
+        ? data.refresh_token
+        : refreshToken,
+    expiresAt: Date.now() + expiresIn * 1000,
+    tokenType: String(data.token_type || 'Bearer'),
+    scope: String(data.scope || ''),
+  };
+  await writeStoredOAuthTokens(nextTokens);
+  return nextTokens.accessToken;
+}
+
+async function getValidAccessToken(config, forceRefresh = false) {
+  const tokens = await readStoredOAuthTokens();
+  if (!tokens || (!tokens.accessToken && !tokens.refreshToken)) {
+    const err = new Error('Google account not signed in');
+    err.code = 'AUTH_REQUIRED';
+    throw err;
+  }
+  if (
+    !forceRefresh &&
+    tokens.accessToken &&
+    typeof tokens.expiresAt === 'number' &&
+    tokens.expiresAt - Date.now() > 60_000
+  ) {
+    return tokens.accessToken;
+  }
+  if (!tokens.refreshToken) {
+    const err = new Error('Google session expired');
+    err.code = 'AUTH_REQUIRED';
+    throw err;
+  }
+  return refreshAccessToken(config, tokens.refreshToken);
+}
+
+async function driveAuthorizedFetch(url, options, config) {
+  let token = await getValidAccessToken(config, false);
+  const runRequest = (accessToken) =>
+    fetch(url, {
+      ...options,
+      headers: {
+        ...(options && options.headers ? options.headers : {}),
+        Authorization: `Bearer ${accessToken}`,
+      },
+    });
+  let res = await runRequest(token);
+  if (res.status === 401) {
+    token = await getValidAccessToken(config, true);
+    res = await runRequest(token);
+  }
+  return res;
+}
+
+async function fetchGoogleAccountProfile(config) {
+  const res = await driveAuthorizedFetch(
+    'https://www.googleapis.com/oauth2/v2/userinfo',
+    { method: 'GET' },
+    config,
+  );
+  if (!res.ok) {
+    const errInfo = await parseGoogleJsonError(res, 'Failed to read Google profile');
+    throw new Error(errInfo.message);
+  }
+  const info = await res.json();
+  const profile = {
+    email: typeof info.email === 'string' ? info.email : '',
+    name: typeof info.name === 'string' ? info.name : '',
+    picture: typeof info.picture === 'string' ? info.picture : '',
+    avatarDataUrl: '',
+  };
+  if (profile.picture && profile.picture.startsWith('https://')) {
+    try {
+      const picRes = await fetch(profile.picture, { cache: 'force-cache' });
+      const contentType = picRes.headers.get('content-type') || '';
+      if (picRes.ok && contentType.startsWith('image/')) {
+        const buf = await picRes.arrayBuffer();
+        if (buf.byteLength > 0 && buf.byteLength <= MAX_AVATAR_BYTES) {
+          const mime = contentType.split(';')[0].trim();
+          profile.avatarDataUrl = `data:${mime};base64,${bytesToBase64(new Uint8Array(buf))}`;
+        }
+      }
+    } catch {
+      // Fallback to remote picture URL or initials on CSP-restricted pages
+    }
+  }
+  return profile;
+}
+
+async function findRemoteDriveFiles(config) {
+  const query = encodeURIComponent(`name='${GOOGLE_DRIVE_SYNC_FILENAME}' and trashed=false`);
+  const url = `https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&q=${query}&fields=files(id,name,modifiedTime,size)&pageSize=10&orderBy=modifiedTime%20desc`;
+  const res = await driveAuthorizedFetch(url, { method: 'GET' }, config);
+  if (!res.ok) {
+    const errInfo = await parseGoogleJsonError(res, 'Failed to query Google Drive appDataFolder');
+    throw new Error(errInfo.message);
+  }
+  const data = await res.json();
+  return Array.isArray(data.files) ? data.files : [];
+}
+
+async function downloadRemoteDrivePayload(fileId, config) {
+  const url = `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media`;
+  const res = await driveAuthorizedFetch(url, { method: 'GET' }, config);
+  if (res.status === 404) return { missing: true, payload: null };
+  if (!res.ok) {
+    const errInfo = await parseGoogleJsonError(res, 'Failed to download Google Drive backup');
+    throw new Error(errInfo.message);
+  }
+  try {
+    const raw = await res.json();
+    return { missing: false, payload: parseRemoteDrivePayload(raw) };
+  } catch {
+    return { missing: false, payload: null };
+  }
+}
+
+async function uploadRemoteDrivePayload(fileId, payload, config) {
+  const boundary = `czwelcomeSyncBoundary${randomBase64Url(12)}`;
+  const metadata = fileId
+    ? { name: GOOGLE_DRIVE_SYNC_FILENAME, mimeType: 'application/json' }
+    : {
+        name: GOOGLE_DRIVE_SYNC_FILENAME,
+        parents: ['appDataFolder'],
+        mimeType: 'application/json',
+      };
+  const body =
+    `--${boundary}\r\n` +
+    'Content-Type: application/json; charset=UTF-8\r\n\r\n' +
+    `${JSON.stringify(metadata)}\r\n` +
+    `--${boundary}\r\n` +
+    'Content-Type: application/json; charset=UTF-8\r\n\r\n' +
+    `${JSON.stringify(payload)}\r\n` +
+    `--${boundary}--`;
+  const targetUrl = fileId
+    ? `https://www.googleapis.com/upload/drive/v3/files/${encodeURIComponent(fileId)}?uploadType=multipart&fields=id,modifiedTime`
+    : 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,modifiedTime';
+  const res = await driveAuthorizedFetch(
+    targetUrl,
+    {
+      method: fileId ? 'PATCH' : 'POST',
+      headers: {
+        'Content-Type': `multipart/related; boundary=${boundary}`,
+      },
+      body,
+    },
+    config,
+  );
+  if (res.status === 404 && fileId) {
+    return uploadRemoteDrivePayload(null, payload, config);
+  }
+  if (!res.ok) {
+    const errInfo = await parseGoogleJsonError(res, 'Failed to upload sync backup to Google Drive');
+    throw new Error(errInfo.message);
+  }
+  const uploaded = await res.json();
+  return uploaded && typeof uploaded.id === 'string' ? uploaded.id : fileId;
+}
+
+async function executeDriveSync(mode = 'merge') {
+  const config = await loadOAuthClientConfig();
+  const redirectUri = resolveOAuthRedirectUri(config);
+  if (!config) {
+    const state = await updateDriveUiState({
+      configAvailable: false,
+      redirectUri,
+      status: 'error',
+      lastError: 'OAuth secret/secret.json not found.',
+    });
+    return { ok: false, error: state.lastError, state };
+  }
+
+  const currentState = await readDriveUiState();
+  if (!currentState.connected) {
+    const tokens = await readStoredOAuthTokens();
+    if (!tokens || (!tokens.accessToken && !tokens.refreshToken)) {
+      return { ok: false, error: 'Google Drive is not connected.', state: currentState };
+    }
+  }
+
+  await updateDriveUiState({
+    configAvailable: true,
+    redirectUri,
+    status: 'syncing',
+    lastError: '',
+  });
+
+  try {
+    let account = currentState.account;
+    if (!account || !account.email) {
+      account = await fetchGoogleAccountProfile(config);
+    }
+
+    const syncMeta = await mutateSyncMeta((meta) => meta);
+    const items = await readSyncStorageKeys([
+      SETTINGS_STORAGE_KEY,
+      QUICK_LINKS_STORAGE_KEY,
+      STICKY_NOTES_STORAGE_KEY,
+      NOTES_MASTER_KEY,
+      NOTES_TOMBSTONES_STORAGE_KEY,
+    ]);
+    const now = Date.now();
+    const localNotesState =
+      items[STICKY_NOTES_STORAGE_KEY] &&
+      typeof items[STICKY_NOTES_STORAGE_KEY] === 'object' &&
+      Array.isArray(items[STICKY_NOTES_STORAGE_KEY].notes)
+        ? items[STICKY_NOTES_STORAGE_KEY]
+        : { version: 2, notes: [] };
+    const localTombstones = pruneTombstoneList(items[NOTES_TOMBSTONES_STORAGE_KEY], now);
+
+    const localPayload = {
+      schemaVersion: 1,
+      syncedAt: now,
+      deviceId: syncMeta.deviceId,
+      settings: {
+        updatedAt: syncMeta.settingsUpdatedAt,
+        data: items[SETTINGS_STORAGE_KEY] || null,
+      },
+      links: {
+        updatedAt: syncMeta.linksUpdatedAt,
+        data: Array.isArray(items[QUICK_LINKS_STORAGE_KEY]) ? items[QUICK_LINKS_STORAGE_KEY] : null,
+      },
+      notes: localNotesState.notes,
+      deletedNotes: localTombstones,
+      masterConfig: {
+        updatedAt: syncMeta.masterUpdatedAt,
+        data: items[NOTES_MASTER_KEY] || null,
+      },
+    };
+
+    const files = await findRemoteDriveFiles(config);
+    let remoteFileId =
+      files[0] && typeof files[0].id === 'string' ? files[0].id : currentState.remoteFileId || null;
+    if (files.length === 0) remoteFileId = null;
+
+    let remotePayload = null;
+    if (remoteFileId) {
+      const downloaded = await downloadRemoteDrivePayload(remoteFileId, config);
+      if (downloaded.missing) {
+        remoteFileId = null;
+      } else {
+        remotePayload = downloaded.payload;
+      }
+    }
+
+    const merged = mergeDrivePayloadsInWorker(localPayload, remotePayload, mode, now);
+    const localDigest = computePayloadDigest(localPayload);
+    const mergedDigest = computePayloadDigest(merged);
+    const remoteDigest = remotePayload ? computePayloadDigest(remotePayload) : '';
+
+    if (localDigest !== mergedDigest) {
+      isApplyingRemoteSync = true;
+      try {
+        const updates = {
+          [NOTES_TOMBSTONES_STORAGE_KEY]: merged.deletedNotes,
+          [STICKY_NOTES_STORAGE_KEY]: { version: 2, notes: merged.notes },
+        };
+        if (merged.settings.data) {
+          updates[SETTINGS_STORAGE_KEY] = merged.settings.data;
+        }
+        if (Array.isArray(merged.links.data)) {
+          updates[QUICK_LINKS_STORAGE_KEY] = merged.links.data;
+        }
+        if (merged.masterConfig.data) {
+          updates[NOTES_MASTER_KEY] = merged.masterConfig.data;
+        }
+        for (const [k, v] of Object.entries(updates)) {
+          const serialized = JSON.stringify(v);
+          remoteWrittenJsonByKey.set(k, serialized);
+          setTimeout(() => {
+            if (remoteWrittenJsonByKey.get(k) === serialized) {
+              remoteWrittenJsonByKey.delete(k);
+            }
+          }, 10000);
+        }
+        if (!merged.masterConfig.data && items[NOTES_MASTER_KEY]) {
+          remoteWrittenJsonByKey.set(NOTES_MASTER_KEY, 'undefined');
+          setTimeout(() => {
+            if (remoteWrittenJsonByKey.get(NOTES_MASTER_KEY) === 'undefined') {
+              remoteWrittenJsonByKey.delete(NOTES_MASTER_KEY);
+            }
+          }, 10000);
+          await removeSyncStorageKeys([NOTES_MASTER_KEY]);
+        }
+        await writeSyncStorageMap(updates);
+        await mutateSyncMeta((meta) => ({
+          ...meta,
+          settingsUpdatedAt: merged.settings.updatedAt,
+          linksUpdatedAt: merged.links.updatedAt,
+          masterUpdatedAt: merged.masterConfig.updatedAt,
+          lastSyncedDigest: mergedDigest,
+        }));
+      } finally {
+        isApplyingRemoteSync = false;
+      }
+      void buildContextMenus(false);
+    }
+
+    if (!remoteFileId || !remotePayload || remoteDigest !== mergedDigest || mode === 'push') {
+      remoteFileId = await uploadRemoteDrivePayload(remoteFileId, merged, config);
+      await mutateSyncMeta((meta) => ({
+        ...meta,
+        lastSyncedDigest: mergedDigest,
+      }));
+    }
+
+    const syncedState = await updateDriveUiState((prev) => ({
+      ...prev,
+      connected: true,
+      account,
+      status: 'synced',
+      lastSyncAt: now,
+      lastError: '',
+      remoteFileId,
+      notesCount: merged.notes.length,
+      configAvailable: true,
+      redirectUri,
+    }));
+    return { ok: true, state: syncedState };
+  } catch (err) {
+    const code = err && typeof err.code === 'string' ? err.code : '';
+    const message = err instanceof Error ? err.message : 'Google Drive sync failed';
+    if (code === 'invalid_grant' || code === 'AUTH_REQUIRED') {
+      await removeSyncStorageKeys([GDRIVE_TOKENS_STORAGE_KEY]);
+      const expiredState = await updateDriveUiState((prev) => ({
+        ...prev,
+        connected: false,
+        account: null,
+        status: 'error',
+        lastError: message,
+        configAvailable: true,
+        redirectUri,
+      }));
+      return { ok: false, error: message, state: expiredState };
+    }
+    const errState = await updateDriveUiState((prev) => ({
+      ...prev,
+      status: 'error',
+      lastError: message,
+      configAvailable: true,
+      redirectUri,
+    }));
+    return { ok: false, error: message, state: errState };
+  }
+}
+
+function runSerializedDriveSync(mode = 'merge') {
+  if (autoSyncDebounceTimer !== null) {
+    clearTimeout(autoSyncDebounceTimer);
+    autoSyncDebounceTimer = null;
+  }
+  const nextRun = (syncInFlightPromise || Promise.resolve())
+    .catch(() => undefined)
+    .then(() => executeDriveSync(mode));
+  syncInFlightPromise = nextRun.finally(() => {
+    if (syncInFlightPromise === nextRun) {
+      syncInFlightPromise = null;
+    }
+  });
+  return nextRun;
+}
+
+async function scheduleAutoSync() {
+  const uiState = await readDriveUiState();
+  if (!uiState.connected || !uiState.autoSync) return;
+  if (autoSyncDebounceTimer !== null) {
+    clearTimeout(autoSyncDebounceTimer);
+  }
+  autoSyncDebounceTimer = setTimeout(() => {
+    autoSyncDebounceTimer = null;
+    void runSerializedDriveSync('merge');
+  }, 2500);
+}
+
+async function handleDriveCheckConfig() {
+  const config = await loadOAuthClientConfig();
+  const redirectUri = resolveOAuthRedirectUri(config);
+  const state = await updateDriveUiState({
+    configAvailable: Boolean(config),
+    redirectUri,
+  });
+  return { ok: Boolean(config), state };
+}
+
+async function handleDriveConnect() {
+  const config = await loadOAuthClientConfig();
+  const redirectUri = resolveOAuthRedirectUri(config);
+  if (!config || !redirectUri) {
+    const state = await updateDriveUiState({
+      connected: false,
+      configAvailable: Boolean(config),
+      redirectUri,
+      status: 'error',
+      lastError: 'OAuth secret/secret.json not configured.',
+    });
+    return { ok: false, error: state.lastError, state };
+  }
+
+  await updateDriveUiState({
+    configAvailable: true,
+    redirectUri,
+    status: 'syncing',
+    lastError: '',
+  });
+
+  try {
+    const { verifier, challenge } = await createPkcePair();
+    const oauthState = randomBase64Url(24);
+    const authParams = new URLSearchParams({
+      client_id: config.clientId,
+      redirect_uri: redirectUri,
+      response_type: 'code',
+      scope: GOOGLE_DRIVE_SCOPES.join(' '),
+      access_type: 'offline',
+      prompt: 'consent select_account',
+      code_challenge: challenge,
+      code_challenge_method: 'S256',
+      state: oauthState,
+    });
+    const authUrl = `${config.authUri}?${authParams.toString()}`;
+    const callbackUrlStr = await launchOAuthWebFlow(authUrl);
+    const callbackUrl = new URL(callbackUrlStr);
+    const returnedError = callbackUrl.searchParams.get('error');
+    if (returnedError) {
+      throw new Error(`Google sign-in denied: ${returnedError}`);
+    }
+    const returnedState = callbackUrl.searchParams.get('state');
+    if (returnedState !== oauthState) {
+      throw new Error('OAuth state mismatch.');
+    }
+    const code = callbackUrl.searchParams.get('code');
+    if (!code) {
+      throw new Error('Authorization code missing.');
+    }
+
+    const tokenBody = new URLSearchParams({
+      code,
+      client_id: config.clientId,
+      redirect_uri: redirectUri,
+      code_verifier: verifier,
+      grant_type: 'authorization_code',
+    });
+    if (config.clientSecret) {
+      tokenBody.set('client_secret', config.clientSecret);
+    }
+
+    const tokenRes = await fetch(config.tokenUri, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: tokenBody.toString(),
+    });
+    if (!tokenRes.ok) {
+      const errInfo = await parseGoogleJsonError(tokenRes, 'Failed to exchange OAuth code');
+      throw new Error(errInfo.message);
+    }
+    const tokenJson = await tokenRes.json();
+    const expiresIn = typeof tokenJson.expires_in === 'number' ? tokenJson.expires_in : 3600;
+    await writeStoredOAuthTokens({
+      accessToken: String(tokenJson.access_token || ''),
+      refreshToken: String(tokenJson.refresh_token || ''),
+      expiresAt: Date.now() + expiresIn * 1000,
+      tokenType: String(tokenJson.token_type || 'Bearer'),
+      scope: String(tokenJson.scope || ''),
+    });
+
+    const account = await fetchGoogleAccountProfile(config);
+    await updateDriveUiState((prev) => ({
+      ...prev,
+      connected: true,
+      account,
+      status: 'syncing',
+      lastError: '',
+      configAvailable: true,
+      redirectUri,
+    }));
+
+    return runSerializedDriveSync('merge');
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Google Drive connection failed';
+    const nextState = await updateDriveUiState((prev) => ({
+      ...prev,
+      connected: prev.connected,
+      status: prev.connected ? 'error' : 'idle',
+      lastError: prev.connected ? message : '',
+      configAvailable: true,
+      redirectUri,
+    }));
+    return { ok: false, error: message, state: nextState };
+  }
+}
+
+async function handleDriveDisconnect() {
+  if (autoSyncDebounceTimer !== null) {
+    clearTimeout(autoSyncDebounceTimer);
+    autoSyncDebounceTimer = null;
+  }
+  const tokens = await readStoredOAuthTokens();
+  const revokeToken =
+    (tokens && (tokens.refreshToken || tokens.accessToken)) || '';
+  if (revokeToken) {
+    try {
+      await fetch(
+        `https://oauth2.googleapis.com/revoke?token=${encodeURIComponent(revokeToken)}`,
+        { method: 'POST' },
+      );
+    } catch {
+      // Ignore network failure while revoking token locally
+    }
+  }
+  await removeSyncStorageKeys([GDRIVE_TOKENS_STORAGE_KEY]);
+  const config = await loadOAuthClientConfig();
+  const nextState = await updateDriveUiState((prev) => ({
+    version: 1,
+    connected: false,
+    account: null,
+    autoSync: prev.autoSync,
+    status: 'idle',
+    lastSyncAt: null,
+    lastError: '',
+    remoteFileId: null,
+    notesCount: 0,
+    configAvailable: Boolean(config),
+    redirectUri: resolveOAuthRedirectUri(config),
+  }));
+  return { ok: true, state: nextState };
+}
+
+async function handleDriveSetAutoSync(autoSync) {
+  const nextState = await updateDriveUiState({ autoSync: Boolean(autoSync) });
+  return { ok: true, state: nextState };
+}
+
+async function handleDriveDeleteRemote() {
+  const config = await loadOAuthClientConfig();
+  if (!config) {
+    const state = await updateDriveUiState({ configAvailable: false });
+    return { ok: false, error: 'OAuth secret/secret.json not found.', state };
+  }
+  await updateDriveUiState({ status: 'syncing', lastError: '' });
+  try {
+    const files = await findRemoteDriveFiles(config);
+    for (const file of files) {
+      if (!file || typeof file.id !== 'string') continue;
+      const res = await driveAuthorizedFetch(
+        `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(file.id)}`,
+        { method: 'DELETE' },
+        config,
+      );
+      if (!res.ok && res.status !== 404) {
+        const errInfo = await parseGoogleJsonError(res, 'Failed to delete Google Drive backup');
+        throw new Error(errInfo.message);
+      }
+    }
+    const nextState = await updateDriveUiState((prev) => ({
+      ...prev,
+      status: 'idle',
+      lastSyncAt: null,
+      lastError: '',
+      remoteFileId: null,
+      notesCount: 0,
+    }));
+    return { ok: true, state: nextState };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Failed to delete Google Drive backup';
+    const errState = await updateDriveUiState({ status: 'error', lastError: message });
+    return { ok: false, error: message, state: errState };
+  }
+}
+
+if (chrome.runtime && chrome.runtime.onStartup) {
+  chrome.runtime.onStartup.addListener(() => {
+    void readDriveUiState().then((uiState) => {
+      if (uiState.connected && uiState.autoSync) {
+        void runSerializedDriveSync('merge');
+      }
+    });
+  });
+}
+
 chrome.storage.onChanged.addListener((changes, areaName) => {
-  if (areaName === 'local' && changes[STICKY_NOTES_STORAGE_KEY]) {
+  if (areaName !== 'local') return;
+  if (changes[STICKY_NOTES_STORAGE_KEY]) {
     void buildContextMenus(false);
+  }
+  if (isApplyingRemoteSync) return;
+
+  const wasRemoteWrite = (key, change) => {
+    if (!change) return false;
+    const expected = remoteWrittenJsonByKey.get(key);
+    if (!expected) return false;
+    const actual = change.newValue === undefined ? 'undefined' : JSON.stringify(change.newValue);
+    if (actual === expected) {
+      remoteWrittenJsonByKey.delete(key);
+      return true;
+    }
+    return false;
+  };
+
+  let shouldScheduleSync = false;
+  if (changes[STICKY_NOTES_STORAGE_KEY] && !wasRemoteWrite(STICKY_NOTES_STORAGE_KEY, changes[STICKY_NOTES_STORAGE_KEY])) {
+    shouldScheduleSync = true;
+    const oldNotes =
+      changes[STICKY_NOTES_STORAGE_KEY].oldValue &&
+      Array.isArray(changes[STICKY_NOTES_STORAGE_KEY].oldValue.notes)
+        ? changes[STICKY_NOTES_STORAGE_KEY].oldValue.notes
+        : [];
+    const newNotes =
+      changes[STICKY_NOTES_STORAGE_KEY].newValue &&
+      Array.isArray(changes[STICKY_NOTES_STORAGE_KEY].newValue.notes)
+        ? changes[STICKY_NOTES_STORAGE_KEY].newValue.notes
+        : [];
+    const newIds = new Set(newNotes.map((n) => n && n.id).filter(Boolean));
+    const removedIds = oldNotes
+      .map((n) => n && n.id)
+      .filter((id) => typeof id === 'string' && id && !newIds.has(id));
+    if (removedIds.length > 0) {
+      const now = Date.now();
+      void readSyncStorageKeys([NOTES_TOMBSTONES_STORAGE_KEY]).then((items) => {
+        const nextTombstones = pruneTombstoneList(
+          [
+            ...(Array.isArray(items[NOTES_TOMBSTONES_STORAGE_KEY])
+              ? items[NOTES_TOMBSTONES_STORAGE_KEY]
+              : []),
+            ...removedIds.map((id) => ({ id, deletedAt: now })),
+          ],
+          now,
+        );
+        return writeSyncStorageMap({ [NOTES_TOMBSTONES_STORAGE_KEY]: nextTombstones });
+      });
+    }
+  }
+  if (changes[SETTINGS_STORAGE_KEY] && !wasRemoteWrite(SETTINGS_STORAGE_KEY, changes[SETTINGS_STORAGE_KEY])) {
+    shouldScheduleSync = true;
+    void mutateSyncMeta((meta, _items, now) => ({ ...meta, settingsUpdatedAt: now }));
+  }
+  if (changes[QUICK_LINKS_STORAGE_KEY] && !wasRemoteWrite(QUICK_LINKS_STORAGE_KEY, changes[QUICK_LINKS_STORAGE_KEY])) {
+    shouldScheduleSync = true;
+    void mutateSyncMeta((meta, _items, now) => ({ ...meta, linksUpdatedAt: now }));
+  }
+  if (changes[NOTES_MASTER_KEY] && !wasRemoteWrite(NOTES_MASTER_KEY, changes[NOTES_MASTER_KEY])) {
+    shouldScheduleSync = true;
+    void mutateSyncMeta((meta, _items, now) => ({ ...meta, masterUpdatedAt: now }));
+  }
+  if (
+    changes[NOTES_TOMBSTONES_STORAGE_KEY] &&
+    !wasRemoteWrite(NOTES_TOMBSTONES_STORAGE_KEY, changes[NOTES_TOMBSTONES_STORAGE_KEY])
+  ) {
+    shouldScheduleSync = true;
+  }
+
+  if (shouldScheduleSync) {
+    void scheduleAutoSync();
   }
 });
 
@@ -818,6 +1968,62 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     )
       .then((res) => sendResponse(res))
       .catch(() => sendResponse({ ok: false }));
+    return true;
+  }
+
+  if (message.type === 'CZW_GDRIVE_CHECK_CONFIG') {
+    handleDriveCheckConfig()
+      .then((res) => sendResponse(res))
+      .catch((err) =>
+        sendResponse({ ok: false, error: err instanceof Error ? err.message : 'Check failed' }),
+      );
+    return true;
+  }
+
+  if (message.type === 'CZW_GDRIVE_CONNECT') {
+    handleDriveConnect()
+      .then((res) => sendResponse(res))
+      .catch((err) =>
+        sendResponse({ ok: false, error: err instanceof Error ? err.message : 'Connect failed' }),
+      );
+    return true;
+  }
+
+  if (message.type === 'CZW_GDRIVE_DISCONNECT') {
+    handleDriveDisconnect()
+      .then((res) => sendResponse(res))
+      .catch((err) =>
+        sendResponse({ ok: false, error: err instanceof Error ? err.message : 'Disconnect failed' }),
+      );
+    return true;
+  }
+
+  if (message.type === 'CZW_GDRIVE_SYNC_NOW') {
+    const mode =
+      message.mode === 'push' || message.mode === 'pull' ? message.mode : 'merge';
+    runSerializedDriveSync(mode)
+      .then((res) => sendResponse(res))
+      .catch((err) =>
+        sendResponse({ ok: false, error: err instanceof Error ? err.message : 'Sync failed' }),
+      );
+    return true;
+  }
+
+  if (message.type === 'CZW_GDRIVE_SET_AUTO_SYNC') {
+    handleDriveSetAutoSync(Boolean(message.autoSync))
+      .then((res) => sendResponse(res))
+      .catch((err) =>
+        sendResponse({ ok: false, error: err instanceof Error ? err.message : 'Update failed' }),
+      );
+    return true;
+  }
+
+  if (message.type === 'CZW_GDRIVE_DELETE_REMOTE') {
+    handleDriveDeleteRemote()
+      .then((res) => sendResponse(res))
+      .catch((err) =>
+        sendResponse({ ok: false, error: err instanceof Error ? err.message : 'Delete failed' }),
+      );
     return true;
   }
 

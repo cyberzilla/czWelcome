@@ -28,6 +28,7 @@ import {
   saveStickyNotesState,
 } from './notesStore';
 import type { NoteContentPayload, PendingNoteClip, StickyNote, StickyNotesState } from './notesStore';
+import { recordDeletedNoteTombstones } from '../sync/driveSync';
 
 export type UnlockedSessionsMap = Record<
   string,
@@ -310,7 +311,9 @@ export function useNotesController({ storage, onBeforeShowNote }: NotesControlle
     (id: string) => {
       commitNotesState((prev) => ({
         ...prev,
-        notes: prev.notes.map((n) => (n.id === id ? { ...n, collapsed: !n.collapsed } : n)),
+        notes: prev.notes.map((n) =>
+          n.id === id ? { ...n, collapsed: !n.collapsed, updatedAt: Date.now() } : n,
+        ),
       }));
     },
     [commitNotesState],
@@ -320,7 +323,9 @@ export function useNotesController({ storage, onBeforeShowNote }: NotesControlle
     (id: string) => {
       commitNotesState((prev) => ({
         ...prev,
-        notes: prev.notes.map((n) => (n.id === id ? { ...n, pinned: !n.pinned } : n)),
+        notes: prev.notes.map((n) =>
+          n.id === id ? { ...n, pinned: !n.pinned, updatedAt: Date.now() } : n,
+        ),
       }));
     },
     [commitNotesState],
@@ -388,12 +393,13 @@ export function useNotesController({ storage, onBeforeShowNote }: NotesControlle
         delete copy[id];
         return copy;
       });
+      void recordDeletedNoteTombstones([id], storage);
       commitNotesState((prev) => ({
         ...prev,
         notes: prev.notes.filter((n) => n.id !== id),
       }));
     },
-    [commitNotesState],
+    [commitNotesState, storage],
   );
 
   const handleLockNow = useCallback((id: string) => {
