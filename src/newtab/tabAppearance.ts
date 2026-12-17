@@ -1,7 +1,16 @@
 import type { AppSettings } from '../core/types';
 
+function escapeXml(raw: string): string {
+  return raw
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/'/g, '&apos;')
+    .replace(/"/g, '&quot;');
+}
+
 export function renderEmojiFaviconDataUri(emoji: string): string {
-  const clean = Array.from(emoji.trim() || '✨')[0] ?? '✨';
+  const clean = escapeXml((emoji.trim() || '✨').slice(0, 8));
   const svg = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><text y='50' x='8' font-size='48'>${clean}</text></svg>`;
   return `data:image/svg+xml,${encodeURIComponent(svg)}`;
 }
@@ -29,8 +38,7 @@ export function applyTabAppearance(tab: AppSettings['tab'], doc: Document = docu
   const cleanTitle = tab.title.trim().slice(0, 80) || 'New Tab · czWelcome';
   doc.title = cleanTitle;
 
-  const href = resolveFaviconHref(tab);
-  if (!href) return;
+  const href = resolveFaviconHref(tab) ?? './icons/icon-48.png';
 
   let linkEl = doc.querySelector("link[rel='icon']") as HTMLLinkElement | null;
   if (!linkEl && doc.head) {

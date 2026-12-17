@@ -59,7 +59,7 @@ void main() {
     outB = curB;
     return;
   }
-  float falloff = pow(1.0 - dist / u_radius, 0.55);
+  float falloff = dist >= u_radius ? 0.0 : pow(max(1e-4, 1.0 - dist / u_radius), 0.55);
   if (curB.a < 0.02) {
     outA = u_bandsLo;
     outB = vec4(u_bandsHi, clamp(0.9 * falloff + 0.15, 0.0, 1.0));
@@ -86,7 +86,12 @@ void main() {
   vec4 curA = texture(u_stateA, v_uv);
   vec4 curB = texture(u_stateB, v_uv);
   vec2 seg = u_p1 - u_p0;
-  float segLenSq = max(1e-6, dot(seg, seg));
+  float segLenSq = dot(seg, seg);
+  if (segLenSq <= 1e-8) {
+    outA = curA;
+    outB = curB;
+    return;
+  }
   float tProj = clamp(dot(v_uv - u_p0, seg) / segLenSq, 0.0, 1.0);
   vec2 nearest = u_p0 + seg * tProj;
   float dist = distance(v_uv, nearest);
@@ -97,9 +102,9 @@ void main() {
   }
 
   float edgeT = clamp(dist / u_radius, 0.0, 1.0);
-  float brush = edgeT < 0.5 ? 1.0 : pow(1.0 - (edgeT - 0.5) / 0.5, 0.72);
-  vec2 dir = normalize(seg);
+  float brush = edgeT < 0.5 ? 1.0 : pow(max(1e-4, 1.0 - (edgeT - 0.5) / 0.5), 0.72);
   float segLen = sqrt(segLenSq);
+  vec2 dir = seg / segLen;
   float pull1 = min(u_radius * 1.65, max(0.034, segLen * 1.05));
   float pull2 = min(u_radius * 2.8, max(0.06, segLen * 1.85));
   vec2 srcUv = clamp(v_uv - dir * pull1 * brush, vec2(0.002), vec2(0.998));
@@ -213,7 +218,7 @@ vec3 bandsToLinearRgb(vec4 a, vec3 b) {
 vec3 linearToSrgb(vec3 c) {
   vec3 cl = clamp(c, 0.0, 1.0);
   vec3 low = cl * 12.92;
-  vec3 high = 1.055 * pow(cl, vec3(1.0 / 2.4)) - 0.055;
+  vec3 high = 1.055 * pow(max(cl, vec3(0.0031308)), vec3(1.0 / 2.4)) - 0.055;
   return mix(low, high, step(vec3(0.0031308), cl));
 }
 
@@ -240,11 +245,35 @@ void main() {
   vec3 halfVec = normalize(lightDir + viewDir);
 
   float diff = clamp(dot(normal, lightDir), 0.35, 1.15);
-  float spec = pow(max(dot(normal, halfVec), 0.0), 28.0) * 0.24 * curB.a;
+  float spec = pow(max(dot(normal, halfVec), 1e-4), 28.0) * 0.24 * curB.a;
 
   vec3 paintSrgb = linearToSrgb(linearCol) * (0.76 + 0.3 * diff) + vec3(spec);
   float blend = smoothstep(0.02, 0.14, curB.a);
   fragColor = vec4(mix(ceramic, clamp(paintSrgb, 0.0, 1.0), blend), 1.0);
+}`;
+
+const READBACK_FRAG_SRC = `#version 300 es
+precision highp float;
+uniform sampler2D u_stateA;
+uniform sampler2D u_stateB;
+in vec2 v_uv;
+out vec4 fragColor;
+
+vec3 bandsToLinearRgb(vec4 a, vec3 b) {
+  float r = a.x * 0.04 + a.y * 0.01 + a.z * 0.00 + a.w * 0.04 + b.x * 0.24 + b.y * 0.34 + b.z * 0.33;
+  float g = a.x * 0.01 + a.y * 0.04 + a.z * 0.22 + a.w * 0.44 + b.x * 0.24 + b.y * 0.04 + b.z * 0.01;
+  float bl = a.x * 0.46 + a.y * 0.38 + a.z * 0.14 + a.w * 0.02;
+  return clamp(vec3(r, g, bl), 0.0, 1.0);
+}
+
+void main() {
+  vec4 curB = texture(u_stateB, v_uv);
+  if (curB.a <= 0.02) {
+    fragColor = vec4(0.0);
+    return;
+  }
+  vec4 curA = texture(u_stateA, v_uv);
+  fragColor = vec4(bandsToLinearRgb(curA, curB.rgb), curB.a);
 }`;
 
 function compileShader(gl: WebGL2RenderingContext, type: number, source: string): WebGLShader | null {
@@ -262,9 +291,17 @@ function compileShader(gl: WebGL2RenderingContext, type: number, source: string)
 function createProgram(gl: WebGL2RenderingContext, fragSource: string): WebGLProgram | null {
   const vs = compileShader(gl, gl.VERTEX_SHADER, VERT_SRC);
   const fs = compileShader(gl, gl.FRAGMENT_SHADER, fragSource);
-  if (!vs || !fs) return null;
+  if (!vs || !fs) {
+    if (vs) gl.deleteShader(vs);
+    if (fs) gl.deleteShader(fs);
+    return null;
+  }
   const prog = gl.createProgram();
-  if (!prog) return null;
+  if (!prog) {
+    gl.deleteShader(vs);
+    gl.deleteShader(fs);
+    return null;
+  }
   gl.attachShader(prog, vs);
   gl.attachShader(prog, fs);
   gl.linkProgram(prog);
@@ -299,15 +336,54 @@ function createMrtTarget(gl: WebGL2RenderingContext, w: number, h: number): MrtT
   const texA = createRgbaTex(gl, w, h);
   const texB = createRgbaTex(gl, w, h);
   const fbo = gl.createFramebuffer();
-  if (!texA || !texB || !fbo) return null;
+  if (!texA || !texB || !fbo) {
+    if (texA) gl.deleteTexture(texA);
+    if (texB) gl.deleteTexture(texB);
+    if (fbo) gl.deleteFramebuffer(fbo);
+    return null;
+  }
   gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
   gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texA, 0);
   gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, texB, 0);
   gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
+  if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.deleteTexture(texA);
+    gl.deleteTexture(texB);
+    gl.deleteFramebuffer(fbo);
+    return null;
+  }
   gl.clearColor(0, 0, 0, 0);
   gl.clear(gl.COLOR_BUFFER_BIT);
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   return { texA, texB, fbo };
+}
+
+interface SingleTarget {
+  tex: WebGLTexture;
+  fbo: WebGLFramebuffer;
+}
+
+function createSingleTarget(gl: WebGL2RenderingContext, w: number, h: number): SingleTarget | null {
+  const tex = createRgbaTex(gl, w, h);
+  const fbo = gl.createFramebuffer();
+  if (!tex || !fbo) {
+    if (tex) gl.deleteTexture(tex);
+    if (fbo) gl.deleteFramebuffer(fbo);
+    return null;
+  }
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+  if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.deleteTexture(tex);
+    gl.deleteFramebuffer(fbo);
+    return null;
+  }
+  gl.clearColor(0, 0, 0, 0);
+  gl.clear(gl.COLOR_BUFFER_BIT);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  return { tex, fbo };
 }
 
 function linearToSrgbByte(c: number): number {
@@ -334,20 +410,63 @@ export function createWebgl2PaintSimulation(canvas: HTMLCanvasElement): PaintSim
   const smearProg = createProgram(gl, SMEAR_FRAG_SRC);
   const tossProg = createProgram(gl, TOSS_FRAG_SRC);
   const displayProg = createProgram(gl, DISPLAY_FRAG_SRC);
-  if (!splatProg || !smearProg || !tossProg || !displayProg) return null;
+  const readbackProg = createProgram(gl, READBACK_FRAG_SRC);
+  if (!splatProg || !smearProg || !tossProg || !displayProg || !readbackProg) {
+    if (splatProg) gl.deleteProgram(splatProg);
+    if (smearProg) gl.deleteProgram(smearProg);
+    if (tossProg) gl.deleteProgram(tossProg);
+    if (displayProg) gl.deleteProgram(displayProg);
+    if (readbackProg) gl.deleteProgram(readbackProg);
+    return null;
+  }
 
   const ping = createMrtTarget(gl, simW, simH);
   const pong = createMrtTarget(gl, simW, simH);
-  const sampleTarget = createMrtTarget(gl, sampleW, sampleH);
-  if (!ping || !pong || !sampleTarget) return null;
+  const sampleTarget = createSingleTarget(gl, sampleW, sampleH);
+  if (!ping || !pong || !sampleTarget) {
+    for (const t of [ping, pong]) {
+      if (t) {
+        gl.deleteTexture(t.texA);
+        gl.deleteTexture(t.texB);
+        gl.deleteFramebuffer(t.fbo);
+      }
+    }
+    if (sampleTarget) {
+      gl.deleteTexture(sampleTarget.tex);
+      gl.deleteFramebuffer(sampleTarget.fbo);
+    }
+    gl.deleteProgram(splatProg);
+    gl.deleteProgram(smearProg);
+    gl.deleteProgram(tossProg);
+    gl.deleteProgram(displayProg);
+    gl.deleteProgram(readbackProg);
+    return null;
+  }
 
   const vao = gl.createVertexArray();
   const vbo = gl.createBuffer();
+  if (!vao || !vbo) {
+    if (vao) gl.deleteVertexArray(vao);
+    if (vbo) gl.deleteBuffer(vbo);
+    for (const t of [ping, pong]) {
+      gl.deleteTexture(t.texA);
+      gl.deleteTexture(t.texB);
+      gl.deleteFramebuffer(t.fbo);
+    }
+    gl.deleteTexture(sampleTarget.tex);
+    gl.deleteFramebuffer(sampleTarget.fbo);
+    gl.deleteProgram(splatProg);
+    gl.deleteProgram(smearProg);
+    gl.deleteProgram(tossProg);
+    gl.deleteProgram(displayProg);
+    gl.deleteProgram(readbackProg);
+    return null;
+  }
   gl.bindVertexArray(vao);
   gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
 
-  for (const p of [splatProg, smearProg, tossProg, displayProg]) {
+  for (const p of [splatProg, smearProg, tossProg, displayProg, readbackProg]) {
     const loc = gl.getAttribLocation(p, 'a_pos');
     gl.enableVertexAttribArray(loc);
     gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
@@ -361,8 +480,7 @@ export function createWebgl2PaintSimulation(canvas: HTMLCanvasElement): PaintSim
     writeTarget = t;
   };
 
-  const pixelBufA = new Uint8Array(sampleW * sampleH * 4);
-  const pixelBufB = new Uint8Array(sampleW * sampleH * 4);
+  const pixelBuf = new Uint8Array(sampleW * sampleH * 4);
 
   const bindReadPair = (prog: WebGLProgram) => {
     if (!gl) return;
@@ -452,24 +570,14 @@ export function createWebgl2PaintSimulation(canvas: HTMLCanvasElement): PaintSim
       return { hasPaint: false, coverage: 0, totalMass: 0, uniformity: 0, averageHex: null };
     }
 
-    // Blit attachment 0 and attachment 1 individually into sampleTarget MRT slots
-    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, readTarget.fbo);
-    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, sampleTarget.fbo);
-
-    gl.readBuffer(gl.COLOR_ATTACHMENT0);
-    gl.drawBuffers([gl.COLOR_ATTACHMENT0]);
-    gl.blitFramebuffer(0, 0, simW, simH, 0, 0, sampleW, sampleH, gl.COLOR_BUFFER_BIT, gl.LINEAR);
-
-    gl.readBuffer(gl.COLOR_ATTACHMENT1);
-    gl.drawBuffers([gl.NONE, gl.COLOR_ATTACHMENT1]);
-    gl.blitFramebuffer(0, 0, simW, simH, 0, 0, sampleW, sampleH, gl.COLOR_BUFFER_BIT, gl.LINEAR);
-
-    gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
+    // Portable single-attachment shader downsample + readback (avoids MRT blitFramebuffer quirks)
     gl.bindFramebuffer(gl.FRAMEBUFFER, sampleTarget.fbo);
-    gl.readBuffer(gl.COLOR_ATTACHMENT0);
-    gl.readPixels(0, 0, sampleW, sampleH, gl.RGBA, gl.UNSIGNED_BYTE, pixelBufA);
-    gl.readBuffer(gl.COLOR_ATTACHMENT1);
-    gl.readPixels(0, 0, sampleW, sampleH, gl.RGBA, gl.UNSIGNED_BYTE, pixelBufB);
+    gl.viewport(0, 0, sampleW, sampleH);
+    gl.useProgram(readbackProg);
+    bindReadPair(readbackProg);
+    gl.bindVertexArray(vao);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    gl.readPixels(0, 0, sampleW, sampleH, gl.RGBA, gl.UNSIGNED_BYTE, pixelBuf);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 
     const total = sampleW * sampleH;
@@ -479,31 +587,15 @@ export function createWebgl2PaintSimulation(canvas: HTMLCanvasElement): PaintSim
     let sumG = 0;
     let sumB = 0;
 
-    const toLin = (idx: number): [number, number, number] => {
-      const b0 = pixelBufA[idx] / 255;
-      const b1 = pixelBufA[idx + 1] / 255;
-      const b2 = pixelBufA[idx + 2] / 255;
-      const b3 = pixelBufA[idx + 3] / 255;
-      const b4 = pixelBufB[idx] / 255;
-      const b5 = pixelBufB[idx + 1] / 255;
-      const b6 = pixelBufB[idx + 2] / 255;
-      return [
-        b0 * 0.04 + b1 * 0.01 + b3 * 0.04 + b4 * 0.24 + b5 * 0.34 + b6 * 0.33,
-        b0 * 0.01 + b1 * 0.04 + b2 * 0.22 + b3 * 0.44 + b4 * 0.24 + b5 * 0.04 + b6 * 0.01,
-        b0 * 0.46 + b1 * 0.38 + b2 * 0.14 + b3 * 0.02,
-      ];
-    };
-
     for (let i = 0; i < total; i++) {
       const idx = i * 4;
-      const a = pixelBufB[idx + 3] / 255;
+      const a = pixelBuf[idx + 3] / 255;
       if (a <= 0.06) continue;
       activeCount++;
       totalMass += a;
-      const [lr, lg, lb] = toLin(idx);
-      sumR += lr * a;
-      sumG += lg * a;
-      sumB += lb * a;
+      sumR += (pixelBuf[idx] / 255) * a;
+      sumG += (pixelBuf[idx + 1] / 255) * a;
+      sumB += (pixelBuf[idx + 2] / 255) * a;
     }
 
     if (activeCount === 0 || totalMass <= 0.01) {
@@ -521,13 +613,12 @@ export function createWebgl2PaintSimulation(canvas: HTMLCanvasElement): PaintSim
     let weightedDelta = 0;
     for (let i = 0; i < total; i++) {
       const idx = i * 4;
-      const a = pixelBufB[idx + 3] / 255;
+      const a = pixelBuf[idx + 3] / 255;
       if (a <= 0.06) continue;
-      const [lr, lg, lb] = toLin(idx);
       const lab = rgbToOklab([
-        linearToSrgbByte(lr),
-        linearToSrgbByte(lg),
-        linearToSrgbByte(lb),
+        linearToSrgbByte(pixelBuf[idx] / 255),
+        linearToSrgbByte(pixelBuf[idx + 1] / 255),
+        linearToSrgbByte(pixelBuf[idx + 2] / 255),
       ]);
       weightedDelta += oklabDeltaE(lab, avgLab) * a;
     }
@@ -546,17 +637,20 @@ export function createWebgl2PaintSimulation(canvas: HTMLCanvasElement): PaintSim
 
   const dispose = () => {
     if (!gl) return;
-    for (const t of [ping, pong, sampleTarget]) {
+    for (const t of [ping, pong]) {
       gl.deleteTexture(t.texA);
       gl.deleteTexture(t.texB);
       gl.deleteFramebuffer(t.fbo);
     }
+    gl.deleteTexture(sampleTarget.tex);
+    gl.deleteFramebuffer(sampleTarget.fbo);
     gl.deleteBuffer(vbo);
     gl.deleteVertexArray(vao);
     gl.deleteProgram(splatProg);
     gl.deleteProgram(smearProg);
     gl.deleteProgram(tossProg);
     gl.deleteProgram(displayProg);
+    gl.deleteProgram(readbackProg);
   };
 
   return {

@@ -158,30 +158,42 @@ export async function fetchQuotesFromUrl(
   }
 }
 
+let tabQuoteNonce: number | null = null;
+function getSessionQuoteNonce(): number {
+  if (tabQuoteNonce === null) {
+    tabQuoteNonce = Math.floor(Math.random() * 10_000);
+  }
+  return tabQuoteNonce;
+}
+
 export function selectQuoteForDisplay(
   quotesSettings: AppSettings['quotes'],
   remoteQuotes: QuoteItem[],
   locale: Locale,
   offset: number,
   now: Date = new Date(),
-): QuoteItem {
+): QuoteItem | null {
   let pool: QuoteItem[] = [];
   if (quotesSettings.source === 'custom') {
     pool = parseCustomQuotesText(quotesSettings.customQuotesText);
+    if (pool.length === 0) return null;
   } else if (quotesSettings.source === 'url') {
     pool = remoteQuotes;
+    if (pool.length === 0) {
+      if (!quotesSettings.remoteUrl.trim()) return null;
+      return getDailyQuote(new Date(now.getTime() + offset * 86_400_000), locale);
+    }
   }
 
   if (pool.length === 0) {
-    if (quotesSettings.source === 'curated') {
-      const baseIndex =
-        quotesSettings.rotation === 'hour'
-          ? Math.floor(now.getTime() / 3_600_000)
-          : Math.floor(now.getTime() / 86_400_000);
-      const pseudoDate = new Date((baseIndex + offset) * 86_400_000);
-      return getDailyQuote(pseudoDate, locale);
-    }
-    return getDailyQuote(new Date(now.getTime() + offset * 86_400_000), locale);
+    const baseIndex =
+      quotesSettings.rotation === 'hour'
+        ? Math.floor(now.getTime() / 3_600_000)
+        : quotesSettings.rotation === 'day'
+          ? Math.floor(now.getTime() / 86_400_000)
+          : getSessionQuoteNonce();
+    const pseudoDate = new Date((baseIndex + offset) * 86_400_000);
+    return getDailyQuote(pseudoDate, locale);
   }
 
   const slot =
@@ -189,7 +201,7 @@ export function selectQuoteForDisplay(
       ? Math.floor(now.getTime() / 3_600_000) + offset
       : quotesSettings.rotation === 'day'
         ? Math.floor(now.getTime() / 86_400_000) + offset
-        : offset;
+        : getSessionQuoteNonce() + offset;
 
   return pool[Math.abs(slot) % pool.length];
 }

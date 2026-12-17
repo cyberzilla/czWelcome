@@ -1,8 +1,10 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import {
   DEFAULT_SETTINGS,
+  SETTINGS_STORAGE_KEY,
   createStorageAdapter,
   isValidSettings,
+  loadSettingsWithMigration,
   migrateSettings,
   syncPaintSnapshot,
 } from '../../src/core/storage';
@@ -136,5 +138,22 @@ describe('storage, v2 migration, tab appearance, and i18n core', () => {
         expect(value).not.toContain('—');
       }
     }
+  });
+
+  it('preserves user v2 customizations when a URL field is partially typed instead of wiping all settings', async () => {
+    const adapter = createStorageAdapter(undefined);
+    await adapter.set(SETTINGS_STORAGE_KEY, {
+      ...DEFAULT_SETTINGS,
+      themeMode: 'dark',
+      clock: { ...DEFAULT_SETTINGS.clock, userName: 'Bima' },
+      tab: { ...DEFAULT_SETTINGS.tab, faviconKind: 'url', faviconUrl: 'https://' },
+      quotes: { ...DEFAULT_SETTINGS.quotes, source: 'url', remoteUrl: 'http://' },
+    });
+
+    const loaded = await loadSettingsWithMigration(adapter);
+    expect(loaded.clock.userName).toBe('Bima');
+    expect(loaded.themeMode).toBe('dark');
+    expect(loaded.quotes.remoteUrl).toBe('');
+    expect(loaded.tab.faviconUrl).toBe('');
   });
 });

@@ -52,9 +52,12 @@ export function SettingsDrawer({
   const [tab, setTab] = useState<SettingsTab>(initialTab);
   const [cityQuery, setCityQuery] = useState(settings.weather.city);
   const [cityResults, setCityResults] = useState<GeoCityResult[]>([]);
+  const [cityStatus, setCityStatus] = useState<string | null>(null);
   const [backupNotice, setBackupNotice] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const [quoteTestMsg, setQuoteTestMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+  const [quoteTesting, setQuoteTesting] = useState(false);
   const [cssInvalid, setCssInvalid] = useState(false);
+  const drawerRef = useRef<HTMLElement>(null);
   const photoInputRef = useRef<HTMLInputElement>(null);
   const importInputRef = useRef<HTMLInputElement>(null);
 
@@ -63,7 +66,12 @@ export function SettingsDrawer({
       setTab(initialTab);
       setBackupNotice(null);
       setQuoteTestMsg(null);
+      setCityStatus(null);
       setCityQuery(settings.weather.city);
+      requestAnimationFrame(() => {
+        const closeBtn = drawerRef.current?.querySelector('button');
+        closeBtn?.focus();
+      });
     }
   }, [open, initialTab, settings.weather.city]);
 
@@ -108,12 +116,26 @@ export function SettingsDrawer({
   };
 
   const handleCitySearch = async () => {
+    setCityStatus(loc === 'id' ? 'Mencari kota...' : 'Searching cities...');
     const results = await searchCities(cityQuery);
     setCityResults(results);
+    setCityStatus(
+      results.length === 0
+        ? loc === 'id'
+          ? 'Kota tidak ditemukan.'
+          : 'No matching cities found.'
+        : null,
+    );
   };
 
   const handleTestQuotesUrl = async () => {
+    setQuoteTesting(true);
+    setQuoteTestMsg({
+      kind: 'ok',
+      text: loc === 'id' ? 'Memuat kutipan...' : 'Loading quotes...',
+    });
     const res = await fetchQuotesFromUrl(settings.quotes.remoteUrl, createStorageAdapter());
+    setQuoteTesting(false);
     if (res.ok) {
       setQuoteTestMsg({
         kind: 'ok',
@@ -123,12 +145,19 @@ export function SettingsDrawer({
             : `Loaded ${res.quotes.length} quotes.`,
       });
     } else {
-      setQuoteTestMsg({ kind: 'err', text: res.error });
+      setQuoteTestMsg({
+        kind: 'err',
+        text: loc === 'id' ? 'Gagal memuat URL kutipan.' : res.error,
+      });
     }
   };
 
   const handleExport = () => {
-    const json = exportBackupJson(settings, links);
+    const sanitized: AppSettings = {
+      ...settings,
+      background: { ...settings.background, unsplashAccessKey: '' },
+    };
+    const json = exportBackupJson(sanitized, links);
     const blob = new Blob([json], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -142,12 +171,16 @@ export function SettingsDrawer({
     const file = event.target.files?.[0];
     event.target.value = '';
     if (!file) return;
-    const raw = await file.text();
-    const res = parseBackupJson(raw);
-    if (res.ok) {
-      onImportBackup(res.settings, res.links);
-      setBackupNotice({ kind: 'ok', text: t(loc, 'settings.backupSuccess') });
-    } else {
+    try {
+      const raw = await file.text();
+      const res = parseBackupJson(raw);
+      if (res.ok) {
+        onImportBackup(res.settings, res.links);
+        setBackupNotice({ kind: 'ok', text: t(loc, 'settings.backupSuccess') });
+      } else {
+        setBackupNotice({ kind: 'err', text: t(loc, 'settings.backupError') });
+      }
+    } catch {
       setBackupNotice({ kind: 'err', text: t(loc, 'settings.backupError') });
     }
   };
@@ -155,6 +188,7 @@ export function SettingsDrawer({
   return (
     <div className="cz-drawer-backdrop" onClick={onClose}>
       <aside
+        ref={drawerRef}
         className="cz-settings-drawer"
         role="dialog"
         aria-modal="true"
@@ -464,6 +498,7 @@ export function SettingsDrawer({
                     <button
                       key={preset.id}
                       type="button"
+                      data-tone={preset.defaultTextTone}
                       className={`cz-preset-chip ${settings.background.presetId === preset.id ? 'is-active' : ''}`}
                       style={{ backgroundImage: preset.cssGradient }}
                       onClick={() =>
@@ -1120,7 +1155,12 @@ export function SettingsDrawer({
                       placeholder="https://example.com/quotes.json"
                     />
                   </label>
-                  <button type="button" className="cz-btn-secondary" onClick={handleTestQuotesUrl}>
+                  <button
+                    type="button"
+                    className="cz-btn-secondary"
+                    disabled={quoteTesting}
+                    onClick={handleTestQuotesUrl}
+                  >
                     {t(loc, 'settings.quotesTestUrl')}
                   </button>
                   {quoteTestMsg && (
@@ -1190,9 +1230,10 @@ export function SettingsDrawer({
               </label>
 
               <div className="cz-setting-stack">
-                <span>{t(loc, 'settings.weatherCitySearch')}</span>
+                <label htmlFor="cz-weather-city-input">{t(loc, 'settings.weatherCitySearch')}</label>
                 <div className="cz-inline-input">
                   <input
+                    id="cz-weather-city-input"
                     type="text"
                     value={cityQuery}
                     onChange={(e) => setCityQuery(e.target.value)}
@@ -1202,6 +1243,7 @@ export function SettingsDrawer({
                     {t(loc, 'settings.weatherSearchBtn')}
                   </button>
                 </div>
+                {cityStatus && <small role="status">{cityStatus}</small>}
                 {cityResults.length > 0 && (
                   <ul className="cz-city-results">
                     {cityResults.map((city) => (

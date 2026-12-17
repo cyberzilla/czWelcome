@@ -84,6 +84,7 @@ export function ChallengePanel({
         <div
           className="cz-target-swatch"
           style={{ backgroundColor: challenge.targetHex }}
+          role="img"
           aria-label={locale === 'id' ? 'Warna target' : 'Target color'}
         />
         <div className="cz-target-info">

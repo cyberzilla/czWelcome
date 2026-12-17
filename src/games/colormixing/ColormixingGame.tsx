@@ -88,6 +88,7 @@ export function ColormixingGame({ locale, onExit }: ColormixingGameProps) {
   const [paintStats, setPaintStats] = useState<PaintStats>(EMPTY_PAINT_STATS);
   const [tossedSinceWipe, setTossedSinceWipe] = useState(false);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
+  const [hasMixedBlend, setHasMixedBlend] = useState(false);
 
   const [tier, setTier] = useState<ChallengeTier>('explorer');
   const [challengeId, setChallengeId] = useState<string>(CHALLENGES[0].id);
@@ -122,7 +123,17 @@ export function ColormixingGame({ locale, onExit }: ColormixingGameProps) {
   const tubeParts = useMemo(() => countDabsByPigment(pigmentDabs), [pigmentDabs]);
   const recipeMix = useMemo(() => mixPigments(tubeParts), [tubeParts]);
 
-  squeezesCountRef.current = squeezes.length;
+  const mutedRef = useRef(saveState.muted);
+  const squeezesRef = useRef(squeezes);
+
+  useEffect(() => {
+    mutedRef.current = saveState.muted;
+  }, [saveState.muted]);
+
+  useEffect(() => {
+    squeezesCountRef.current = squeezes.length;
+    squeezesRef.current = squeezes;
+  }, [squeezes]);
 
   const isStudioMixed =
     squeezes.length >= 2 &&
@@ -139,18 +150,24 @@ export function ColormixingGame({ locale, onExit }: ColormixingGameProps) {
   const colorEducation = useMemo(() => {
     if (!revealedHex) return null;
     const rgb = hexToRgb(revealedHex);
-    const ratios = recipeMix?.ratios ?? [];
+    const hasCustomBase = squeezes.some((s) => !s.pigmentId);
+    const ratios = hasCustomBase ? [] : recipeMix?.ratios ?? [];
+    const distinctPigmentCount = ratios.length;
+    const resolvedRatios =
+      distinctPigmentCount === 1 && (hasMixedBlend || tossedSinceWipe)
+        ? []
+        : ratios;
     return analyzeColorEducation(
       {
         hex: revealedHex,
         rgb,
         linearRgb: recipeMix?.linearRgb ?? [rgb[0] / 255, rgb[1] / 255, rgb[2] / 255],
-        ratios,
+        ratios: resolvedRatios,
         totalParts: recipeMix?.totalParts ?? squeezes.length,
       },
       locale,
     );
-  }, [revealedHex, recipeMix, squeezes.length, locale]);
+  }, [revealedHex, recipeMix, squeezes, hasMixedBlend, tossedSinceWipe, locale]);
 
   const tierChallenges = useMemo(
     () => CHALLENGES.filter((ch) => ch.tier === tier),
@@ -164,26 +181,31 @@ export function ColormixingGame({ locale, onExit }: ColormixingGameProps) {
 
   const handleStatsChange = useCallback((nextStats: PaintStats) => {
     setPaintStats(nextStats);
+    const hasVariety = new Set(squeezesRef.current.map((s) => s.pigmentId ?? s.hex)).size >= 2;
     const nextMixed =
       squeezesCountRef.current >= 2 &&
       nextStats.hasPaint &&
       nextStats.uniformity >= STUDIO_MIX_THRESHOLD &&
       Boolean(nextStats.averageHex);
+    if (nextMixed) {
+      setHasMixedBlend(hasVariety || squeezesCountRef.current >= 2);
+    }
     if (nextMixed && !wasMixedRef.current) {
       wasMixedRef.current = true;
       playMixCompleteSound(mutedRef.current);
     } else if (!nextStats.hasPaint) {
       wasMixedRef.current = false;
+      setHasMixedBlend(false);
     }
   }, []);
 
-  const mutedRef = useRef(saveState.muted);
-  mutedRef.current = saveState.muted;
-
   const resetSlab = useCallback(() => {
+    squeezesCountRef.current = 0;
+    squeezesRef.current = [];
     setSqueezes([]);
     setPaintStats(EMPTY_PAINT_STATS);
     setTossedSinceWipe(false);
+    setHasMixedBlend(false);
     setLastResult(null);
     wasMixedRef.current = false;
     setStatusNotice(null);
@@ -191,7 +213,8 @@ export function ColormixingGame({ locale, onExit }: ColormixingGameProps) {
   }, []);
 
   const handleAddPigment = (pigmentId: PigmentId) => {
-    if (squeezes.length >= MAX_DABS) {
+    const currentCount = squeezesCountRef.current;
+    if (currentCount >= MAX_DABS) {
       setStatusNotice(
         locale === 'id'
           ? 'Palet penuh (maks 12 tetes). Gunakan Buang Setengah atau Bersihkan Palet.'
@@ -200,20 +223,26 @@ export function ColormixingGame({ locale, onExit }: ColormixingGameProps) {
       return;
     }
 
-    const pos = getDabDropPosition(squeezes.length);
+    const pos = getDabDropPosition(currentCount);
     const pigment = PIGMENTS[pigmentId];
-    playDabSound(saveState.muted);
+    playDabSound(mutedRef.current);
     wasMixedRef.current = false;
+    squeezesCountRef.current = currentCount + 1;
 
-    setSqueezes((prev) => [
-      ...prev,
-      {
-        id: `sq-${++squeezeCounterRef.current}`,
-        hex: pigment.hex,
-        name: pigment.name[locale],
-        pigmentId,
-      },
-    ]);
+    setSqueezes((prev) => {
+      const next = [
+        ...prev,
+        {
+          id: `sq-${++squeezeCounterRef.current}`,
+          hex: pigment.hex,
+          name: pigment.name[locale],
+          pigmentId,
+        },
+      ];
+      squeezesCountRef.current = next.length;
+      squeezesRef.current = next;
+      return next;
+    });
     setLastResult(null);
     setStatusNotice(null);
     setCommands((prev) => [
@@ -231,7 +260,8 @@ export function ColormixingGame({ locale, onExit }: ColormixingGameProps) {
   };
 
   const handleUseSwatchAsPaint = (hex: string, name: string) => {
-    if (squeezes.length >= MAX_DABS) {
+    const currentCount = squeezesCountRef.current;
+    if (currentCount >= MAX_DABS) {
       setStatusNotice(
         locale === 'id'
           ? 'Palet penuh (maks 12 tetes). Bersihkan Palet terlebih dahulu.'
@@ -240,17 +270,23 @@ export function ColormixingGame({ locale, onExit }: ColormixingGameProps) {
       return;
     }
 
-    const pos = getDabDropPosition(squeezes.length);
-    playDabSound(saveState.muted);
+    const pos = getDabDropPosition(currentCount);
+    playDabSound(mutedRef.current);
     wasMixedRef.current = false;
-    setSqueezes((prev) => [
-      ...prev,
-      {
-        id: `sq-${++squeezeCounterRef.current}`,
-        hex,
-        name,
-      },
-    ]);
+    squeezesCountRef.current = currentCount + 1;
+    setSqueezes((prev) => {
+      const next = [
+        ...prev,
+        {
+          id: `sq-${++squeezeCounterRef.current}`,
+          hex,
+          name,
+        },
+      ];
+      squeezesCountRef.current = next.length;
+      squeezesRef.current = next;
+      return next;
+    });
     setLastResult(null);
     setStatusNotice(
       locale === 'id'
@@ -274,6 +310,14 @@ export function ColormixingGame({ locale, onExit }: ColormixingGameProps) {
     if (!paintStats.hasPaint) return;
     setTossedSinceWipe(true);
     setLastResult(null);
+    wasMixedRef.current = false;
+    setSqueezes((prev) => {
+      const next =
+        prev.length <= 1 ? prev : prev.slice(-Math.max(1, Math.floor(prev.length / 2)));
+      squeezesCountRef.current = next.length;
+      squeezesRef.current = next;
+      return next;
+    });
     setStatusNotice(
       locale === 'id'
         ? 'Setengah cat dibersihkan. Tambahkan pigmen lagi lalu aduk!'
@@ -312,11 +356,13 @@ export function ColormixingGame({ locale, onExit }: ColormixingGameProps) {
       }
     }
 
-    playDabSound(saveState.muted);
+    playDabSound(mutedRef.current);
     wasMixedRef.current = false;
     setPaintStats(EMPTY_PAINT_STATS);
     setTossedSinceWipe(false);
     setLastResult(null);
+    squeezesCountRef.current = nextSqueezes.length;
+    squeezesRef.current = nextSqueezes;
     setSqueezes(nextSqueezes);
     setCommands(nextCmds);
     setStatusNotice(
@@ -448,7 +494,7 @@ export function ColormixingGame({ locale, onExit }: ColormixingGameProps) {
             &larr; {locale === 'id' ? 'Kembali' : 'Back'}
           </button>
           <div>
-            <h2 className="cz-cm-title">Colormixing Studio</h2>
+            <h1 className="cz-cm-title">Colormixing Studio</h1>
             <p className="cz-cm-subtitle">
               {locale === 'id'
                 ? 'Teteskan pigmen dan seret pisau palet di atas kanvas'
@@ -480,7 +526,15 @@ export function ColormixingGame({ locale, onExit }: ColormixingGameProps) {
           <button
             type="button"
             className="cz-cm-mute-btn"
-            aria-label={saveState.muted ? 'Unmute audio' : 'Mute audio'}
+            aria-label={
+              saveState.muted
+                ? locale === 'id'
+                  ? 'Nyalakan suara'
+                  : 'Unmute audio'
+                : locale === 'id'
+                  ? 'Bisukan suara'
+                  : 'Mute audio'
+            }
             onClick={() => setSaveState((prev) => ({ ...prev, muted: !prev.muted }))}
           >
             {saveState.muted ? '🔇' : '🔊'}

@@ -139,6 +139,15 @@ export function isSafeUrlList(raw: string): boolean {
   return lines.every((line) => isSafeHttpUrl(line));
 }
 
+function isUnsafeUrlScheme(raw: string): boolean {
+  const lower = raw.trim().toLowerCase();
+  return (
+    lower.startsWith('javascript:') ||
+    lower.startsWith('vbscript:') ||
+    lower.startsWith('data:text/html')
+  );
+}
+
 export function isValidHexColor(raw: string): boolean {
   return /^#[0-9A-Fa-f]{6}$/.test(raw.trim());
 }
@@ -175,7 +184,7 @@ export function isValidSettings(value: unknown): value is AppSettings {
     (tab.faviconKind !== 'default' && tab.faviconKind !== 'emoji' && tab.faviconKind !== 'url') ||
     typeof tab.faviconEmoji !== 'string' ||
     typeof tab.faviconUrl !== 'string' ||
-    (tab.faviconUrl.trim() !== '' && !isSafeHttpUrl(tab.faviconUrl))
+    (tab.faviconUrl.trim() !== '' && isUnsafeUrlScheme(tab.faviconUrl))
   ) {
     return false;
   }
@@ -227,7 +236,9 @@ export function isValidSettings(value: unknown): value is AppSettings {
       background.rotation !== 'day' &&
       background.rotation !== 'pause') ||
     typeof background.customUrl !== 'string' ||
-    (background.customUrl.trim() !== '' && !isSafeUrlList(background.customUrl)) ||
+    background.customUrl
+      .split(/\r?\n/)
+      .some((line) => line.trim() !== '' && isUnsafeUrlScheme(line)) ||
     !isFiniteInRange(background.blurPx, 0, 24) ||
     !isFiniteInRange(background.dimPercent, 0, 80) ||
     typeof background.motionEnabled !== 'boolean' ||
@@ -296,7 +307,7 @@ export function isValidSettings(value: unknown): value is AppSettings {
     (quotes.source !== 'curated' && quotes.source !== 'custom' && quotes.source !== 'url') ||
     typeof quotes.customQuotesText !== 'string' ||
     typeof quotes.remoteUrl !== 'string' ||
-    (quotes.remoteUrl.trim() !== '' && !isSafeHttpUrl(quotes.remoteUrl)) ||
+    (quotes.remoteUrl.trim() !== '' && isUnsafeUrlScheme(quotes.remoteUrl)) ||
     (quotes.rotation !== 'tab' && quotes.rotation !== 'hour' && quotes.rotation !== 'day') ||
     typeof quotes.showAuthor !== 'boolean'
   ) {
@@ -483,7 +494,16 @@ export function createStorageAdapter(chromeStorage?: ChromeStorageArea): Storage
 export async function loadSettingsWithMigration(storage: StorageAdapter): Promise<AppSettings> {
   const v2Raw = await storage.get<unknown>(SETTINGS_STORAGE_KEY, undefined);
   if (isValidSettings(v2Raw)) {
-    return v2Raw;
+    const cleanFavUrl = isSafeHttpUrl(v2Raw.tab.faviconUrl) ? v2Raw.tab.faviconUrl : '';
+    const cleanRemoteUrl = isSafeHttpUrl(v2Raw.quotes.remoteUrl) ? v2Raw.quotes.remoteUrl : '';
+    if (cleanFavUrl === v2Raw.tab.faviconUrl && cleanRemoteUrl === v2Raw.quotes.remoteUrl) {
+      return v2Raw;
+    }
+    return {
+      ...v2Raw,
+      tab: { ...v2Raw.tab, faviconUrl: cleanFavUrl },
+      quotes: { ...v2Raw.quotes, remoteUrl: cleanRemoteUrl },
+    };
   }
 
   const v1Raw = await storage.get<unknown>(LEGACY_SETTINGS_KEY_V1, undefined);

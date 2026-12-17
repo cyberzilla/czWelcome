@@ -51,8 +51,8 @@
   transition: background 260ms ease;
 }
 
-.cz-bg-layer[data-theme='light'] .cz-bg-dim {
-  background: rgba(255, 255, 255, calc(var(--cz-bg-dim, 0.25) * 0.45));
+.cz-bg-layer[data-backdrop-tone='dark'][data-theme='light'] .cz-bg-dim {
+  background: rgba(255, 255, 255, calc(var(--cz-bg-dim, 0.25) * 0.4));
 }
 
 @keyframes czKenBurns {

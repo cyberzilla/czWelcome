@@ -42,12 +42,13 @@ describe('ColormixingGame integration', () => {
     const firstHex = screen.getByTestId('discovery-hex').textContent!;
     expect(screen.getAllByText(/50%/).length).toBeGreaterThanOrEqual(2);
 
-    // Toss Half reduces paint mass cleanly & keeps workspace ready for tinting
+    // Toss Half reduces dab count cleanly (2 -> 1) & keeps workspace ready for tinting
     fireEvent.click(screen.getByRole('button', { name: /toss half/i }));
+    expect(screen.getByText(/1\/12/)).toBeInTheDocument();
 
-    // Add Titanium White onto mixed green and re-blend
+    // Add Titanium White onto remaining paint and re-blend
     fireEvent.click(screen.getByRole('button', { name: /titanium white/i }));
-    expect(screen.getByText(/3\/12/)).toBeInTheDocument();
+    expect(screen.getByText(/2\/12/)).toBeInTheDocument();
     dragMixAcrossSlab(canvas, 18);
     expect(screen.getByTestId('discovery-hex').textContent).not.toBe(firstHex);
 
@@ -73,6 +74,22 @@ describe('ColormixingGame integration', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /back/i }));
     expect(onExit).toHaveBeenCalledTimes(1);
+  });
+
+  it('frees pigment slots via Toss Half when the slab reaches 12/12 capacity', async () => {
+    render(<ColormixingGame locale="en" onExit={vi.fn()} />);
+    await screen.findByRole('button', { name: /free studio/i });
+
+    const cobaltBtn = screen.getByRole('button', { name: /cobalt blue/i });
+    for (let i = 0; i < 12; i++) {
+      fireEvent.click(cobaltBtn);
+    }
+    expect(screen.getByText(/12\/12/)).toBeInTheDocument();
+    expect(cobaltBtn).toBeDisabled();
+
+    fireEvent.click(screen.getByRole('button', { name: /toss half/i }));
+    expect(screen.getByText(/6\/12/)).toBeInTheDocument();
+    expect(cobaltBtn).not.toBeDisabled();
   });
 
   it('keeps StrictMode state updates pure during dragging and prevents re-solving Challenge #1 from inflating streak', async () => {

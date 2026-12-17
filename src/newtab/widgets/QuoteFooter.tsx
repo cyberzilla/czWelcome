@@ -59,6 +59,16 @@ export function QuoteFooter({
 
   const activeQuote = selectQuoteForDisplay(quotes, remoteQuotes, locale, offset);
 
+  if (!activeQuote) {
+    return (
+      <div className="cz-quote-wrap">
+        <p className="cz-quote-status" role="status">
+          {loading ? t(locale, 'quotes.loading') : t(locale, 'quotes.empty')}
+        </p>
+      </div>
+    );
+  }
+
   return (
     <div
       className="cz-quote-wrap"

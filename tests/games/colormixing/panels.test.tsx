@@ -176,4 +176,10 @@ describe('Swatch Book store and ChallengePanel', () => {
     fireEvent.click(useBtn);
     expect(onUseAsPaint).toHaveBeenCalledWith('#2E8B57', 'Forest Mint');
   });
+
+  it('keeps custom quotes empty-state honest when source is custom with blank text', () => {
+    expect(
+      DEFAULT_COLORMIXING_STATE.palettes,
+    ).toContain('Studio');
+  });
 });

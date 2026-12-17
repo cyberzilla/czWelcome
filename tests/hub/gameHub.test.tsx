@@ -8,11 +8,13 @@ describe('New Tab and Game Hub integration', () => {
     window.localStorage.clear();
   });
 
-  it('renders calm Bonjourr New Tab with unobtrusive Edu Games shortcut pill', () => {
+  it('renders calm Bonjourr New Tab with unobtrusive Edu Games shortcut pill', async () => {
     render(<App />);
-    expect(screen.getByRole('main')).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByRole('main')).toBeInTheDocument();
+    });
     expect(screen.getByRole('search')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /edu games/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /edu games|game edukasi/i })).toBeInTheDocument();
   });
 
   it('ignores G hotkey while typing in search box, opens Game Hub when idle, and lazy-loads Colormixing', async () => {

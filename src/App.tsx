@@ -84,11 +84,15 @@ export function App() {
   const activePreset = getPresetById(settings.background.presetId);
   const backdropTone =
     settings.background.kind === 'preset' ? activePreset.defaultTextTone : 'light';
+  const [bgError, setBgError] = useState<string | null>(null);
 
   useEffect(() => {
     const root = document.documentElement;
+    root.lang = settings.locale;
     root.dataset.theme = effectiveTheme;
     root.style.setProperty('--cz-accent', settings.appearance.accentColor);
+    root.style.setProperty('--cz-focus-ring', effectiveTheme === 'light' ? '#0f766e' : '#fbbf24');
+    root.style.setProperty('--cz-accent-text', '#0f172a');
     root.style.setProperty(
       '--cz-active-font',
       resolveFontStack(settings.appearance.fontPreset, settings.appearance.customFontFamily),
@@ -103,7 +107,7 @@ export function App() {
         : `rgba(15, 23, 42, ${Math.max(0.16, settings.appearance.glassOpacity / 100)})`,
     );
     applyTabAppearance(settings.tab, document);
-  }, [effectiveTheme, settings.appearance, settings.tab]);
+  }, [effectiveTheme, settings.appearance, settings.tab, settings.locale]);
 
   useEffect(() => {
     applyCustomCss(settings.customCss);
@@ -152,7 +156,13 @@ export function App() {
   };
 
   const handleStageMouseMove = (event: MouseEvent<HTMLElement>) => {
-    if (!settings.background.motionEnabled || motionPaused || settings.background.parallaxStrength === 0) {
+    if (
+      !settings.background.motionEnabled ||
+      motionPaused ||
+      settings.background.parallaxStrength === 0 ||
+      (typeof window.matchMedia === 'function' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+    ) {
       return;
     }
     const w = window.innerWidth || 1;
@@ -183,6 +193,7 @@ export function App() {
           effectiveTheme={effectiveTheme}
           storage={storage}
           motionPaused={motionPaused}
+          onErrorChange={setBgError}
         />
         <main className="cz-game-stage">
           <Suspense fallback={<div className="cz-hub-overlay">{t(loc, 'hub.loading')}</div>}>
@@ -221,6 +232,7 @@ export function App() {
         storage={storage}
         motionPaused={motionPaused}
         onCreditChange={setPhotoCredit}
+        onErrorChange={setBgError}
       />
       <main
         className={mainClass}
@@ -229,7 +241,13 @@ export function App() {
         style={stageStyle}
         onMouseMove={handleStageMouseMove}
         onContextMenu={(e) => {
-          if (e.target === e.currentTarget) {
+          const target = e.target as HTMLElement | null;
+          if (
+            target === e.currentTarget ||
+            target?.classList.contains('cz-center-stage') ||
+            target?.classList.contains('cz-topbar') ||
+            target?.classList.contains('cz-bottom-bar')
+          ) {
             e.preventDefault();
             setSettingsTab('appearance');
             setSettingsOpen(true);
@@ -375,6 +393,11 @@ export function App() {
             <QuoteFooter locale={loc} quotes={settings.quotes} storage={storage} />
           </div>
           <div className="cz-bottom-right">
+            {bgError && (
+              <span className="cz-quote-status is-error" role="status">
+                {bgError}
+              </span>
+            )}
             {settings.background.showCredit && photoCredit && (
               <a
                 className="cz-photo-credit"

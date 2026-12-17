@@ -14,7 +14,7 @@ export function computeAccentColor(seed: string): string {
     hash = (hash * 31 + seed.charCodeAt(i)) >>> 0;
   }
   const hue = hash % 360;
-  return `hsl(${hue}, 64%, 48%)`;
+  return `hsl(${hue}, 62%, 34%)`;
 }
 
 export function normalizeLinkUrl(raw: string): string | null {

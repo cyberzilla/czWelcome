@@ -57,6 +57,9 @@ describe('Spatial Paint Advection & Subtractive Mixing Simulation', () => {
     expect(halved.hasPaint).toBe(true);
     expect(halved.totalMass).toBeLessThan(full.totalMass * 0.75);
 
+    sim.smearStroke(0.5, 0.5, 0.5, 0.5, 0.14);
+    expect(Number.isFinite(sim.sampleStats().totalMass)).toBe(true);
+
     sim.clear();
     expect(sim.sampleStats().hasPaint).toBe(false);
     expect(sim.sampleStats().averageHex).toBeNull();

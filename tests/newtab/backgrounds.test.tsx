@@ -82,12 +82,35 @@ describe('Background engine, Unsplash loader, and ambient motion', () => {
       {
         ...DEFAULT_SETTINGS.background,
         kind: 'url',
+        rotation: 'pause',
         customUrl: 'https://example.com/a.jpg\nhttps://example.com/b.jpg',
         unsplashIndex: 3,
       },
       storage,
     );
     expect(res.imageUrl).toBe('https://example.com/b.jpg');
+
+    const tabResA = await resolveActivePhoto(
+      {
+        ...DEFAULT_SETTINGS.background,
+        kind: 'url',
+        rotation: 'tab',
+        customUrl: 'https://example.com/a.jpg\nhttps://example.com/b.jpg',
+        unsplashIndex: 0,
+      },
+      storage,
+    );
+    const tabResB = await resolveActivePhoto(
+      {
+        ...DEFAULT_SETTINGS.background,
+        kind: 'url',
+        rotation: 'tab',
+        customUrl: 'https://example.com/a.jpg\nhttps://example.com/b.jpg',
+        unsplashIndex: 1,
+      },
+      storage,
+    );
+    expect(tabResA.imageUrl).not.toBe(tabResB.imageUrl);
   });
 
   it('applies blur, dim, Ken Burns motion class, and pauses motion when paused prop is set', () => {

@@ -115,6 +115,20 @@ describe('Focus widgets and Quotes URL/Custom Engine', () => {
     await waitFor(() => {
       expect(screen.getByRole('status')).toHaveTextContent(/could not load remote quotes/i);
     });
+
+    // Empty custom quotes list displays explicit empty state instead of silently faking curated quotes
+    rerender(
+      <QuoteFooter
+        locale="en"
+        quotes={{
+          ...DEFAULT_SETTINGS.quotes,
+          source: 'custom',
+          customQuotesText: '   ',
+        }}
+        storage={storage}
+      />,
+    );
+    expect(screen.getByRole('status')).toHaveTextContent(/no quotes matched yet/i);
   });
 
   it('persists adding, toggling, and deleting checklist items in czw_notes_v1', async () => {

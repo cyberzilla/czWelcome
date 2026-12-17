@@ -36,7 +36,7 @@
   --cz-cm-secondary-bg: #2b3549;
   --cz-cm-secondary-hover: #38455e;
   --cz-cm-track-bg: #334155;
-  --cz-cm-accent: #d97706;
+  --cz-cm-accent: #f59e0b;
   --cz-cm-accent-text: #0f172a;
   --cz-cm-slab-rim: rgba(148, 163, 184, 0.35);
 }
@@ -99,6 +99,7 @@
 .cz-cm-controls {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 10px;
 }
 
@@ -391,6 +392,7 @@
 .cz-swatch-item {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 10px;
   padding: 10px;
   border-radius: 14px;
@@ -408,7 +410,7 @@
 }
 
 .cz-swatch-meta {
-  flex: 1;
+  flex: 1 1 110px;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -425,12 +427,13 @@
 }
 
 .cz-hex-btn {
-  padding: 0;
+  min-height: 44px;
+  padding: 0 4px;
   border: none;
   background: none;
   color: var(--cz-cm-muted);
   font-family: monospace;
-  font-size: 0.78rem;
+  font-size: 0.8rem;
   cursor: pointer;
 }
 
@@ -459,6 +462,12 @@
   font-weight: 700;
 }
 
+.cz-swatch-empty {
+  margin: 0;
+  color: var(--cz-cm-muted);
+  font-size: 0.9rem;
+}
+
 /* Challenge Panel */
 .cz-challenge-panel {
   display: flex;
@@ -473,9 +482,10 @@
 }
 
 .cz-tier-tabs button,
-.cz-challenge-nav button,
+.cz-challenge-pills button,
 .cz-chip-toggle,
-.cz-challenge-actions button {
+.cz-eval-actions button {
+  min-height: 44px;
   padding: 8px 10px;
   border-radius: 12px;
   border: 1px solid var(--cz-cm-panel-border);
@@ -486,38 +496,75 @@
 }
 
 .cz-tier-tabs button.is-active,
-.cz-challenge-nav button.is-active,
+.cz-challenge-pills button.is-active,
 .cz-chip-toggle.is-active {
   background: var(--cz-cm-accent);
   color: var(--cz-cm-accent-text);
   border-color: transparent;
 }
 
-.cz-challenge-target-card {
+.cz-challenge-stats-row {
   display: flex;
+  justify-content: space-between;
   align-items: center;
-  gap: 12px;
-  padding: 10px;
-  border-radius: 14px;
-  background: var(--cz-cm-chip-bg);
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--cz-cm-muted);
 }
 
-.cz-challenge-target-swatch {
-  width: 52px;
-  height: 52px;
-  border-radius: 14px;
-  border: 2px solid var(--cz-cm-panel-border);
-  flex-shrink: 0;
-}
-
-.cz-challenge-nav {
+.cz-challenge-pills {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
 }
 
-.cz-challenge-check-btn {
+.cz-challenge-num {
+  min-width: 44px;
+}
+
+.cz-target-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border-radius: 14px;
+  background: var(--cz-cm-chip-bg);
+}
+
+.cz-target-swatch {
+  width: 56px;
+  height: 56px;
+  border-radius: 14px;
+  border: 2px solid var(--cz-cm-panel-border);
+  flex-shrink: 0;
+}
+
+.cz-target-info {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.cz-target-info h4,
+.cz-target-info p {
+  margin: 0;
+}
+
+.cz-target-info small {
+  color: var(--cz-cm-muted);
+  line-height: 1.35;
+}
+
+.cz-best-stars {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--cz-cm-accent);
+}
+
+.cz-check-btn {
   width: 100%;
+  min-height: 44px;
   padding: 10px 14px;
   border-radius: 14px;
   border: none;
@@ -526,14 +573,51 @@
   font-weight: 700;
 }
 
-.cz-challenge-check-btn:disabled {
+.cz-check-btn:disabled {
   opacity: 0.45;
   cursor: not-allowed;
 }
 
+.cz-eval-box {
+  padding: 12px;
+  border-radius: 14px;
+  border: 1px solid var(--cz-cm-panel-border);
+  background: var(--cz-cm-chip-bg);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cz-eval-box.is-pass {
+  border-color: #15803d;
+}
+
+.cz-eval-box.is-miss {
+  border-color: #b45309;
+}
+
+.cz-eval-score {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cz-eval-hint {
+  margin: 0;
+  font-size: 0.84rem;
+  color: var(--cz-cm-text);
+}
+
+.cz-eval-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .cz-cm-root button:focus-visible,
 .cz-cm-root select:focus-visible {
-  outline: 2px solid #d97706;
+  outline: 3px solid var(--cz-cm-accent);
   outline-offset: 2px;
 }
 

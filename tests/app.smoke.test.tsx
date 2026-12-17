@@ -1,9 +1,11 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import { App } from '../src/App';
 
 describe('App smoke', () => {
-  it('renders the main newtab landmark', () => {
+  it('renders the main newtab landmark', async () => {
     render(<App />);
-    expect(screen.getByRole('main')).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByRole('main')).toBeInTheDocument();
+    });
   });
 });

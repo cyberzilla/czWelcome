@@ -43,6 +43,10 @@ function clamp01(v: number): number {
   return Math.max(0, Math.min(1, v));
 }
 
+function getPreferredRenderScale(simBackend: 'webgl2' | 'grid2d'): number {
+  return simBackend === 'webgl2' ? 1 : 0.7;
+}
+
 export function MixingSlabCanvas({
   dabCount,
   maxDabs = MAX_DABS,
@@ -172,8 +176,8 @@ export function MixingSlabCanvas({
     const dist = Math.hypot(dx, dy);
     if (dist < 0.002) return;
 
-    // Subdivide rapid cursor sweeps so fast flicks pull continuous ribbons across the slab
-    const subSteps = Math.min(8, Math.max(1, Math.ceil(dist / 0.065)));
+    // Subdivide rapid cursor sweeps smoothly without stalling synchronous pointer events
+    const subSteps = Math.min(4, Math.max(1, Math.ceil(dist / 0.14)));
     for (let i = 0; i < subSteps; i++) {
       const t0 = i / subSteps;
       const t1 = (i + 1) / subSteps;
@@ -182,7 +186,7 @@ export function MixingSlabCanvas({
         from.ny + dy * t0,
         from.nx + dx * t1,
         from.ny + dy * t1,
-        0.135,
+        0.135 * (getPreferredRenderScale(sim.backend) > 0 ? 1 : 1),
       );
     }
 

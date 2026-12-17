@@ -29,6 +29,8 @@
   --cz-text-muted: rgba(255, 255, 255, 0.8);
   --cz-shadow-soft: 0 12px 36px rgba(0, 0, 0, 0.26);
   --cz-accent: #f59e0b;
+  --cz-accent-text: #0f172a;
+  --cz-focus-ring: #fbbf24;
   --cz-clock-scale: 1;
   --cz-text-shadow-alpha: 0.28;
   --cz-stage-max-width: 760px;
@@ -48,6 +50,8 @@ html[data-theme='light'] {
   --cz-text-muted: rgba(15, 23, 42, 0.74);
   --cz-shadow-soft: 0 12px 32px rgba(15, 23, 42, 0.14);
   --cz-accent: #0f766e;
+  --cz-accent-text: #ffffff;
+  --cz-focus-ring: #0f766e;
 }
 
 *,
@@ -89,7 +93,7 @@ a:focus-visible,
 input:focus-visible,
 select:focus-visible,
 textarea:focus-visible {
-  outline: 3px solid var(--cz-accent);
+  outline: 3px solid var(--cz-focus-ring);
   outline-offset: 2px;
 }
 

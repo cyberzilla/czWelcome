@@ -69,7 +69,7 @@ describe('ClockGreeting and SearchBar', () => {
       </>,
     );
 
-    expect(screen.getByRole('img', { name: /clock/i })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: /clock|jam analog/i })).toBeInTheDocument();
     const input = screen.getByRole('searchbox');
     expect(document.activeElement).not.toBe(input);
 

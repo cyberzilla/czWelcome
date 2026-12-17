@@ -99,7 +99,10 @@ export function ClockGreeting({ clock, locale, now }: ClockGreetingProps) {
   }
 
   return (
-    <section className="cz-clock-section cz-enter-1" aria-label="Clock and greeting">
+    <section
+      className="cz-clock-section cz-enter-1"
+      aria-label={locale === 'id' ? 'Jam dan sapaan' : 'Clock and greeting'}
+    >
       {clock.enabled && (
         clock.style === 'analog' ? (
           <svg
@@ -108,7 +111,7 @@ export function ClockGreeting({ clock, locale, now }: ClockGreetingProps) {
             width="116"
             height="116"
             role="img"
-            aria-label="Analog clock"
+            aria-label={locale === 'id' ? 'Jam analog' : 'Analog clock'}
           >
             <circle cx="60" cy="60" r="54" fill="var(--cz-glass-bg)" stroke="var(--cz-glass-border)" strokeWidth="2.5" />
             {[0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330].map((deg) => (

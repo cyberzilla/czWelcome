@@ -77,6 +77,7 @@ export function NotesWidget({ storage, locale }: { storage: StorageAdapter; loca
       <form className="cz-notes-form" onSubmit={handleAdd}>
         <input
           type="text"
+          aria-label={t(locale, 'notes.placeholder')}
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           placeholder={t(locale, 'notes.placeholder')}

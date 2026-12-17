@@ -67,6 +67,7 @@ export function SwatchBookPanel({
           <button
             type="button"
             className={`cz-chip-toggle ${onlyFavorites ? 'is-active' : ''}`}
+            aria-pressed={onlyFavorites}
             onClick={() => setOnlyFavorites((v) => !v)}
           >
             ★ {locale === 'id' ? 'Favorit' : 'Favorites'}
@@ -77,7 +78,7 @@ export function SwatchBookPanel({
       {visibleSwatches.length === 0 ? (
         <p className="cz-swatch-empty">
           {locale === 'id'
-            ? 'Belum ada warna tersimpan. Campur cat lalu tekan "Simpan ke Buku Warna"!'
+            ? 'Belum ada warna tersimpan. Campur cat lalu tekan "Simpan ke Buku Swatch"!'
             : 'No saved swatches yet. Mix paint and click "Save to Swatch Book"!'}
         </p>
       ) : (
@@ -89,6 +90,11 @@ export function SwatchBookPanel({
                 className="cz-swatch-color"
                 style={{ backgroundColor: swatch.hex }}
                 onClick={() => onLoadRecipe(swatch.recipe)}
+                aria-label={
+                  locale === 'id'
+                    ? `Muat resep ${swatch.name} ke palet`
+                    : `Load ${swatch.name} recipe onto slab`
+                }
                 title={locale === 'id' ? 'Muat resep warna ini ke palet' : 'Load recipe onto slab'}
               />
               <div className="cz-swatch-meta">

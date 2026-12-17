@@ -82,6 +82,7 @@ export function SearchBar({
         ref={inputRef}
         type="search"
         className="cz-search-input"
+        aria-label={search.placeholderOverride.trim() || t(locale, 'search.placeholder')}
         value={query}
         onChange={(e) => setQuery(e.target.value)}
         onFocus={() => onFocusChange?.(true)}

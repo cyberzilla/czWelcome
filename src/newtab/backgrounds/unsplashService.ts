@@ -158,6 +158,14 @@ export function parseCustomUrlList(raw: string): string[] {
     .filter((line) => isSafeHttpUrl(line));
 }
 
+let tabPhotoNonce: number | null = null;
+function getSessionTabNonce(): number {
+  if (tabPhotoNonce === null) {
+    tabPhotoNonce = Math.floor(Math.random() * 10_000);
+  }
+  return tabPhotoNonce;
+}
+
 function rotationSlot(rotation: AppSettings['background']['rotation'], indexOffset: number, now: Date): number {
   if (rotation === 'pause') return indexOffset;
   if (rotation === 'hour') {
@@ -166,7 +174,21 @@ function rotationSlot(rotation: AppSettings['background']['rotation'], indexOffs
   if (rotation === 'day') {
     return Math.floor(now.getTime() / 86_400_000) + indexOffset;
   }
-  return indexOffset;
+  return getSessionTabNonce() + indexOffset;
+}
+
+function isValidUnsplashCache(value: unknown): value is UnsplashCacheEntry {
+  if (typeof value !== 'object' || value === null) return false;
+  const v = value as Partial<UnsplashCacheEntry>;
+  return (
+    typeof v.keySignature === 'string' &&
+    typeof v.imageUrl === 'string' &&
+    isSafeHttpUrl(v.imageUrl) &&
+    typeof v.credit === 'object' &&
+    v.credit !== null &&
+    typeof v.credit.photographer === 'string' &&
+    typeof v.credit.link === 'string'
+  );
 }
 
 interface UnsplashCacheEntry {
@@ -217,8 +239,12 @@ export async function resolveActivePhoto(
   const sig = `${query}:${slot}`;
 
   if (!options?.forceRefresh) {
-    const cached = await storage.get<UnsplashCacheEntry | null>(UNSPLASH_CACHE_KEY, null);
-    if (cached && cached.keySignature === sig && isSafeHttpUrl(cached.imageUrl)) {
+    const cached = await storage.get<UnsplashCacheEntry | null>(
+      UNSPLASH_CACHE_KEY,
+      null,
+      isValidUnsplashCache,
+    );
+    if (cached && cached.keySignature === sig) {
       return { imageUrl: cached.imageUrl, credit: cached.credit, error: null };
     }
   }

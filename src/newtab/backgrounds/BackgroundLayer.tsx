@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { loadWallpaperBlob } from '../../core/mediaDb';
 import { createStorageAdapter } from '../../core/storage';
@@ -14,6 +14,7 @@ export interface BackgroundLayerProps {
   storage?: StorageAdapter;
   motionPaused?: boolean;
   onCreditChange?: (credit: PhotoCredit | null) => void;
+  onErrorChange?: (error: string | null) => void;
 }
 
 export function BackgroundLayer({
@@ -22,11 +23,16 @@ export function BackgroundLayer({
   storage,
   motionPaused = false,
   onCreditChange,
+  onErrorChange,
 }: BackgroundLayerProps) {
   const preset = getPresetById(background.presetId);
   const [localObjectUrl, setLocalObjectUrl] = useState<string | null>(null);
   const [remoteUrl, setRemoteUrl] = useState<string | null>(null);
   const [urlFailed, setUrlFailed] = useState(false);
+  const onCreditChangeRef = useRef(onCreditChange);
+  onCreditChangeRef.current = onCreditChange;
+  const onErrorChangeRef = useRef(onErrorChange);
+  onErrorChangeRef.current = onErrorChange;
 
   useEffect(() => {
     setUrlFailed(false);
@@ -36,7 +42,8 @@ export function BackgroundLayer({
     let active = true;
     if (background.kind !== 'unsplash' && background.kind !== 'url') {
       setRemoteUrl(null);
-      onCreditChange?.(null);
+      onCreditChangeRef.current?.(null);
+      onErrorChangeRef.current?.(null);
       return;
     }
 
@@ -44,7 +51,8 @@ export function BackgroundLayer({
     resolveActivePhoto(background, adapter).then((res) => {
       if (!active) return;
       setRemoteUrl(res.imageUrl);
-      onCreditChange?.(res.credit);
+      onCreditChangeRef.current?.(res.credit);
+      onErrorChangeRef.current?.(res.error);
     });
 
     return () => {
@@ -117,6 +125,7 @@ export function BackgroundLayer({
       className={layerClass}
       data-testid="cz-bg-layer"
       data-theme={effectiveTheme}
+      data-backdrop-tone={background.kind === 'preset' ? preset.defaultTextTone : 'light'}
       style={layerStyle}
       aria-hidden="true"
     >

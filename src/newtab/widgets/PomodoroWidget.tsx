@@ -44,6 +44,7 @@ export function PomodoroWidget({ locale }: { locale: Locale }) {
         <button
           type="button"
           className={mode === 'focus' ? 'is-active' : ''}
+          aria-pressed={mode === 'focus'}
           onClick={() => switchMode('focus')}
         >
           {t(locale, 'pomodoro.focus')}
@@ -51,6 +52,7 @@ export function PomodoroWidget({ locale }: { locale: Locale }) {
         <button
           type="button"
           className={mode === 'break' ? 'is-active' : ''}
+          aria-pressed={mode === 'break'}
           onClick={() => switchMode('break')}
         >
           {t(locale, 'pomodoro.break')}
