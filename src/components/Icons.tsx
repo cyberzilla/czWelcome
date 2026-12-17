@@ -240,3 +240,21 @@ export function IconSliders({ size = 14, ...props }: IconProps) {
     </svg>
   );
 }
+
+export function IconDownload({ size = 14, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)}>
+      <path d="M12 3v12" />
+      <path d="m7 10 5 5 5-5" />
+      <path d="M5 20h14" />
+    </svg>
+  );
+}
+
+export function IconCheck({ size = 14, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)}>
+      <path d="m5 12 5 5L20 7" />
+    </svg>
+  );
+}

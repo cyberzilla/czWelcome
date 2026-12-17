@@ -644,3 +644,55 @@ export async function resolveActivePhoto(
   await persistDeckPick(storage, deck, scopeKey, slotKey, picked);
   return { imageUrl: picked.url, credit: picked.credit, error: null };
 }
+
+export function buildPhotoFilename(photographer?: string): string {
+  const slug = (photographer || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 40);
+  return slug ? `czwelcome-${slug}.jpg` : 'czwelcome-wallpaper.jpg';
+}
+
+export async function downloadBackgroundPhoto(
+  imageUrl: string,
+  photographer?: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<boolean> {
+  if (!isSafeHttpUrl(imageUrl) && !imageUrl.startsWith('blob:')) {
+    return false;
+  }
+
+  const filename = buildPhotoFilename(photographer);
+  const triggerAnchor = (href: string, openExternal: boolean) => {
+    const a = document.createElement('a');
+    a.href = href;
+    a.download = filename;
+    if (openExternal) {
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+    }
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  };
+
+  if (imageUrl.startsWith('blob:')) {
+    triggerAnchor(imageUrl, false);
+    return true;
+  }
+
+  try {
+    const res = await fetchImpl(imageUrl);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const blob = await res.blob();
+    const objectUrl = URL.createObjectURL(blob);
+    triggerAnchor(objectUrl, false);
+    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+    return true;
+  } catch {
+    triggerAnchor(imageUrl, true);
+    return true;
+  }
+}

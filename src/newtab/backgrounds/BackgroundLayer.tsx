@@ -16,6 +16,7 @@ export interface BackgroundLayerProps {
   onCreditChange?: (credit: PhotoCredit | null) => void;
   onErrorChange?: (error: string | null) => void;
   onLoadingChange?: (loading: boolean) => void;
+  onPhotoUrlChange?: (url: string | null) => void;
 }
 
 export function BackgroundLayer({
@@ -26,6 +27,7 @@ export function BackgroundLayer({
   onCreditChange,
   onErrorChange,
   onLoadingChange,
+  onPhotoUrlChange,
 }: BackgroundLayerProps) {
   const preset = getPresetById(background.presetId);
   const [localObjectUrl, setLocalObjectUrl] = useState<string | null>(null);
@@ -43,6 +45,8 @@ export function BackgroundLayer({
   onErrorChangeRef.current = onErrorChange;
   const onLoadingChangeRef = useRef(onLoadingChange);
   onLoadingChangeRef.current = onLoadingChange;
+  const onPhotoUrlChangeRef = useRef(onPhotoUrlChange);
+  onPhotoUrlChangeRef.current = onPhotoUrlChange;
 
   useEffect(() => {
     mountedRef.current = true;
@@ -147,6 +151,10 @@ export function BackgroundLayer({
 
   activeSrcRef.current = activeImageSrc;
   const isActiveLoaded = Boolean(activeImageSrc && loadedSrc === activeImageSrc);
+
+  useEffect(() => {
+    onPhotoUrlChangeRef.current?.(activeImageSrc);
+  }, [activeImageSrc]);
 
   const revealWhenReady = (targetSrc: string, imgEl: HTMLImageElement | null) => {
     const finish = () => {

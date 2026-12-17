@@ -6,6 +6,8 @@ import { BACKGROUND_PRESETS, resolveEffectiveTheme } from '../../src/newtab/back
 import { BackgroundLayer } from '../../src/newtab/backgrounds/BackgroundLayer';
 import {
   UNSPLASH_CURATED_PHOTOS,
+  buildPhotoFilename,
+  downloadBackgroundPhoto,
   parseCustomUrlList,
   resolveActivePhoto,
   warmKeylessPhotoPool,
@@ -375,5 +377,40 @@ describe('Background engine, Unsplash loader, and ambient motion', () => {
 
     fireEvent.load(img2);
     await waitFor(() => expect(img2).toHaveClass('is-loaded'));
+  });
+
+  it('builds sanitized photo filenames and triggers blob or fallback download via downloadBackgroundPhoto', async () => {
+    expect(buildPhotoFilename('Benjamin Voros')).toBe('czwelcome-benjamin-voros.jpg');
+    expect(buildPhotoFilename('')).toBe('czwelcome-wallpaper.jpg');
+    expect(await downloadBackgroundPhoto('javascript:alert(1)', 'bad')).toBe(false);
+
+    const createUrlSpy = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:dl-1');
+    const revokeSpy = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    const mockFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      blob: async () => new Blob(['img'], { type: 'image/jpeg' }),
+    });
+
+    const okBlob = await downloadBackgroundPhoto(
+      'https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=1920',
+      'Bailey Zindel',
+      mockFetch as unknown as typeof fetch,
+    );
+    expect(okBlob).toBe(true);
+    expect(createUrlSpy).toHaveBeenCalledTimes(1);
+    expect(clickSpy).toHaveBeenCalledTimes(1);
+
+    const okFallback = await downloadBackgroundPhoto(
+      'https://cdn.stocksnap.io/img-thumbs/960w/TEST.jpg',
+      'Artist',
+      vi.fn().mockRejectedValue(new Error('CORS blocked')) as unknown as typeof fetch,
+    );
+    expect(okFallback).toBe(true);
+    expect(clickSpy).toHaveBeenCalledTimes(2);
+
+    createUrlSpy.mockRestore();
+    revokeSpy.mockRestore();
+    clickSpy.mockRestore();
   });
 });

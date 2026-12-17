@@ -125,5 +125,9 @@ describe('Settings v2, Full Customizability, Expressive Motion, and Backup', () 
 
     fireEvent.keyDown(document, { key: 's' });
     expect(screen.getByRole('dialog', { name: /settings/i })).toBeInTheDocument();
+
+    // Photo credit pill renders with integrated Save button inside it
+    const saveBtn = await screen.findByRole('button', { name: /save background photo|simpan foto/i });
+    expect(saveBtn.closest('.cz-photo-credit')).not.toBeNull();
   });
 });

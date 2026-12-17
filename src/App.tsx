@@ -2,7 +2,7 @@ import { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import type { CSSProperties, MouseEvent } from 'react';
 import { t } from './core/i18n';
 import { makeUniqueId } from './core/id';
-import { IconPause, IconPlay, IconRefresh, IconSettings } from './components/Icons';
+import { IconCheck, IconDownload, IconPause, IconPlay, IconRefresh, IconSettings } from './components/Icons';
 import {
   DEFAULT_SETTINGS,
   SETTINGS_STORAGE_KEY,
@@ -16,6 +16,7 @@ import { GameHubOverlay } from './hub/GameHubOverlay';
 import { GameShortcutPill } from './hub/GameShortcutPill';
 import { BackgroundLayer } from './newtab/backgrounds/BackgroundLayer';
 import { getPresetById, resolveEffectiveTheme } from './newtab/backgrounds/presets';
+import { downloadBackgroundPhoto } from './newtab/backgrounds/unsplashService';
 import type { PhotoCredit } from './newtab/backgrounds/unsplashService';
 import { ClockGreeting } from './newtab/components/ClockGreeting';
 import { QuickLinksGrid } from './newtab/components/QuickLinksGrid';
@@ -57,7 +58,28 @@ export function App() {
   const [searchFocused, setSearchFocused] = useState(false);
   const [motionPaused, setMotionPaused] = useState(false);
   const [photoCredit, setPhotoCredit] = useState<PhotoCredit | null>(null);
+  const [activePhotoUrl, setActivePhotoUrl] = useState<string | null>(null);
   const [bgLoading, setBgLoading] = useState(false);
+  const [photoSaving, setPhotoSaving] = useState(false);
+  const [photoSaved, setPhotoSaved] = useState(false);
+
+  useEffect(() => {
+    setPhotoSaved(false);
+  }, [activePhotoUrl]);
+
+  const handleSavePhoto = async () => {
+    if (!activePhotoUrl || photoSaving) return;
+    setPhotoSaving(true);
+    try {
+      const ok = await downloadBackgroundPhoto(activePhotoUrl, photoCredit?.photographer);
+      if (ok) {
+        setPhotoSaved(true);
+        window.setTimeout(() => setPhotoSaved(false), 1800);
+      }
+    } finally {
+      setPhotoSaving(false);
+    }
+  };
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -237,6 +259,7 @@ export function App() {
         onCreditChange={setPhotoCredit}
         onErrorChange={setBgError}
         onLoadingChange={setBgLoading}
+        onPhotoUrlChange={setActivePhotoUrl}
       />
       <main
         className={mainClass}
@@ -403,15 +426,31 @@ export function App() {
                 {bgError}
               </span>
             )}
-            {settings.background.showCredit && photoCredit && (
-              <a
-                className="cz-photo-credit"
-                href={photoCredit.link}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                {t(loc, 'bg.creditBy')} {photoCredit.photographer}
-              </a>
+            {settings.background.showCredit && (photoCredit || activePhotoUrl) && (
+              <div className="cz-photo-credit">
+                {photoCredit && (
+                  <a
+                    className="cz-photo-credit-link"
+                    href={photoCredit.link}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    {t(loc, 'bg.creditBy')} {photoCredit.photographer}
+                  </a>
+                )}
+                {activePhotoUrl && (
+                  <button
+                    type="button"
+                    className={`cz-photo-save-btn${photoSaved ? ' is-saved' : ''}${photoSaving ? ' is-saving' : ''}`}
+                    aria-label={t(loc, photoSaved ? 'bg.savedPhoto' : 'bg.savePhoto')}
+                    title={t(loc, photoSaved ? 'bg.savedPhoto' : 'bg.savePhoto')}
+                    disabled={photoSaving}
+                    onClick={handleSavePhoto}
+                  >
+                    {photoSaved ? <IconCheck size={14} /> : <IconDownload size={14} />}
+                  </button>
+                )}
+              </div>
             )}
             {settings.hub.shortcutPosition === 'bottom-right' && (
               <GameShortcutPill
