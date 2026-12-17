@@ -1811,7 +1811,6 @@ html[data-theme='light'] .cz-notes-drawer {
 }
 
 .cz-notes-header-icon-btn {
-  position: relative;
   width: 34px;
   height: 34px;
   border-radius: 999px;
@@ -1856,43 +1855,6 @@ html[data-theme='light'] .cz-notes-header-icon-btn:hover {
 
 html[data-theme='light'] .cz-notes-master-trigger.is-open {
   color: #047857;
-}
-
-.cz-notes-master-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  flex-shrink: 0;
-  background: rgba(148, 163, 184, 0.45);
-}
-
-.cz-notes-master-dot.is-set {
-  background: var(--cz-accent);
-  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.18);
-}
-
-.cz-notes-master-dot.is-open {
-  background: #10b981;
-  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.2);
-}
-
-.cz-notes-master-trigger .cz-notes-master-dot {
-  position: absolute;
-  top: 4px;
-  inset-inline-end: 4px;
-  width: 6px;
-  height: 6px;
-  box-shadow: none;
-}
-
-.cz-notes-master-trigger .cz-notes-master-dot.is-set,
-.cz-notes-master-trigger .cz-notes-master-dot.is-open {
-  box-shadow: 0 0 0 2px rgba(13, 19, 31, 0.72);
-}
-
-html[data-theme='light'] .cz-notes-master-trigger .cz-notes-master-dot.is-set,
-html[data-theme='light'] .cz-notes-master-trigger .cz-notes-master-dot.is-open {
-  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.92);
 }
 
 .cz-note-modal-close {

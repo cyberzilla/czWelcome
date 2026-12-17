@@ -228,7 +228,6 @@ export function NotesListDrawer({
               onClick={onOpenSecurity}
             >
               <IconKey size={15} />
-              <span className={`cz-notes-master-dot${masterStateClass}`} aria-hidden="true" />
             </button>
             {hasUnlockedSession && (
               <button
