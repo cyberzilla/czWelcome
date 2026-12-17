@@ -1,4 +1,5 @@
 :root {
+  color-scheme: dark;
   --cz-font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --cz-font-editorial: Georgia, "Times New Roman", serif;
   --cz-font-rounded: "Nunito", "Quicksand", ui-rounded, "SF Pro Rounded", sans-serif;
@@ -44,6 +45,7 @@
 }
 
 html[data-theme='light'] {
+  color-scheme: light;
   --cz-glass-bg: rgba(255, 255, 255, 0.72);
   --cz-glass-bg-hover: rgba(255, 255, 255, 0.88);
   --cz-glass-bg-strong: #f8fafc;

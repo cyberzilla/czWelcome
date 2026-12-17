@@ -1,6 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ChangeEvent } from 'react';
-import { IconClose } from '../../components/Icons';
+import {
+  IconClock,
+  IconClose,
+  IconGrid,
+  IconImage,
+  IconPalette,
+  IconQuote,
+  IconSliders,
+} from '../../components/Icons';
 import { t } from '../../core/i18n';
 import { clearWallpaperBlob, saveWallpaperBlob } from '../../core/mediaDb';
 import { createStorageAdapter } from '../../core/storage';
@@ -70,8 +78,7 @@ export function SettingsDrawer({
       setCityStatus(null);
       setCityQuery(settings.weather.city);
       requestAnimationFrame(() => {
-        const closeBtn = drawerRef.current?.querySelector('button');
-        closeBtn?.focus();
+        drawerRef.current?.focus();
       });
     }
   }, [open, initialTab, settings.weather.city]);
@@ -190,6 +197,7 @@ export function SettingsDrawer({
     <div className="cz-drawer-backdrop" onClick={onClose}>
       <aside
         ref={drawerRef}
+        tabIndex={-1}
         className="cz-settings-drawer"
         role="dialog"
         aria-modal="true"
@@ -197,7 +205,12 @@ export function SettingsDrawer({
         onClick={(e) => e.stopPropagation()}
       >
         <header className="cz-drawer-header">
-          <h2>{t(loc, 'settings.title')}</h2>
+          <div className="cz-drawer-heading">
+            <h2>{t(loc, 'settings.title')}</h2>
+            <span className="cz-drawer-subtitle">
+              {loc === 'id' ? 'Kustomisasi real-time' : 'Live customization'}
+            </span>
+          </div>
           <button
             type="button"
             className="cz-btn-ghost cz-drawer-close"
@@ -211,21 +224,23 @@ export function SettingsDrawer({
         <nav className="cz-drawer-tabs" aria-label="Settings sections">
           {(
             [
-              ['appearance', 'settings.tab.appearance'],
-              ['background', 'settings.tab.background'],
-              ['clockTab', 'settings.tab.clockTab'],
-              ['linksSearch', 'settings.tab.linksSearch'],
-              ['quotesWidgets', 'settings.tab.quotesWidgets'],
-              ['gamesBackup', 'settings.tab.gamesBackup'],
+              ['appearance', 'settings.tab.appearance', IconPalette],
+              ['background', 'settings.tab.background', IconImage],
+              ['clockTab', 'settings.tab.clockTab', IconClock],
+              ['linksSearch', 'settings.tab.linksSearch', IconGrid],
+              ['quotesWidgets', 'settings.tab.quotesWidgets', IconQuote],
+              ['gamesBackup', 'settings.tab.gamesBackup', IconSliders],
             ] as const
-          ).map(([id, labelKey]) => (
+          ).map(([id, labelKey, TabIcon]) => (
             <button
               key={id}
               type="button"
               className={tab === id ? 'is-active' : ''}
+              aria-pressed={tab === id}
               onClick={() => setTab(id)}
             >
-              {t(loc, labelKey)}
+              <TabIcon size={14} />
+              <span>{t(loc, labelKey)}</span>
             </button>
           ))}
         </nav>

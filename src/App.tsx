@@ -216,6 +216,7 @@ export function App() {
     'cz-newtab',
     settings.appearance.animationsEnabled ? 'has-animations' : '',
     searchFocused ? 'is-search-focused' : '',
+    settingsOpen ? 'is-settings-open' : '',
   ]
     .filter(Boolean)
     .join(' ');
