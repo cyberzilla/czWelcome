@@ -303,35 +303,36 @@
 
 .cz-analog-bezel {
   stroke: var(--cz-backdrop-text);
-  stroke-width: 6.2;
-  opacity: 0.9;
+  stroke-width: 2.2;
+  opacity: 0.85;
 }
 
 .cz-analog-rim-inner {
   stroke: var(--cz-backdrop-muted);
-  stroke-width: 0.9;
-  opacity: 0.34;
+  stroke-width: 0.7;
+  opacity: 0.24;
 }
 
 .cz-analog-tick {
   stroke: var(--cz-backdrop-muted);
-  stroke-width: 1.05;
+  stroke-width: 0.9;
   stroke-linecap: round;
-  opacity: 0.74;
+  opacity: 0.56;
 }
 
 .cz-analog-tick.is-major {
   stroke: var(--cz-backdrop-text);
-  stroke-width: 2.5;
-  opacity: 0.96;
+  stroke-width: 1.85;
+  opacity: 0.92;
 }
 
 .cz-analog-numeral {
   fill: var(--cz-backdrop-text);
   font-family: var(--cz-font-sans);
-  font-size: 21.5px;
-  font-weight: 650;
-  letter-spacing: -0.04em;
+  font-size: 14.5px;
+  font-weight: 550;
+  letter-spacing: -0.02em;
+  opacity: 0.92;
   user-select: none;
 }
 

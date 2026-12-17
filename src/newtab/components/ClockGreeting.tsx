@@ -270,19 +270,19 @@ export function ClockGreeting({ clock, locale, now }: ClockGreetingProps) {
             role="img"
             aria-label={locale === 'id' ? 'Jam analog' : 'Analog clock'}
           >
-            {/* Bold outer bezel with fully transparent interior */}
+            {/* Slender outer bezel with fully transparent interior */}
             <circle
               className="cz-analog-bezel"
               cx="100"
               cy="100"
-              r="92"
+              r="94"
               fill="none"
             />
             <circle
               className="cz-analog-rim-inner"
               cx="100"
               cy="100"
-              r="87"
+              r="90"
               fill="none"
             />
 
@@ -295,18 +295,18 @@ export function ClockGreeting({ clock, locale, now }: ClockGreetingProps) {
                   key={idx}
                   className={isMajor ? 'cz-analog-tick is-major' : 'cz-analog-tick'}
                   x1="100"
-                  y1="14.5"
+                  y1="12.5"
                   x2="100"
-                  y2={isMajor ? '21.5' : '19.5'}
+                  y2={isMajor ? '19.5' : '16.5'}
                   transform={`rotate(${deg} 100 100)`}
                 />
               );
             })}
 
-            {/* Bold upright geometric numerals 1-12 */}
+            {/* Compact refined numerals 1-12 */}
             {HOUR_NUMERALS.map((num, idx) => {
               const rad = ((idx * 30 - 90) * Math.PI) / 180;
-              const radius = 64.5;
+              const radius = 69;
               const x = Number((100 + radius * Math.cos(rad)).toFixed(2));
               const y = Number((100 + radius * Math.sin(rad)).toFixed(2));
               return (
@@ -327,7 +327,7 @@ export function ClockGreeting({ clock, locale, now }: ClockGreetingProps) {
             <g transform={`rotate(${hoursAngle} 100 100)`}>
               <polygon
                 className="cz-analog-hand cz-analog-hour"
-                points="100,45 104,97 102.2,110.5 97.8,110.5 96,97"
+                points="100,48 103.3,97 101.8,109 98.2,109 96.7,97"
               />
             </g>
 
@@ -335,7 +335,7 @@ export function ClockGreeting({ clock, locale, now }: ClockGreetingProps) {
             <g transform={`rotate(${minutesAngle} 100 100)`}>
               <polygon
                 className="cz-analog-hand cz-analog-minute"
-                points="100,23.5 103.2,97 101.8,112 98.2,112 96.8,97"
+                points="100,22 102.6,97 101.5,110 98.5,110 97.4,97"
               />
             </g>
 
@@ -348,16 +348,16 @@ export function ClockGreeting({ clock, locale, now }: ClockGreetingProps) {
               >
                 <polygon
                   className="cz-analog-second"
-                  points="100,19 101.05,98 102.1,122 97.9,122 98.95,98"
+                  points="100,17 100.85,98 101.7,120 98.3,120 99.15,98"
                 />
               </g>
             )}
 
-            {/* Bronze/amber metallic collar & red center jewel matching reference dial */}
-            <circle cx="100" cy="100" r="6" className="cz-analog-hub-shadow" />
-            <circle cx="100" cy="100" r="5" className="cz-analog-hub-brass" />
-            <circle cx="100" cy="100" r="3" className="cz-analog-hub-ring" />
-            <circle cx="100" cy="100" r="2.3" className="cz-analog-hub-cap" />
+            {/* Subtle bronze collar & crimson center jewel */}
+            <circle cx="100" cy="100" r="5" className="cz-analog-hub-shadow" />
+            <circle cx="100" cy="100" r="4.2" className="cz-analog-hub-brass" />
+            <circle cx="100" cy="100" r="2.6" className="cz-analog-hub-ring" />
+            <circle cx="100" cy="100" r="2" className="cz-analog-hub-cap" />
           </svg>
         ) : (
           <div className="cz-digital-clock">
