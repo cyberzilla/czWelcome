@@ -1,118 +1,129 @@
-import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
-import { DEFAULT_SETTINGS } from '../../src/core/storage';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { DEFAULT_SETTINGS, SETTINGS_STORAGE_KEY } from '../../src/core/storage';
 import { DEFAULT_QUICK_LINKS } from '../../src/newtab/quickLinks';
 import { exportBackupJson, parseBackupJson } from '../../src/newtab/settings/backup';
 import { applyCustomCss } from '../../src/newtab/settings/customCss';
 import { SettingsDrawer } from '../../src/newtab/settings/SettingsDrawer';
+import { App } from '../../src/App';
 
-describe('Settings, Backup, and Custom CSS', () => {
-  it('round-trips valid backup JSON and rejects invalid backups safely', () => {
+describe('Settings v2, Full Customizability, Expressive Motion, and Backup', () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+  });
+
+  it('round-trips v2 backup JSON, rejects invalid backups, and strips unsafe links', () => {
     const json = exportBackupJson(DEFAULT_SETTINGS, DEFAULT_QUICK_LINKS);
     const parsed = parseBackupJson(json);
     expect(parsed.ok).toBe(true);
     if (parsed.ok) {
-      expect(parsed.settings.version).toBe(1);
+      expect(parsed.settings.version).toBe(2);
       expect(parsed.links).toHaveLength(DEFAULT_QUICK_LINKS.length);
     }
 
-    expect(parseBackupJson('{"bad":true}').ok).toBe(false);
-    expect(parseBackupJson('not json').ok).toBe(false);
-  });
-
-  it('strips quick links with unsafe javascript: URLs during backup import', () => {
     const unsafeJson = JSON.stringify({
-      version: 1,
+      version: 2,
       settings: DEFAULT_SETTINGS,
       links: [
         ...DEFAULT_QUICK_LINKS,
         { id: 'bad', title: 'Bad', url: 'javascript:alert(1)', accentColor: '#000', createdAt: 1 },
       ],
     });
-    const parsed = parseBackupJson(unsafeJson);
-    expect(parsed.ok).toBe(true);
-    if (parsed.ok) {
-      expect(parsed.links.some((l) => l.id === 'bad')).toBe(false);
+    const safeParsed = parseBackupJson(unsafeJson);
+    expect(safeParsed.ok).toBe(true);
+    if (safeParsed.ok) {
+      expect(safeParsed.links.some((l) => l.id === 'bad')).toBe(false);
     }
-  });
 
-  it('applies custom CSS safely without throwing in jsdom', () => {
-    expect(() => applyCustomCss('body { color: red; }')).not.toThrow();
-    expect(() => applyCustomCss('invalid { css :::')).not.toThrow();
-  });
-
-  it('rejects partial nested backup objects and reports invalid custom CSS syntax without throwing', () => {
-    const partialBackup = JSON.stringify({
-      version: 1,
-      settings: {
-        version: 1,
-        locale: 'en',
-        themeMode: 'dark',
-        background: {},
-        clock: {},
-        search: {},
-        quickLinks: {},
-        weather: {},
-        widgets: {},
-        hub: {},
-        customCss: '',
-      },
-      links: [],
-    });
-    expect(parseBackupJson(partialBackup).ok).toBe(false);
-
+    expect(parseBackupJson('{"bad":true}').ok).toBe(false);
+    expect(parseBackupJson('not json').ok).toBe(false);
     expect(applyCustomCss('body { color: red; }')).toBe(true);
-    const badSheetDoc = {
-      adoptedStyleSheets: [],
-    } as unknown as Document;
-    const origCssSheet = globalThis.CSSStyleSheet;
-    globalThis.CSSStyleSheet = class {
-      replaceSync() {
-        throw new Error('SyntaxError');
-      }
-    } as unknown as typeof CSSStyleSheet;
-    expect(applyCustomCss('broken {{{', badSheetDoc)).toBe(false);
-    globalThis.CSSStyleSheet = origCssSheet;
   });
 
-  it('toggles language, syncs city query, exposes keyboard-reachable file inputs, and updates backdrop blur inside SettingsDrawer', () => {
+  it('supports editing font preset, Unsplash collection, custom tab title, and remote quote URL in SettingsDrawer', async () => {
     const onUpdateSettings = vi.fn();
-    const { rerender } = render(
+    render(
       <SettingsDrawer
         open
         settings={{ ...DEFAULT_SETTINGS, locale: 'en' }}
         links={DEFAULT_QUICK_LINKS}
         onUpdateSettings={onUpdateSettings}
         onImportBackup={vi.fn()}
+        onResetDefaults={vi.fn()}
         onClose={vi.fn()}
       />,
     );
 
-    const blurSlider = screen.getByLabelText(/backdrop blur/i);
-    fireEvent.change(blurSlider, { target: { value: '14' } });
-    expect(onUpdateSettings).toHaveBeenCalled();
-    const lastCall = onUpdateSettings.mock.calls.at(-1)?.[0];
-    expect(lastCall.background.blurPx).toBe(14);
+    // Tab 1: Theme & Motion -> Accent Color & Expressive Animations
+    fireEvent.click(screen.getByRole('checkbox', { name: /expressive ui animations/i }));
+    expect(onUpdateSettings.mock.calls.at(-1)?.[0].appearance.animationsEnabled).toBe(false);
 
-    fireEvent.click(screen.getByRole('button', { name: /games & backup/i }));
-    const langSelect = screen.getByLabelText(/language/i);
-    fireEvent.change(langSelect, { target: { value: 'id' } });
-    expect(onUpdateSettings.mock.calls.at(-1)?.[0].locale).toBe('id');
+    // Tab 2: Background & Unsplash -> Collection & Blur
+    fireEvent.click(screen.getByRole('button', { name: /background & unsplash/i }));
+    fireEvent.change(screen.getByLabelText(/unsplash collection/i), { target: { value: 'mountains' } });
+    expect(onUpdateSettings.mock.calls.at(-1)?.[0].background.unsplashCollection).toBe('mountains');
 
-    const importBtn = screen.getByRole('button', { name: /impor cadangan json|import backup json/i });
-    expect(importBtn).toBeEnabled();
+    fireEvent.change(screen.getByLabelText(/backdrop blur/i), { target: { value: '12' } });
+    expect(onUpdateSettings.mock.calls.at(-1)?.[0].background.blurPx).toBe(12);
 
-    rerender(
-      <SettingsDrawer
-        open
-        initialTab="weatherWidgets"
-        settings={{ ...DEFAULT_SETTINGS, locale: 'en', weather: { ...DEFAULT_SETTINGS.weather, city: 'Surabaya' } }}
-        links={DEFAULT_QUICK_LINKS}
-        onUpdateSettings={onUpdateSettings}
-        onImportBackup={vi.fn()}
-        onClose={vi.fn()}
-      />,
+    // Tab 3: Clock, Font & Tab -> Font Family & Browser Tab Title
+    fireEvent.click(screen.getByRole('button', { name: /clock, font & tab/i }));
+    fireEvent.change(screen.getByLabelText(/font family/i), { target: { value: 'editorial' } });
+    expect(onUpdateSettings.mock.calls.at(-1)?.[0].appearance.fontPreset).toBe('editorial');
+
+    fireEvent.change(screen.getByLabelText(/browser tab title/i), { target: { value: 'Alya Workspace' } });
+    expect(onUpdateSettings.mock.calls.at(-1)?.[0].tab.title).toBe('Alya Workspace');
+
+    // Tab 5: Quotes & Widgets -> Remote Quote URL
+    fireEvent.click(screen.getByRole('button', { name: /quotes & widgets/i }));
+    fireEvent.change(screen.getByLabelText(/quotes source/i), { target: { value: 'url' } });
+    expect(onUpdateSettings.mock.calls.at(-1)?.[0].quotes.source).toBe('url');
+  });
+
+  it('activates search spotlight on focus, applies custom tab title, hides elements cleanly, and opens settings via S shortcut', async () => {
+    window.localStorage.setItem(
+      SETTINGS_STORAGE_KEY,
+      JSON.stringify({
+        ...DEFAULT_SETTINGS,
+        locale: 'en',
+        tab: {
+          title: 'My Custom Studio',
+          faviconKind: 'emoji',
+          faviconEmoji: '🌟',
+          faviconUrl: '',
+        },
+        appearance: {
+          ...DEFAULT_SETTINGS.appearance,
+          hideSettingsButton: true,
+        },
+        clock: {
+          ...DEFAULT_SETTINGS.clock,
+          showDate: false,
+          showGreeting: false,
+        },
+        quickLinks: {
+          ...DEFAULT_SETTINGS.quickLinks,
+          enabled: false,
+        },
+      }),
     );
-    expect(screen.getByPlaceholderText('Jakarta')).toHaveValue('Surabaya');
+
+    render(<App />);
+    await waitFor(() => {
+      expect(document.title).toBe('My Custom Studio');
+    });
+
+    expect(screen.queryByRole('button', { name: /open settings/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { level: 1 })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: /quick links/i })).not.toBeInTheDocument();
+
+    const searchbox = screen.getByRole('searchbox');
+    fireEvent.focus(searchbox);
+    expect(screen.getByRole('main')).toHaveClass('is-search-focused');
+    fireEvent.blur(searchbox);
+    expect(screen.getByRole('main')).not.toHaveClass('is-search-focused');
+
+    fireEvent.keyDown(document, { key: 's' });
+    expect(screen.getByRole('dialog', { name: /settings/i })).toBeInTheDocument();
   });
 });

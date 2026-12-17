@@ -1,10 +1,10 @@
-import { isValidSettings } from '../../core/storage';
+import { isValidSettings, migrateSettings } from '../../core/storage';
 import type { AppSettings } from '../../core/types';
 import { computeAccentColor, normalizeLinkUrl } from '../quickLinks';
 import type { QuickLink } from '../quickLinks';
 
 interface BackupPayload {
-  version: 1;
+  version: 1 | 2;
   exportedAt: string;
   settings: AppSettings;
   links: QuickLink[];
@@ -12,7 +12,7 @@ interface BackupPayload {
 
 export function exportBackupJson(settings: AppSettings, links: QuickLink[]): string {
   const payload: BackupPayload = {
-    version: 1,
+    version: 2,
     exportedAt: new Date().toISOString(),
     settings,
     links,
@@ -29,8 +29,31 @@ export function parseBackupJson(
       return { ok: false, error: 'Invalid backup object' };
     }
     const candidate = parsed as Partial<BackupPayload>;
-    if (candidate.version !== 1 || !isValidSettings(candidate.settings)) {
+    if (candidate.version !== 1 && candidate.version !== 2) {
       return { ok: false, error: 'Unsupported backup schema' };
+    }
+
+    let settings: AppSettings;
+    if (isValidSettings(candidate.settings)) {
+      settings = candidate.settings;
+    } else if (
+      candidate.version === 1 &&
+      typeof candidate.settings === 'object' &&
+      candidate.settings !== null &&
+      (candidate.settings as { version?: number }).version === 1
+    ) {
+      const maybeV1 = candidate.settings as Record<string, unknown>;
+      if (
+        !maybeV1.background ||
+        Object.keys(maybeV1.background as object).length === 0 ||
+        !maybeV1.clock ||
+        Object.keys(maybeV1.clock as object).length === 0
+      ) {
+        return { ok: false, error: 'Incomplete v1 backup' };
+      }
+      settings = migrateSettings(candidate.settings);
+    } else {
+      return { ok: false, error: 'Unsupported settings schema' };
     }
 
     const rawLinks = Array.isArray(candidate.links) ? candidate.links : [];
@@ -53,7 +76,7 @@ export function parseBackupJson(
       });
     }
 
-    return { ok: true, settings: candidate.settings, links: safeLinks };
+    return { ok: true, settings, links: safeLinks };
   } catch {
     return { ok: false, error: 'Malformed JSON' };
   }

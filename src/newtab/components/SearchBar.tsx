@@ -8,9 +8,15 @@ export interface SearchBarProps {
   search: AppSettings['search'];
   locale: Locale;
   onChangeEngine: (engineId: string) => void;
+  onFocusChange?: (focused: boolean) => void;
 }
 
-export function SearchBar({ search, locale, onChangeEngine }: SearchBarProps) {
+export function SearchBar({
+  search,
+  locale,
+  onChangeEngine,
+  onFocusChange,
+}: SearchBarProps) {
   const [query, setQuery] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -25,7 +31,10 @@ export function SearchBar({ search, locale, onChangeEngine }: SearchBarProps) {
         target instanceof HTMLSelectElement ||
         Boolean(target?.isContentEditable);
 
-      if ((event.key === '/' && !isEditable) || ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k')) {
+      if (
+        (event.key === '/' && !isEditable) ||
+        ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k')
+      ) {
         event.preventDefault();
         inputRef.current?.focus();
       }
@@ -49,7 +58,7 @@ export function SearchBar({ search, locale, onChangeEngine }: SearchBarProps) {
   };
 
   return (
-    <form className="cz-search-form" onSubmit={handleSubmit} role="search">
+    <form className="cz-search-form cz-enter-2" onSubmit={handleSubmit} role="search">
       <label className="cz-sr-only" htmlFor="cz-search-engine">
         {t(locale, 'search.engineLabel')}
       </label>
@@ -75,7 +84,9 @@ export function SearchBar({ search, locale, onChangeEngine }: SearchBarProps) {
         className="cz-search-input"
         value={query}
         onChange={(e) => setQuery(e.target.value)}
-        placeholder={t(locale, 'search.placeholder')}
+        onFocus={() => onFocusChange?.(true)}
+        onBlur={() => onFocusChange?.(false)}
+        placeholder={search.placeholderOverride.trim() || t(locale, 'search.placeholder')}
         autoComplete="off"
       />
       <button

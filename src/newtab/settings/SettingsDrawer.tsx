@@ -2,16 +2,31 @@ import { useEffect, useRef, useState } from 'react';
 import type { ChangeEvent } from 'react';
 import { t } from '../../core/i18n';
 import { clearWallpaperBlob, saveWallpaperBlob } from '../../core/mediaDb';
-import type { AppSettings, Locale } from '../../core/types';
+import { createStorageAdapter } from '../../core/storage';
+import type {
+  AppSettings,
+  BackgroundRotation,
+  FontPresetId,
+  Locale,
+  QuoteRotation,
+  UnsplashCollection,
+} from '../../core/types';
 import { BACKGROUND_PRESETS } from '../backgrounds/presets';
 import type { QuickLink } from '../quickLinks';
 import { SEARCH_ENGINES } from '../searchEngines';
 import { searchCities } from '../weather/weatherService';
 import type { GeoCityResult } from '../weather/weatherService';
+import { fetchQuotesFromUrl } from '../widgets/quotesService';
 import { exportBackupJson, parseBackupJson } from './backup';
 import { applyCustomCss } from './customCss';
 
-export type SettingsTab = 'appearance' | 'clockSearch' | 'weatherWidgets' | 'gamesBackup';
+export type SettingsTab =
+  | 'appearance'
+  | 'background'
+  | 'clockTab'
+  | 'linksSearch'
+  | 'quotesWidgets'
+  | 'gamesBackup';
 
 export interface SettingsDrawerProps {
   open: boolean;
@@ -20,6 +35,7 @@ export interface SettingsDrawerProps {
   links: QuickLink[];
   onUpdateSettings: (next: AppSettings) => void;
   onImportBackup: (settings: AppSettings, links: QuickLink[]) => void;
+  onResetDefaults?: () => void;
   onClose: () => void;
 }
 
@@ -30,12 +46,14 @@ export function SettingsDrawer({
   links,
   onUpdateSettings,
   onImportBackup,
+  onResetDefaults,
   onClose,
 }: SettingsDrawerProps) {
   const [tab, setTab] = useState<SettingsTab>(initialTab);
   const [cityQuery, setCityQuery] = useState(settings.weather.city);
   const [cityResults, setCityResults] = useState<GeoCityResult[]>([]);
   const [backupNotice, setBackupNotice] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+  const [quoteTestMsg, setQuoteTestMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const [cssInvalid, setCssInvalid] = useState(false);
   const photoInputRef = useRef<HTMLInputElement>(null);
   const importInputRef = useRef<HTMLInputElement>(null);
@@ -44,6 +62,7 @@ export function SettingsDrawer({
     if (open) {
       setTab(initialTab);
       setBackupNotice(null);
+      setQuoteTestMsg(null);
       setCityQuery(settings.weather.city);
     }
   }, [open, initialTab, settings.weather.city]);
@@ -93,6 +112,21 @@ export function SettingsDrawer({
     setCityResults(results);
   };
 
+  const handleTestQuotesUrl = async () => {
+    const res = await fetchQuotesFromUrl(settings.quotes.remoteUrl, createStorageAdapter());
+    if (res.ok) {
+      setQuoteTestMsg({
+        kind: 'ok',
+        text:
+          loc === 'id'
+            ? `Berhasil memuat ${res.quotes.length} kutipan.`
+            : `Loaded ${res.quotes.length} quotes.`,
+      });
+    } else {
+      setQuoteTestMsg({ kind: 'err', text: res.error });
+    }
+  };
+
   const handleExport = () => {
     const json = exportBackupJson(settings, links);
     const blob = new Blob([json], { type: 'application/json' });
@@ -129,7 +163,12 @@ export function SettingsDrawer({
       >
         <header className="cz-drawer-header">
           <h2>{t(loc, 'settings.title')}</h2>
-          <button type="button" className="cz-btn-ghost" onClick={onClose} aria-label={t(loc, 'settings.close')}>
+          <button
+            type="button"
+            className="cz-btn-ghost"
+            onClick={onClose}
+            aria-label={t(loc, 'settings.close')}
+          >
             ×
           </button>
         </header>
@@ -138,8 +177,10 @@ export function SettingsDrawer({
           {(
             [
               ['appearance', 'settings.tab.appearance'],
-              ['clockSearch', 'settings.tab.clockSearch'],
-              ['weatherWidgets', 'settings.tab.weatherWidgets'],
+              ['background', 'settings.tab.background'],
+              ['clockTab', 'settings.tab.clockTab'],
+              ['linksSearch', 'settings.tab.linksSearch'],
+              ['quotesWidgets', 'settings.tab.quotesWidgets'],
               ['gamesBackup', 'settings.tab.gamesBackup'],
             ] as const
           ).map(([id, labelKey]) => (
@@ -172,6 +213,137 @@ export function SettingsDrawer({
               </label>
 
               <label className="cz-setting-row">
+                <span>{t(loc, 'settings.accentColor')}</span>
+                <input
+                  type="color"
+                  value={settings.appearance.accentColor}
+                  onChange={(e) =>
+                    patch((p) => ({
+                      ...p,
+                      appearance: { ...p.appearance, accentColor: e.target.value },
+                    }))
+                  }
+                />
+              </label>
+
+              <label className="cz-setting-check">
+                <input
+                  type="checkbox"
+                  checked={settings.appearance.animationsEnabled}
+                  onChange={(e) =>
+                    patch((p) => ({
+                      ...p,
+                      appearance: { ...p.appearance, animationsEnabled: e.target.checked },
+                    }))
+                  }
+                />
+                <span>{t(loc, 'settings.animationsEnabled')}</span>
+              </label>
+
+              <label className="cz-setting-row">
+                <span>{t(loc, 'settings.glassOpacity')} ({settings.appearance.glassOpacity}%)</span>
+                <input
+                  type="range"
+                  min={0}
+                  max={90}
+                  value={settings.appearance.glassOpacity}
+                  onChange={(e) =>
+                    patch((p) => ({
+                      ...p,
+                      appearance: { ...p.appearance, glassOpacity: Number(e.target.value) },
+                    }))
+                  }
+                />
+              </label>
+
+              <label className="cz-setting-row">
+                <span>{t(loc, 'settings.glassBlur')} ({settings.appearance.glassBlur}px)</span>
+                <input
+                  type="range"
+                  min={0}
+                  max={32}
+                  value={settings.appearance.glassBlur}
+                  onChange={(e) =>
+                    patch((p) => ({
+                      ...p,
+                      appearance: { ...p.appearance, glassBlur: Number(e.target.value) },
+                    }))
+                  }
+                />
+              </label>
+
+              <label className="cz-setting-row">
+                <span>{t(loc, 'settings.maxWidth')} ({settings.layout.maxWidthPx}px)</span>
+                <input
+                  type="range"
+                  min={520}
+                  max={1120}
+                  step={20}
+                  value={settings.layout.maxWidthPx}
+                  onChange={(e) =>
+                    patch((p) => ({
+                      ...p,
+                      layout: { ...p.layout, maxWidthPx: Number(e.target.value) },
+                    }))
+                  }
+                />
+              </label>
+
+              <label className="cz-setting-row">
+                <span>{t(loc, 'settings.verticalAlign')}</span>
+                <select
+                  value={settings.layout.verticalAlign}
+                  onChange={(e) =>
+                    patch((p) => ({
+                      ...p,
+                      layout: {
+                        ...p.layout,
+                        verticalAlign: e.target.value as AppSettings['layout']['verticalAlign'],
+                      },
+                    }))
+                  }
+                >
+                  <option value="top">{loc === 'id' ? 'Atas' : 'Top'}</option>
+                  <option value="center">{loc === 'id' ? 'Tengah' : 'Center'}</option>
+                  <option value="bottom">{loc === 'id' ? 'Bawah' : 'Bottom'}</option>
+                </select>
+              </label>
+
+              <label className="cz-setting-row">
+                <span>{t(loc, 'settings.elementGap')} ({settings.layout.elementGapPx}px)</span>
+                <input
+                  type="range"
+                  min={8}
+                  max={44}
+                  value={settings.layout.elementGapPx}
+                  onChange={(e) =>
+                    patch((p) => ({
+                      ...p,
+                      layout: { ...p.layout, elementGapPx: Number(e.target.value) },
+                    }))
+                  }
+                />
+              </label>
+
+              <label className="cz-setting-check">
+                <input
+                  type="checkbox"
+                  checked={settings.appearance.hideSettingsButton}
+                  onChange={(e) =>
+                    patch((p) => ({
+                      ...p,
+                      appearance: { ...p.appearance, hideSettingsButton: e.target.checked },
+                    }))
+                  }
+                />
+                <span>{t(loc, 'settings.hideGear')}</span>
+              </label>
+            </div>
+          )}
+
+          {tab === 'background' && (
+            <div className="cz-settings-group">
+              <label className="cz-setting-row">
                 <span>{t(loc, 'settings.bgSource')}</span>
                 <select
                   value={settings.background.kind}
@@ -185,36 +357,133 @@ export function SettingsDrawer({
                     }))
                   }
                 >
+                  <option value="unsplash">{t(loc, 'settings.bgUnsplash')}</option>
                   <option value="preset">{t(loc, 'settings.bgPreset')}</option>
                   <option value="url">{t(loc, 'settings.bgUrl')}</option>
                   <option value="local">{t(loc, 'settings.bgLocal')}</option>
                 </select>
               </label>
 
-              <div className="cz-preset-grid">
-                {BACKGROUND_PRESETS.map((preset) => (
+              {settings.background.kind === 'unsplash' && (
+                <>
+                  <label className="cz-setting-row">
+                    <span>{t(loc, 'settings.unsplashCollection')}</span>
+                    <select
+                      value={settings.background.unsplashCollection}
+                      onChange={(e) =>
+                        patch((p) => ({
+                          ...p,
+                          background: {
+                            ...p.background,
+                            unsplashCollection: e.target.value as UnsplashCollection,
+                          },
+                        }))
+                      }
+                    >
+                      <option value="nature">Nature</option>
+                      <option value="minimal">Minimal</option>
+                      <option value="mountains">Mountains</option>
+                      <option value="ocean">Ocean</option>
+                      <option value="night">Night Sky</option>
+                      <option value="architecture">Architecture</option>
+                    </select>
+                  </label>
+
+                  <label className="cz-setting-row">
+                    <span>{t(loc, 'settings.unsplashRotation')}</span>
+                    <select
+                      value={settings.background.rotation}
+                      onChange={(e) =>
+                        patch((p) => ({
+                          ...p,
+                          background: {
+                            ...p.background,
+                            rotation: e.target.value as BackgroundRotation,
+                          },
+                        }))
+                      }
+                    >
+                      <option value="tab">{loc === 'id' ? 'Setiap tab baru' : 'Every new tab'}</option>
+                      <option value="hour">{loc === 'id' ? 'Setiap jam' : 'Hourly'}</option>
+                      <option value="day">{loc === 'id' ? 'Setiap hari' : 'Daily'}</option>
+                      <option value="pause">{loc === 'id' ? 'Tetap' : 'Paused'}</option>
+                    </select>
+                  </label>
+
                   <button
-                    key={preset.id}
                     type="button"
-                    className={`cz-preset-chip ${settings.background.presetId === preset.id ? 'is-active' : ''}`}
-                    style={{ backgroundImage: preset.cssGradient }}
+                    className="cz-btn-secondary"
                     onClick={() =>
                       patch((p) => ({
                         ...p,
-                        background: { ...p.background, kind: 'preset', presetId: preset.id },
+                        background: {
+                          ...p.background,
+                          unsplashIndex: p.background.unsplashIndex + 1,
+                        },
                       }))
                     }
                   >
-                    <span>{preset.name[loc]}</span>
+                    {t(loc, 'settings.bgRefresh')}
                   </button>
-                ))}
-              </div>
+
+                  <label className="cz-setting-stack">
+                    <span>{t(loc, 'settings.unsplashKey')}</span>
+                    <input
+                      type="password"
+                      value={settings.background.unsplashAccessKey}
+                      onChange={(e) =>
+                        patch((p) => ({
+                          ...p,
+                          background: { ...p.background, unsplashAccessKey: e.target.value },
+                        }))
+                      }
+                      placeholder="Client-ID..."
+                    />
+                  </label>
+
+                  <label className="cz-setting-stack">
+                    <span>{t(loc, 'settings.unsplashQuery')}</span>
+                    <input
+                      type="text"
+                      value={settings.background.unsplashQuery}
+                      onChange={(e) =>
+                        patch((p) => ({
+                          ...p,
+                          background: { ...p.background, unsplashQuery: e.target.value },
+                        }))
+                      }
+                      placeholder="misty forest, aurora..."
+                    />
+                  </label>
+                </>
+              )}
+
+              {settings.background.kind === 'preset' && (
+                <div className="cz-preset-grid">
+                  {BACKGROUND_PRESETS.map((preset) => (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      className={`cz-preset-chip ${settings.background.presetId === preset.id ? 'is-active' : ''}`}
+                      style={{ backgroundImage: preset.cssGradient }}
+                      onClick={() =>
+                        patch((p) => ({
+                          ...p,
+                          background: { ...p.background, kind: 'preset', presetId: preset.id },
+                        }))
+                      }
+                    >
+                      <span>{preset.name[loc]}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
 
               {settings.background.kind === 'url' && (
                 <label className="cz-setting-stack">
-                  <span>{t(loc, 'settings.bgUrl')}</span>
-                  <input
-                    type="url"
+                  <span>{t(loc, 'settings.bgUrlsHint')}</span>
+                  <textarea
+                    rows={3}
                     value={settings.background.customUrl}
                     onChange={(e) =>
                       patch((p) => ({
@@ -222,7 +491,7 @@ export function SettingsDrawer({
                         background: { ...p.background, customUrl: e.target.value },
                       }))
                     }
-                    placeholder="https://..."
+                    placeholder="https://images.unsplash.com/..."
                   />
                 </label>
               )}
@@ -281,11 +550,138 @@ export function SettingsDrawer({
                   }
                 />
               </label>
+
+              <label className="cz-setting-check">
+                <input
+                  type="checkbox"
+                  checked={settings.background.motionEnabled}
+                  onChange={(e) =>
+                    patch((p) => ({
+                      ...p,
+                      background: { ...p.background, motionEnabled: e.target.checked },
+                    }))
+                  }
+                />
+                <span>{t(loc, 'settings.bgMotion')}</span>
+              </label>
+
+              <label className="cz-setting-row">
+                <span>{t(loc, 'settings.bgParallax')} ({settings.background.parallaxStrength})</span>
+                <input
+                  type="range"
+                  min={0}
+                  max={40}
+                  value={settings.background.parallaxStrength}
+                  onChange={(e) =>
+                    patch((p) => ({
+                      ...p,
+                      background: { ...p.background, parallaxStrength: Number(e.target.value) },
+                    }))
+                  }
+                />
+              </label>
+
+              <label className="cz-setting-check">
+                <input
+                  type="checkbox"
+                  checked={settings.background.showCredit}
+                  onChange={(e) =>
+                    patch((p) => ({
+                      ...p,
+                      background: { ...p.background, showCredit: e.target.checked },
+                    }))
+                  }
+                />
+                <span>{t(loc, 'settings.bgShowCredit')}</span>
+              </label>
             </div>
           )}
 
-          {tab === 'clockSearch' && (
+          {tab === 'clockTab' && (
             <div className="cz-settings-group">
+              <label className="cz-setting-row">
+                <span>{t(loc, 'settings.fontPreset')}</span>
+                <select
+                  value={settings.appearance.fontPreset}
+                  onChange={(e) =>
+                    patch((p) => ({
+                      ...p,
+                      appearance: {
+                        ...p.appearance,
+                        fontPreset: e.target.value as FontPresetId,
+                      },
+                    }))
+                  }
+                >
+                  <option value="sans">Modern Sans</option>
+                  <option value="editorial">Editorial Serif</option>
+                  <option value="rounded">Playful Rounded</option>
+                  <option value="mono">Tabular Mono</option>
+                  <option value="custom">Custom Font</option>
+                </select>
+              </label>
+
+              {settings.appearance.fontPreset === 'custom' && (
+                <label className="cz-setting-stack">
+                  <span>{t(loc, 'settings.customFont')}</span>
+                  <input
+                    type="text"
+                    value={settings.appearance.customFontFamily}
+                    onChange={(e) =>
+                      patch((p) => ({
+                        ...p,
+                        appearance: { ...p.appearance, customFontFamily: e.target.value },
+                      }))
+                    }
+                    placeholder="Georgia, serif"
+                  />
+                </label>
+              )}
+
+              <label className="cz-setting-row">
+                <span>{t(loc, 'settings.clockScale')} ({Math.round(settings.appearance.clockScale * 100)}%)</span>
+                <input
+                  type="range"
+                  min={0.6}
+                  max={1.6}
+                  step={0.05}
+                  value={settings.appearance.clockScale}
+                  onChange={(e) =>
+                    patch((p) => ({
+                      ...p,
+                      appearance: { ...p.appearance, clockScale: Number(e.target.value) },
+                    }))
+                  }
+                />
+              </label>
+
+              <label className="cz-setting-row">
+                <span>{t(loc, 'settings.textShadow')} ({settings.appearance.textShadow}%)</span>
+                <input
+                  type="range"
+                  min={0}
+                  max={80}
+                  value={settings.appearance.textShadow}
+                  onChange={(e) =>
+                    patch((p) => ({
+                      ...p,
+                      appearance: { ...p.appearance, textShadow: Number(e.target.value) },
+                    }))
+                  }
+                />
+              </label>
+
+              <label className="cz-setting-check">
+                <input
+                  type="checkbox"
+                  checked={settings.clock.enabled}
+                  onChange={(e) =>
+                    patch((p) => ({ ...p, clock: { ...p.clock, enabled: e.target.checked } }))
+                  }
+                />
+                <span>{t(loc, 'settings.clockEnabled')}</span>
+              </label>
+
               <label className="cz-setting-row">
                 <span>{t(loc, 'settings.clockStyle')}</span>
                 <select
@@ -324,6 +720,63 @@ export function SettingsDrawer({
                 <span>{t(loc, 'settings.showSeconds')}</span>
               </label>
 
+              <label className="cz-setting-check">
+                <input
+                  type="checkbox"
+                  checked={settings.clock.showDate}
+                  onChange={(e) =>
+                    patch((p) => ({ ...p, clock: { ...p.clock, showDate: e.target.checked } }))
+                  }
+                />
+                <span>{t(loc, 'settings.showDate')}</span>
+              </label>
+
+              <label className="cz-setting-row">
+                <span>{t(loc, 'settings.dateFormat')}</span>
+                <select
+                  value={settings.clock.dateFormat}
+                  onChange={(e) =>
+                    patch((p) => ({
+                      ...p,
+                      clock: {
+                        ...p.clock,
+                        dateFormat: e.target.value as AppSettings['clock']['dateFormat'],
+                      },
+                    }))
+                  }
+                >
+                  <option value="full">{loc === 'id' ? 'Lengkap' : 'Full'}</option>
+                  <option value="short">{loc === 'id' ? 'Ringkas' : 'Short'}</option>
+                  <option value="numeric">{loc === 'id' ? 'Angka' : 'Numeric'}</option>
+                </select>
+              </label>
+
+              <label className="cz-setting-check">
+                <input
+                  type="checkbox"
+                  checked={settings.clock.showGreeting}
+                  onChange={(e) =>
+                    patch((p) => ({ ...p, clock: { ...p.clock, showGreeting: e.target.checked } }))
+                  }
+                />
+                <span>{t(loc, 'settings.showGreeting')}</span>
+              </label>
+
+              <label className="cz-setting-stack">
+                <span>{t(loc, 'settings.customGreeting')}</span>
+                <input
+                  type="text"
+                  value={settings.clock.customGreeting}
+                  onChange={(e) =>
+                    patch((p) => ({
+                      ...p,
+                      clock: { ...p.clock, customGreeting: e.target.value },
+                    }))
+                  }
+                  placeholder="Welcome back"
+                />
+              </label>
+
               <label className="cz-setting-stack">
                 <span>{t(loc, 'settings.userName')}</span>
                 <input
@@ -335,6 +788,82 @@ export function SettingsDrawer({
                 />
               </label>
 
+              <label className="cz-setting-stack">
+                <span>{t(loc, 'settings.timezone')}</span>
+                <input
+                  type="text"
+                  value={settings.clock.timezone}
+                  onChange={(e) =>
+                    patch((p) => ({ ...p, clock: { ...p.clock, timezone: e.target.value } }))
+                  }
+                  placeholder="Asia/Jakarta"
+                />
+              </label>
+
+              <label className="cz-setting-stack">
+                <span>{t(loc, 'settings.tabTitle')}</span>
+                <input
+                  type="text"
+                  maxLength={80}
+                  value={settings.tab.title}
+                  onChange={(e) =>
+                    patch((p) => ({ ...p, tab: { ...p.tab, title: e.target.value } }))
+                  }
+                />
+              </label>
+
+              <label className="cz-setting-row">
+                <span>{t(loc, 'settings.faviconKind')}</span>
+                <select
+                  value={settings.tab.faviconKind}
+                  onChange={(e) =>
+                    patch((p) => ({
+                      ...p,
+                      tab: {
+                        ...p.tab,
+                        faviconKind: e.target.value as AppSettings['tab']['faviconKind'],
+                      },
+                    }))
+                  }
+                >
+                  <option value="default">Default</option>
+                  <option value="emoji">Emoji</option>
+                  <option value="url">Image URL</option>
+                </select>
+              </label>
+
+              {settings.tab.faviconKind === 'emoji' && (
+                <label className="cz-setting-row">
+                  <span>{t(loc, 'settings.faviconEmoji')}</span>
+                  <input
+                    type="text"
+                    maxLength={4}
+                    value={settings.tab.faviconEmoji}
+                    onChange={(e) =>
+                      patch((p) => ({ ...p, tab: { ...p.tab, faviconEmoji: e.target.value } }))
+                    }
+                  />
+                </label>
+              )}
+
+              {settings.tab.faviconKind === 'url' && (
+                <label className="cz-setting-stack">
+                  <span>{t(loc, 'settings.faviconUrl')}</span>
+                  <input
+                    type="url"
+                    value={settings.tab.faviconUrl}
+                    onChange={(e) =>
+                      patch((p) => ({ ...p, tab: { ...p.tab, faviconUrl: e.target.value } }))
+                    }
+                    placeholder="https://example.com/icon.png"
+                  />
+                </label>
+              )}
+            </div>
+          )}
+
+          {tab === 'linksSearch' && (
+            <div className="cz-settings-group">
               <label className="cz-setting-check">
                 <input
                   type="checkbox"
@@ -359,8 +888,22 @@ export function SettingsDrawer({
                       {eng.label}
                     </option>
                   ))}
-                  <option value="custom">Custom</option>
+                  <option value="custom">{loc === 'id' ? 'Kustom' : 'Custom'}</option>
                 </select>
+              </label>
+
+              <label className="cz-setting-stack">
+                <span>{t(loc, 'settings.searchPlaceholder')}</span>
+                <input
+                  type="text"
+                  value={settings.search.placeholderOverride}
+                  onChange={(e) =>
+                    patch((p) => ({
+                      ...p,
+                      search: { ...p.search, placeholderOverride: e.target.value },
+                    }))
+                  }
+                />
               </label>
 
               <label className="cz-setting-stack">
@@ -392,6 +935,20 @@ export function SettingsDrawer({
                 <span>{t(loc, 'settings.searchNewTab')}</span>
               </label>
 
+              <label className="cz-setting-check">
+                <input
+                  type="checkbox"
+                  checked={settings.quickLinks.enabled}
+                  onChange={(e) =>
+                    patch((p) => ({
+                      ...p,
+                      quickLinks: { ...p.quickLinks, enabled: e.target.checked },
+                    }))
+                  }
+                />
+                <span>{t(loc, 'settings.quickLinksEnabled')}</span>
+              </label>
+
               <label className="cz-setting-row">
                 <span>{t(loc, 'settings.quickLinksCols')} ({settings.quickLinks.columns})</span>
                 <input
@@ -406,6 +963,75 @@ export function SettingsDrawer({
                     }))
                   }
                 />
+              </label>
+
+              <label className="cz-setting-row">
+                <span>{t(loc, 'settings.quickLinksShape')}</span>
+                <select
+                  value={settings.quickLinks.tileShape}
+                  onChange={(e) =>
+                    patch((p) => ({
+                      ...p,
+                      quickLinks: {
+                        ...p.quickLinks,
+                        tileShape: e.target.value as AppSettings['quickLinks']['tileShape'],
+                      },
+                    }))
+                  }
+                >
+                  <option value="squircle">Squircle</option>
+                  <option value="circle">Circle</option>
+                  <option value="rounded">Rounded</option>
+                  <option value="square">Square</option>
+                </select>
+              </label>
+
+              <label className="cz-setting-row">
+                <span>{t(loc, 'settings.quickLinksSize')}</span>
+                <select
+                  value={settings.quickLinks.tileSize}
+                  onChange={(e) =>
+                    patch((p) => ({
+                      ...p,
+                      quickLinks: {
+                        ...p.quickLinks,
+                        tileSize: e.target.value as AppSettings['quickLinks']['tileSize'],
+                      },
+                    }))
+                  }
+                >
+                  <option value="sm">Small</option>
+                  <option value="md">Medium</option>
+                  <option value="lg">Large</option>
+                </select>
+              </label>
+
+              <label className="cz-setting-check">
+                <input
+                  type="checkbox"
+                  checked={settings.quickLinks.showLabels}
+                  onChange={(e) =>
+                    patch((p) => ({
+                      ...p,
+                      quickLinks: { ...p.quickLinks, showLabels: e.target.checked },
+                    }))
+                  }
+                />
+                <span>{t(loc, 'settings.quickLinksLabels')}</span>
+              </label>
+
+              <label className="cz-setting-check">
+                <input
+                  type="checkbox"
+                  checked={settings.quickLinks.openInNewTab}
+                  onChange={(e) =>
+                    patch((p) => ({
+                      ...p,
+                      quickLinks: { ...p.quickLinks, openInNewTab: e.target.checked },
+                    }))
+                  }
+                />
+                <span>{t(loc, 'settings.quickLinksNewTab')}</span>
               </label>
 
               <label className="cz-setting-check">
@@ -424,8 +1050,118 @@ export function SettingsDrawer({
             </div>
           )}
 
-          {tab === 'weatherWidgets' && (
+          {tab === 'quotesWidgets' && (
             <div className="cz-settings-group">
+              <label className="cz-setting-check">
+                <input
+                  type="checkbox"
+                  checked={settings.quotes.enabled}
+                  onChange={(e) =>
+                    patch((p) => ({
+                      ...p,
+                      quotes: { ...p.quotes, enabled: e.target.checked },
+                      widgets: { ...p.widgets, quotesEnabled: e.target.checked },
+                    }))
+                  }
+                />
+                <span>{t(loc, 'settings.quotesEnabled')}</span>
+              </label>
+
+              <label className="cz-setting-row">
+                <span>{t(loc, 'settings.quotesSource')}</span>
+                <select
+                  value={settings.quotes.source}
+                  onChange={(e) =>
+                    patch((p) => ({
+                      ...p,
+                      quotes: {
+                        ...p.quotes,
+                        source: e.target.value as AppSettings['quotes']['source'],
+                      },
+                    }))
+                  }
+                >
+                  <option value="curated">{t(loc, 'settings.quotesCurated')}</option>
+                  <option value="custom">{t(loc, 'settings.quotesCustom')}</option>
+                  <option value="url">{t(loc, 'settings.quotesUrl')}</option>
+                </select>
+              </label>
+
+              {settings.quotes.source === 'custom' && (
+                <label className="cz-setting-stack">
+                  <span>{t(loc, 'settings.quotesCustomHint')}</span>
+                  <textarea
+                    rows={4}
+                    value={settings.quotes.customQuotesText}
+                    onChange={(e) =>
+                      patch((p) => ({
+                        ...p,
+                        quotes: { ...p.quotes, customQuotesText: e.target.value },
+                      }))
+                    }
+                    placeholder="Stay curious | Alya"
+                  />
+                </label>
+              )}
+
+              {settings.quotes.source === 'url' && (
+                <div className="cz-setting-stack">
+                  <label className="cz-setting-stack">
+                    <span>{t(loc, 'settings.quotesRemoteUrl')}</span>
+                    <input
+                      type="url"
+                      value={settings.quotes.remoteUrl}
+                      onChange={(e) =>
+                        patch((p) => ({
+                          ...p,
+                          quotes: { ...p.quotes, remoteUrl: e.target.value },
+                        }))
+                      }
+                      placeholder="https://example.com/quotes.json"
+                    />
+                  </label>
+                  <button type="button" className="cz-btn-secondary" onClick={handleTestQuotesUrl}>
+                    {t(loc, 'settings.quotesTestUrl')}
+                  </button>
+                  {quoteTestMsg && (
+                    <small className={quoteTestMsg.kind === 'ok' ? 'cz-notice-ok' : 'cz-field-error'}>
+                      {quoteTestMsg.text}
+                    </small>
+                  )}
+                </div>
+              )}
+
+              <label className="cz-setting-row">
+                <span>{t(loc, 'settings.quotesRotation')}</span>
+                <select
+                  value={settings.quotes.rotation}
+                  onChange={(e) =>
+                    patch((p) => ({
+                      ...p,
+                      quotes: { ...p.quotes, rotation: e.target.value as QuoteRotation },
+                    }))
+                  }
+                >
+                  <option value="tab">{loc === 'id' ? 'Setiap tab baru' : 'Every new tab'}</option>
+                  <option value="hour">{loc === 'id' ? 'Setiap jam' : 'Hourly'}</option>
+                  <option value="day">{loc === 'id' ? 'Setiap hari' : 'Daily'}</option>
+                </select>
+              </label>
+
+              <label className="cz-setting-check">
+                <input
+                  type="checkbox"
+                  checked={settings.quotes.showAuthor}
+                  onChange={(e) =>
+                    patch((p) => ({
+                      ...p,
+                      quotes: { ...p.quotes, showAuthor: e.target.checked },
+                    }))
+                  }
+                />
+                <span>{t(loc, 'settings.quotesShowAuthor')}</span>
+              </label>
+
               <label className="cz-setting-check">
                 <input
                   type="checkbox"
@@ -520,20 +1256,6 @@ export function SettingsDrawer({
                 />
                 <span>{t(loc, 'settings.pomodoroEnabled')}</span>
               </label>
-
-              <label className="cz-setting-check">
-                <input
-                  type="checkbox"
-                  checked={settings.widgets.quotesEnabled}
-                  onChange={(e) =>
-                    patch((p) => ({
-                      ...p,
-                      widgets: { ...p.widgets, quotesEnabled: e.target.checked },
-                    }))
-                  }
-                />
-                <span>{t(loc, 'settings.quotesEnabled')}</span>
-              </label>
             </div>
           )}
 
@@ -580,12 +1302,8 @@ export function SettingsDrawer({
                     }))
                   }
                 >
-                  <option value="bottom-left">
-                    {loc === 'id' ? 'Kiri Bawah' : 'Bottom Left'}
-                  </option>
-                  <option value="bottom-right">
-                    {loc === 'id' ? 'Kanan Bawah' : 'Bottom Right'}
-                  </option>
+                  <option value="bottom-left">{loc === 'id' ? 'Kiri Bawah' : 'Bottom Left'}</option>
+                  <option value="bottom-right">{loc === 'id' ? 'Kanan Bawah' : 'Bottom Right'}</option>
                 </select>
               </label>
 
@@ -624,6 +1342,13 @@ export function SettingsDrawer({
                   onChange={handleImport}
                 />
               </div>
+
+              {onResetDefaults && (
+                <button type="button" className="cz-btn-ghost" onClick={onResetDefaults}>
+                  {t(loc, 'settings.resetDefaults')}
+                </button>
+              )}
+
               {backupNotice && (
                 <p className={backupNotice.kind === 'ok' ? 'cz-notice-ok' : 'cz-field-error'}>
                   {backupNotice.text}

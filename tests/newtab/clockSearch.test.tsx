@@ -40,7 +40,18 @@ describe('ClockGreeting and SearchBar', () => {
     render(
       <>
         <ClockGreeting
-          clock={{ style: 'analog', hour24: true, showSeconds: false, userName: 'Alya' }}
+          clock={{
+            enabled: true,
+            style: 'analog',
+            hour24: true,
+            showSeconds: false,
+            showDate: true,
+            dateFormat: 'full',
+            showGreeting: true,
+            customGreeting: '',
+            userName: 'Alya',
+            timezone: '',
+          }}
           locale="id"
           now={new Date(2026, 11, 17, 9, 15, 0)}
         />
@@ -50,6 +61,7 @@ describe('ClockGreeting and SearchBar', () => {
             engineId: 'google',
             customUrlTemplate: '',
             openInNewTab: false,
+            placeholderOverride: '',
           }}
           locale="id"
           onChangeEngine={vi.fn()}

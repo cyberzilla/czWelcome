@@ -1,40 +1,53 @@
 :root {
-  --cz-font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", "Segoe UI", Roboto, sans-serif;
+  --cz-font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --cz-font-editorial: Georgia, "Times New Roman", serif;
+  --cz-font-rounded: "Nunito", "Quicksand", ui-rounded, "SF Pro Rounded", sans-serif;
   --cz-font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 
-  --cz-bg-blur: 6px;
+  --cz-active-font: var(--cz-font-sans);
+  --cz-bg-blur: 4px;
   --cz-bg-dim: 0.25;
-  --cz-prepaint-bg: linear-gradient(145deg, #102542 0%, #1d4e78 52%, #4a7c9b 100%);
+  --cz-prepaint-bg: linear-gradient(145deg, #0f2035 0%, #1d4e78 52%, #3d7b99 100%);
 
-  --cz-glass-bg: rgba(255, 255, 255, 0.14);
-  --cz-glass-bg-hover: rgba(255, 255, 255, 0.22);
-  --cz-glass-bg-strong: rgba(22, 28, 38, 0.72);
+  /* Selective Glassmorphism (R-10) + Controlled Palette (R-29) */
+  --cz-glass-bg: rgba(15, 23, 42, 0.34);
+  --cz-glass-bg-hover: rgba(15, 23, 42, 0.48);
+  --cz-glass-bg-strong: #131b26;
   --cz-glass-border: rgba(255, 255, 255, 0.24);
+  --cz-surface-matte: rgba(17, 24, 39, 0.78);
+  --cz-surface-matte-hover: rgba(30, 41, 59, 0.9);
   --cz-surface-subtle: rgba(255, 255, 255, 0.08);
   --cz-surface-subtle-hover: rgba(255, 255, 255, 0.16);
   --cz-blur: 18px;
+  --cz-glass-alpha: 0.22;
   --cz-radius-sm: 10px;
   --cz-radius-md: 16px;
   --cz-radius-lg: 24px;
   --cz-radius-pill: 999px;
 
   --cz-text-primary: #ffffff;
-  --cz-text-muted: rgba(255, 255, 255, 0.76);
-  --cz-shadow-soft: 0 12px 36px rgba(0, 0, 0, 0.22);
-  --cz-accent: #7dd3fc;
+  --cz-text-muted: rgba(255, 255, 255, 0.8);
+  --cz-shadow-soft: 0 12px 36px rgba(0, 0, 0, 0.26);
+  --cz-accent: #f59e0b;
+  --cz-clock-scale: 1;
+  --cz-text-shadow-alpha: 0.28;
+  --cz-stage-max-width: 760px;
+  --cz-stage-gap: 22px;
 }
 
 html[data-theme='light'] {
-  --cz-glass-bg: rgba(255, 255, 255, 0.56);
-  --cz-glass-bg-hover: rgba(255, 255, 255, 0.76);
-  --cz-glass-bg-strong: rgba(248, 250, 252, 0.88);
-  --cz-glass-border: rgba(15, 23, 42, 0.14);
-  --cz-surface-subtle: rgba(15, 23, 42, 0.06);
-  --cz-surface-subtle-hover: rgba(15, 23, 42, 0.12);
+  --cz-glass-bg: rgba(255, 255, 255, 0.72);
+  --cz-glass-bg-hover: rgba(255, 255, 255, 0.88);
+  --cz-glass-bg-strong: #f8fafc;
+  --cz-glass-border: rgba(15, 23, 42, 0.16);
+  --cz-surface-matte: rgba(248, 250, 252, 0.92);
+  --cz-surface-matte-hover: #ffffff;
+  --cz-surface-subtle: rgba(15, 23, 42, 0.07);
+  --cz-surface-subtle-hover: rgba(15, 23, 42, 0.13);
   --cz-text-primary: #0f172a;
-  --cz-text-muted: rgba(15, 23, 42, 0.72);
-  --cz-shadow-soft: 0 12px 32px rgba(15, 23, 42, 0.12);
-  --cz-accent: #0284c7;
+  --cz-text-muted: rgba(15, 23, 42, 0.74);
+  --cz-shadow-soft: 0 12px 32px rgba(15, 23, 42, 0.14);
+  --cz-accent: #0f766e;
 }
 
 *,
@@ -50,9 +63,34 @@ body,
   padding: 0;
   min-height: 100vh;
   width: 100%;
-  font-family: var(--cz-font-sans);
+  font-family: var(--cz-active-font);
   color: var(--cz-text-primary);
   background: var(--cz-prepaint-bg);
+}
+
+a[href],
+button,
+summary,
+select,
+label[for],
+input[type='checkbox'],
+input[type='radio'] {
+  cursor: pointer;
+}
+
+button:disabled,
+input:disabled,
+select:disabled {
+  cursor: not-allowed;
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 3px solid var(--cz-accent);
+  outline-offset: 2px;
 }
 
 button,

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { CSSProperties } from 'react';
 import { t } from '../../core/i18n';
-import type { Locale } from '../../core/types';
+import type { AppSettings, Locale } from '../../core/types';
 import { getMonogram, resolveFaviconUrl } from '../quickLinks';
 import type { QuickLink } from '../quickLinks';
 import { QuickLinkModal } from './QuickLinkModal';
@@ -10,6 +10,10 @@ export interface QuickLinksGridProps {
   links: QuickLink[];
   columns: number;
   faviconProxy: boolean;
+  tileShape?: AppSettings['quickLinks']['tileShape'];
+  tileSize?: AppSettings['quickLinks']['tileSize'];
+  showLabels?: boolean;
+  openInNewTab?: boolean;
   locale: Locale;
   onAdd: (payload: { title: string; url: string }) => void;
   onEdit: (id: string, payload: { title: string; url: string }) => void;
@@ -21,6 +25,10 @@ export function QuickLinksGrid({
   links,
   columns,
   faviconProxy,
+  tileShape = 'squircle',
+  tileSize = 'md',
+  showLabels = true,
+  openInNewTab = false,
   locale,
   onAdd,
   onEdit,
@@ -36,7 +44,10 @@ export function QuickLinksGrid({
   } as CSSProperties;
 
   return (
-    <section className="cz-quicklinks-section" aria-label={t(locale, 'quickLinks.title')}>
+    <section
+      className={`cz-quicklinks-section cz-enter-3 cz-shape-${tileShape} cz-size-${tileSize}`}
+      aria-label={t(locale, 'quickLinks.title')}
+    >
       <div className="cz-quicklinks-grid" style={gridStyle}>
         {links.map((link, idx) => {
           const iconUrl = resolveFaviconUrl(link.url, faviconProxy);
@@ -44,7 +55,12 @@ export function QuickLinksGrid({
 
           return (
             <div key={link.id} className="cz-link-tile">
-              <a className="cz-link-anchor" href={link.url} rel="noreferrer">
+              <a
+                className="cz-link-anchor"
+                href={link.url}
+                target={openInNewTab ? '_blank' : undefined}
+                rel={openInNewTab ? 'noopener noreferrer' : 'noreferrer'}
+              >
                 <div
                   className="cz-link-squircle"
                   style={showFallback ? { background: link.accentColor } : undefined}
@@ -61,13 +77,15 @@ export function QuickLinksGrid({
                       className="cz-link-favicon"
                       src={iconUrl}
                       alt={link.title}
+                      width={28}
+                      height={28}
                       onError={() =>
                         setFailedIcons((prev) => ({ ...prev, [link.id]: true }))
                       }
                     />
                   )}
                 </div>
-                <span className="cz-link-label">{link.title}</span>
+                {showLabels && <span className="cz-link-label">{link.title}</span>}
               </a>
 
               <div className="cz-link-controls">
@@ -120,7 +138,7 @@ export function QuickLinksGrid({
           }}
         >
           <div className="cz-link-squircle cz-link-squircle-add">+</div>
-          <span className="cz-link-label">{t(locale, 'quickLinks.add')}</span>
+          {showLabels && <span className="cz-link-label">{t(locale, 'quickLinks.add')}</span>}
         </button>
       </div>
 

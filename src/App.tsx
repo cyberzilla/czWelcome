@@ -1,19 +1,21 @@
 import { Suspense, lazy, useEffect, useMemo, useState } from 'react';
-import { makeUniqueId } from './core/id';
+import type { CSSProperties, MouseEvent } from 'react';
 import { t } from './core/i18n';
+import { makeUniqueId } from './core/id';
 import {
   DEFAULT_SETTINGS,
   SETTINGS_STORAGE_KEY,
+  loadSettingsWithMigration,
   createStorageAdapter,
-  isValidSettings,
   syncPaintSnapshot,
 } from './core/storage';
-import type { AppSettings } from './core/types';
+import type { AppSettings, FontPresetId } from './core/types';
 import type { EducationalGameManifest } from './games/types';
 import { GameHubOverlay } from './hub/GameHubOverlay';
 import { GameShortcutPill } from './hub/GameShortcutPill';
 import { BackgroundLayer } from './newtab/backgrounds/BackgroundLayer';
 import { getPresetById, resolveEffectiveTheme } from './newtab/backgrounds/presets';
+import type { PhotoCredit } from './newtab/backgrounds/unsplashService';
 import { ClockGreeting } from './newtab/components/ClockGreeting';
 import { QuickLinksGrid } from './newtab/components/QuickLinksGrid';
 import { SearchBar } from './newtab/components/SearchBar';
@@ -27,11 +29,20 @@ import type { QuickLink } from './newtab/quickLinks';
 import { SettingsDrawer } from './newtab/settings/SettingsDrawer';
 import type { SettingsTab } from './newtab/settings/SettingsDrawer';
 import { applyCustomCss } from './newtab/settings/customCss';
+import { applyTabAppearance } from './newtab/tabAppearance';
 import { WeatherWidget } from './newtab/weather/WeatherWidget';
 import { NotesWidget } from './newtab/widgets/NotesWidget';
 import { PomodoroWidget } from './newtab/widgets/PomodoroWidget';
 import { QuoteFooter } from './newtab/widgets/QuoteFooter';
 import './App.css';
+
+function resolveFontStack(preset: FontPresetId, custom: string): string {
+  if (preset === 'editorial') return 'var(--cz-font-editorial)';
+  if (preset === 'rounded') return 'var(--cz-font-rounded)';
+  if (preset === 'mono') return 'var(--cz-font-mono)';
+  if (preset === 'custom' && custom.trim()) return custom.trim();
+  return 'var(--cz-font-sans)';
+}
 
 export function App() {
   const storage = useMemo(() => createStorageAdapter(), []);
@@ -42,6 +53,9 @@ export function App() {
   const [hubOpen, setHubOpen] = useState(false);
   const [activeGame, setActiveGame] = useState<EducationalGameManifest | null>(null);
   const [currentHour, setCurrentHour] = useState(() => new Date().getHours());
+  const [searchFocused, setSearchFocused] = useState(false);
+  const [motionPaused, setMotionPaused] = useState(false);
+  const [photoCredit, setPhotoCredit] = useState<PhotoCredit | null>(null);
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -53,7 +67,7 @@ export function App() {
   useEffect(() => {
     let active = true;
     Promise.all([
-      storage.get(SETTINGS_STORAGE_KEY, DEFAULT_SETTINGS, isValidSettings),
+      loadSettingsWithMigration(storage),
       storage.get(QUICK_LINKS_STORAGE_KEY, DEFAULT_QUICK_LINKS, isValidQuickLinks),
     ]).then(([loadedSettings, loadedLinks]) => {
       if (!active) return;
@@ -72,8 +86,24 @@ export function App() {
     settings.background.kind === 'preset' ? activePreset.defaultTextTone : 'light';
 
   useEffect(() => {
-    document.documentElement.dataset.theme = effectiveTheme;
-  }, [effectiveTheme]);
+    const root = document.documentElement;
+    root.dataset.theme = effectiveTheme;
+    root.style.setProperty('--cz-accent', settings.appearance.accentColor);
+    root.style.setProperty(
+      '--cz-active-font',
+      resolveFontStack(settings.appearance.fontPreset, settings.appearance.customFontFamily),
+    );
+    root.style.setProperty('--cz-clock-scale', String(settings.appearance.clockScale));
+    root.style.setProperty('--cz-text-shadow-alpha', String(settings.appearance.textShadow / 100));
+    root.style.setProperty('--cz-blur', `${settings.appearance.glassBlur}px`);
+    root.style.setProperty(
+      '--cz-glass-bg',
+      effectiveTheme === 'light'
+        ? `rgba(255, 255, 255, ${Math.max(0.45, settings.appearance.glassOpacity / 100)})`
+        : `rgba(15, 23, 42, ${Math.max(0.16, settings.appearance.glassOpacity / 100)})`,
+    );
+    applyTabAppearance(settings.tab, document);
+  }, [effectiveTheme, settings.appearance, settings.tab]);
 
   useEffect(() => {
     applyCustomCss(settings.customCss);
@@ -86,23 +116,29 @@ export function App() {
         setHubOpen(true);
         return;
       }
-      if (event.key.toLowerCase() !== 'g' || event.metaKey || event.ctrlKey || event.altKey) {
-        return;
-      }
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+
       const target = event.target as HTMLElement | null;
       const isEditable =
         target instanceof HTMLInputElement ||
         target instanceof HTMLTextAreaElement ||
         target instanceof HTMLSelectElement ||
         Boolean(target?.isContentEditable);
-      if (isEditable || settingsOpen || activeGame) return;
-      event.preventDefault();
-      setHubOpen(true);
+      if (isEditable || activeGame) return;
+
+      const key = event.key.toLowerCase();
+      if (key === 'g' && !settingsOpen) {
+        event.preventDefault();
+        setHubOpen(true);
+      } else if (key === 's' && !hubOpen) {
+        event.preventDefault();
+        setSettingsOpen((prev) => !prev);
+      }
     };
 
     document.addEventListener('keydown', handleGlobalKeys);
     return () => document.removeEventListener('keydown', handleGlobalKeys);
-  }, [activeGame, settingsOpen]);
+  }, [activeGame, settingsOpen, hubOpen]);
 
   const updateSettings = (next: AppSettings) => {
     setSettings(next);
@@ -115,6 +151,23 @@ export function App() {
     void storage.set(QUICK_LINKS_STORAGE_KEY, next);
   };
 
+  const handleStageMouseMove = (event: MouseEvent<HTMLElement>) => {
+    if (!settings.background.motionEnabled || motionPaused || settings.background.parallaxStrength === 0) {
+      return;
+    }
+    const w = window.innerWidth || 1;
+    const h = window.innerHeight || 1;
+    const nx = (event.clientX / w - 0.5) * 2;
+    const ny = (event.clientY / h - 0.5) * 2;
+    const px = (-nx * settings.background.parallaxStrength).toFixed(1);
+    const py = (-ny * settings.background.parallaxStrength).toFixed(1);
+    const bgEl = document.querySelector('.cz-bg-layer') as HTMLElement | null;
+    if (bgEl) {
+      bgEl.style.setProperty('--cz-parallax-x', `${px}px`);
+      bgEl.style.setProperty('--cz-parallax-y', `${py}px`);
+    }
+  };
+
   const LazyGameComponent = useMemo(
     () => (activeGame ? lazy(activeGame.loadComponent) : null),
     [activeGame],
@@ -125,7 +178,12 @@ export function App() {
   if (activeGame && LazyGameComponent) {
     return (
       <>
-        <BackgroundLayer background={settings.background} effectiveTheme={effectiveTheme} />
+        <BackgroundLayer
+          background={settings.background}
+          effectiveTheme={effectiveTheme}
+          storage={storage}
+          motionPaused={motionPaused}
+        />
         <main className="cz-game-stage">
           <Suspense fallback={<div className="cz-hub-overlay">{t(loc, 'hub.loading')}</div>}>
             <LazyGameComponent
@@ -142,31 +200,97 @@ export function App() {
     );
   }
 
+  const mainClass = [
+    'cz-newtab',
+    settings.appearance.animationsEnabled ? 'has-animations' : '',
+    searchFocused ? 'is-search-focused' : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+
+  const stageStyle = {
+    '--cz-stage-max-width': `${settings.layout.maxWidthPx}px`,
+    '--cz-stage-gap': `${settings.layout.elementGapPx}px`,
+  } as CSSProperties;
+
   return (
     <>
-      <BackgroundLayer background={settings.background} effectiveTheme={effectiveTheme} />
-      <main className="cz-newtab" data-backdrop-tone={backdropTone}>
+      <BackgroundLayer
+        background={settings.background}
+        effectiveTheme={effectiveTheme}
+        storage={storage}
+        motionPaused={motionPaused}
+        onCreditChange={setPhotoCredit}
+      />
+      <main
+        className={mainClass}
+        data-backdrop-tone={backdropTone}
+        data-vertical-align={settings.layout.verticalAlign}
+        style={stageStyle}
+        onMouseMove={handleStageMouseMove}
+        onContextMenu={(e) => {
+          if (e.target === e.currentTarget) {
+            e.preventDefault();
+            setSettingsTab('appearance');
+            setSettingsOpen(true);
+          }
+        }}
+      >
         <header className="cz-topbar">
           <WeatherWidget
             weather={settings.weather}
             locale={loc}
             storage={storage}
             onOpenSettingsCity={() => {
-              setSettingsTab('weatherWidgets');
+              setSettingsTab('quotesWidgets');
               setSettingsOpen(true);
             }}
           />
-          <button
-            type="button"
-            className="cz-settings-trigger"
-            aria-label={t(loc, 'settings.open')}
-            onClick={() => {
-              setSettingsTab('appearance');
-              setSettingsOpen(true);
-            }}
-          >
-            ⚙ {t(loc, 'settings.title')}
-          </button>
+          <div className="cz-topbar-actions">
+            {settings.background.motionEnabled && (
+              <button
+                type="button"
+                className="cz-icon-pill"
+                aria-label={t(loc, motionPaused ? 'bg.playMotion' : 'bg.pauseMotion')}
+                title={t(loc, motionPaused ? 'bg.playMotion' : 'bg.pauseMotion')}
+                onClick={() => setMotionPaused((p) => !p)}
+              >
+                {motionPaused ? '▶' : '⏸'}
+              </button>
+            )}
+            {(settings.background.kind === 'unsplash' || settings.background.kind === 'url') && (
+              <button
+                type="button"
+                className="cz-icon-pill"
+                aria-label={t(loc, 'bg.nextPhoto')}
+                title={t(loc, 'bg.nextPhoto')}
+                onClick={() =>
+                  updateSettings({
+                    ...settings,
+                    background: {
+                      ...settings.background,
+                      unsplashIndex: settings.background.unsplashIndex + 1,
+                    },
+                  })
+                }
+              >
+                ↻
+              </button>
+            )}
+            {!settings.appearance.hideSettingsButton && (
+              <button
+                type="button"
+                className="cz-settings-trigger"
+                aria-label={t(loc, 'settings.open')}
+                onClick={() => {
+                  setSettingsTab('appearance');
+                  setSettingsOpen(true);
+                }}
+              >
+                ⚙ {t(loc, 'settings.title')}
+              </button>
+            )}
+          </div>
         </header>
 
         <div className="cz-center-stage">
@@ -174,62 +298,69 @@ export function App() {
           <SearchBar
             search={settings.search}
             locale={loc}
+            onFocusChange={setSearchFocused}
             onChangeEngine={(engineId) =>
               updateSettings({ ...settings, search: { ...settings.search, engineId } })
             }
           />
-          <QuickLinksGrid
-            links={links}
-            columns={settings.quickLinks.columns}
-            faviconProxy={settings.quickLinks.faviconProxy}
-            locale={loc}
-            onAdd={({ title, url }) =>
-              updateLinks([
-                ...links,
-                {
-                  id: makeUniqueId('ql'),
-                  title,
-                  url,
-                  accentColor: computeAccentColor(new URL(url).hostname),
-                  createdAt: Date.now(),
-                },
-              ])
-            }
-            onEdit={(id, { title, url }) =>
-              updateLinks(
-                links.map((item) =>
-                  item.id === id
-                    ? {
-                        ...item,
-                        title,
-                        url,
-                        accentColor: computeAccentColor(new URL(url).hostname),
-                      }
-                    : item,
-                ),
-              )
-            }
-            onDelete={(id) => updateLinks(links.filter((item) => item.id !== id))}
-            onReorder={(id, direction) => {
-              const index = links.findIndex((item) => item.id === id);
-              const nextIndex = index + direction;
-              if (index < 0 || nextIndex < 0 || nextIndex >= links.length) return;
-              const copy = [...links];
-              const [moved] = copy.splice(index, 1);
-              copy.splice(nextIndex, 0, moved);
-              updateLinks(copy);
-            }}
-          />
+          {settings.quickLinks.enabled && (
+            <QuickLinksGrid
+              links={links}
+              columns={settings.quickLinks.columns}
+              faviconProxy={settings.quickLinks.faviconProxy}
+              tileShape={settings.quickLinks.tileShape}
+              tileSize={settings.quickLinks.tileSize}
+              showLabels={settings.quickLinks.showLabels}
+              openInNewTab={settings.quickLinks.openInNewTab}
+              locale={loc}
+              onAdd={({ title, url }) =>
+                updateLinks([
+                  ...links,
+                  {
+                    id: makeUniqueId('ql'),
+                    title,
+                    url,
+                    accentColor: computeAccentColor(new URL(url).hostname),
+                    createdAt: Date.now(),
+                  },
+                ])
+              }
+              onEdit={(id, { title, url }) =>
+                updateLinks(
+                  links.map((item) =>
+                    item.id === id
+                      ? {
+                          ...item,
+                          title,
+                          url,
+                          accentColor: computeAccentColor(new URL(url).hostname),
+                        }
+                      : item,
+                  ),
+                )
+              }
+              onDelete={(id) => updateLinks(links.filter((item) => item.id !== id))}
+              onReorder={(id, direction) => {
+                const index = links.findIndex((item) => item.id === id);
+                const nextIndex = index + direction;
+                if (index < 0 || nextIndex < 0 || nextIndex >= links.length) return;
+                const copy = [...links];
+                const [moved] = copy.splice(index, 1);
+                copy.splice(nextIndex, 0, moved);
+                updateLinks(copy);
+              }}
+            />
+          )}
 
           {(settings.widgets.notesEnabled || settings.widgets.pomodoroEnabled) && (
-            <div className="cz-widgets-deck">
+            <div className="cz-widgets-deck cz-enter-4">
               {settings.widgets.notesEnabled && <NotesWidget storage={storage} locale={loc} />}
               {settings.widgets.pomodoroEnabled && <PomodoroWidget locale={loc} />}
             </div>
           )}
         </div>
 
-        <footer className="cz-bottom-bar">
+        <footer className="cz-bottom-bar cz-enter-4">
           <div className="cz-bottom-left">
             {settings.hub.shortcutPosition === 'bottom-left' && (
               <GameShortcutPill
@@ -241,9 +372,19 @@ export function App() {
             )}
           </div>
           <div className="cz-bottom-center">
-            {settings.widgets.quotesEnabled && <QuoteFooter locale={loc} />}
+            <QuoteFooter locale={loc} quotes={settings.quotes} storage={storage} />
           </div>
           <div className="cz-bottom-right">
+            {settings.background.showCredit && photoCredit && (
+              <a
+                className="cz-photo-credit"
+                href={photoCredit.link}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                {t(loc, 'bg.creditBy')} {photoCredit.photographer}
+              </a>
+            )}
             {settings.hub.shortcutPosition === 'bottom-right' && (
               <GameShortcutPill
                 visible={settings.hub.shortcutVisible}
@@ -265,6 +406,10 @@ export function App() {
         onImportBackup={(nextSettings, nextLinks) => {
           updateSettings(nextSettings);
           updateLinks(nextLinks);
+        }}
+        onResetDefaults={() => {
+          updateSettings(DEFAULT_SETTINGS);
+          updateLinks(DEFAULT_QUICK_LINKS);
         }}
         onClose={() => setSettingsOpen(false)}
       />
