@@ -3,6 +3,7 @@ dist/
 dist/secret/
 secret/
 **/secret.json
+ref/
 .superpowers/
 .worktrees/
 *.log
