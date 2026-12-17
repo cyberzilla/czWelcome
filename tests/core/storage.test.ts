@@ -175,5 +175,19 @@ describe('storage, v2 migration, tab appearance, and i18n core', () => {
     expect(migratedUrlSettings.quotes.remoteUrl).toBe(
       'https://raw.githubusercontent.com/cyberzilla/QuranicQuotes/main/id-quotes.json',
     );
+
+    await adapter.set(SETTINGS_STORAGE_KEY, {
+      ...DEFAULT_SETTINGS,
+      locale: 'en',
+      quotes: {
+        ...DEFAULT_SETTINGS.quotes,
+        source: 'url',
+        remoteUrl: 'https://raw.githubusercontent.com/cyberzilla/QuranicQuotes/main/id-quotes.json',
+      },
+    });
+    const syncedEnglishSettings = await loadSettingsWithMigration(adapter);
+    expect(syncedEnglishSettings.quotes.remoteUrl).toBe(
+      'https://raw.githubusercontent.com/cyberzilla/QuranicQuotes/main/en-quotes.json',
+    );
   });
 });

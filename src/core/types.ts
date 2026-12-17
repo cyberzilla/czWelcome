@@ -4,6 +4,52 @@ export function getDefaultQuotesUrlForLocale(locale: Locale): string {
   return `https://raw.githubusercontent.com/cyberzilla/QuranicQuotes/main/${locale}-quotes.json`;
 }
 
+const QURANIC_QUOTES_REPO_PATH = '/cyberzilla/QuranicQuotes';
+
+export function isQuranicQuotesUrl(rawUrl: string): boolean {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return false;
+  try {
+    const parsed = new URL(trimmed);
+    const host = parsed.hostname.toLowerCase();
+    const path = parsed.pathname.replace(/\/+$/, '');
+    const lowerPath = path.toLowerCase();
+    if (
+      (host === 'github.com' || host === 'www.github.com') &&
+      (lowerPath === QURANIC_QUOTES_REPO_PATH.toLowerCase() ||
+        lowerPath === `${QURANIC_QUOTES_REPO_PATH.toLowerCase()}.git` ||
+        /^\/cyberzilla\/quranicquotes\/(?:blob|raw)\/main\/(?:en|id|ar)-quotes\.json$/i.test(path))
+    ) {
+      return true;
+    }
+    if (
+      host === 'cyberzilla.github.io' &&
+      (lowerPath === '/quranicquotes' ||
+        /^\/quranicquotes\/(?:en|id|ar)-quotes\.json$/i.test(path))
+    ) {
+      return true;
+    }
+    if (
+      host === 'raw.githubusercontent.com' &&
+      /^\/cyberzilla\/QuranicQuotes\/(?:refs\/heads\/)?main\/(en|id|ar)-quotes\.json$/i.test(path)
+    ) {
+      return true;
+    }
+  } catch {
+    return false;
+  }
+  return false;
+}
+
+export function resolveQuotesEndpointUrl(rawUrl: string, locale: Locale): string {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return '';
+  if (isQuranicQuotesUrl(trimmed)) {
+    return getDefaultQuotesUrlForLocale(locale);
+  }
+  return trimmed;
+}
+
 export const DEFAULT_QUOTES_URL = getDefaultQuotesUrlForLocale('en');
 
 export type ThemeMode = 'auto' | 'light' | 'dark';

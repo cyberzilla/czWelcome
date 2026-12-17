@@ -46,8 +46,14 @@ describe('Focus widgets and Quotes URL/Custom Engine', () => {
     expect(getEffectiveQuotesUrl({ remoteUrl: 'https://raw.githubusercontent.com/cyberzilla/QuranicQuotes/main/id-quotes.json' }, 'id')).toBe(
       'https://raw.githubusercontent.com/cyberzilla/QuranicQuotes/main/id-quotes.json',
     );
+    expect(getEffectiveQuotesUrl({ remoteUrl: 'https://raw.githubusercontent.com/cyberzilla/QuranicQuotes/main/id-quotes.json' }, 'en')).toBe(
+      'https://raw.githubusercontent.com/cyberzilla/QuranicQuotes/main/en-quotes.json',
+    );
     expect(getEffectiveQuotesUrl({ remoteUrl: 'https://raw.githubusercontent.com/cyberzilla/QuranicQuotes/main/ar-quotes.json' }, 'id')).toBe(
-      'https://raw.githubusercontent.com/cyberzilla/QuranicQuotes/main/ar-quotes.json',
+      'https://raw.githubusercontent.com/cyberzilla/QuranicQuotes/main/id-quotes.json',
+    );
+    expect(getEffectiveQuotesUrl({ remoteUrl: 'https://quotes.example.com/custom.json' }, 'en')).toBe(
+      'https://quotes.example.com/custom.json',
     );
 
     const fromQuranicJson = parseQuotesPayload(
@@ -170,6 +176,69 @@ describe('Focus widgets and Quotes URL/Custom Engine', () => {
       />,
     );
     expect(screen.getByRole('status')).toHaveTextContent(/no quotes matched yet/i);
+  });
+
+  it('immediately clears stale Indonesian remote quotes and loads en-quotes.json when switching to English', async () => {
+    const storage = createStorageAdapter(undefined);
+    let resolveEn: (value: { ok: true; text: () => Promise<string> }) => void = () => {};
+    const mockFetch = vi.fn((url: string) => {
+      if (url.endsWith('id-quotes.json')) {
+        return Promise.resolve({
+          ok: true,
+          text: async () =>
+            JSON.stringify([{ id: '1', quotes: 'Kutipan berbahasa Indonesia.', reference: 'QS. Al-Fatihah: 2' }]),
+        });
+      }
+      return new Promise((resolve) => {
+        resolveEn = resolve;
+      });
+    });
+
+    const { rerender } = render(
+      <QuoteFooter
+        locale="id"
+        quotes={{
+          ...DEFAULT_SETTINGS.quotes,
+          source: 'url',
+          remoteUrl: 'https://raw.githubusercontent.com/cyberzilla/QuranicQuotes/main/id-quotes.json',
+        }}
+        storage={storage}
+        fetchImpl={mockFetch as unknown as typeof fetch}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('quote-text')).toHaveTextContent(/Kutipan berbahasa Indonesia/);
+    });
+
+    // Switch to English even if remoteUrl still holds id-quotes.json or while en fetch is in-flight
+    rerender(
+      <QuoteFooter
+        locale="en"
+        quotes={{
+          ...DEFAULT_SETTINGS.quotes,
+          source: 'url',
+          remoteUrl: 'https://raw.githubusercontent.com/cyberzilla/QuranicQuotes/main/id-quotes.json',
+        }}
+        storage={storage}
+        fetchImpl={mockFetch as unknown as typeof fetch}
+      />,
+    );
+
+    expect(screen.getByTestId('quote-text')).not.toHaveTextContent(/Kutipan berbahasa Indonesia/);
+    expect(mockFetch).toHaveBeenLastCalledWith(
+      'https://raw.githubusercontent.com/cyberzilla/QuranicQuotes/main/en-quotes.json',
+    );
+
+    resolveEn({
+      ok: true,
+      text: async () =>
+        JSON.stringify([{ id: '1', quotes: 'English Quranic reflection.', reference: 'Surah Al-Fatihah: 2' }]),
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('quote-text')).toHaveTextContent(/English Quranic reflection/);
+    });
   });
 
   it('persists adding, toggling, and deleting checklist items in czw_notes_v1', async () => {

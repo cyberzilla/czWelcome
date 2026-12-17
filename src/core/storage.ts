@@ -1,6 +1,9 @@
 import { detectDefaultLocale } from './i18n';
 import { resolveFaviconHref } from '../newtab/tabAppearance';
-import { getDefaultQuotesUrlForLocale } from './types';
+import {
+  getDefaultQuotesUrlForLocale,
+  isQuranicQuotesUrl,
+} from './types';
 import type { AppSettings, ChromeStorageArea, StorageAdapter } from './types';
 
 export const SETTINGS_STORAGE_KEY = 'czw_settings_v2';
@@ -503,10 +506,7 @@ export async function loadSettingsWithMigration(storage: StorageAdapter): Promis
   if (isValidSettings(v2Raw)) {
     const cleanFavUrl = isSafeHttpUrl(v2Raw.tab.faviconUrl) ? v2Raw.tab.faviconUrl : '';
     let cleanRemoteUrl = isSafeHttpUrl(v2Raw.quotes.remoteUrl) ? v2Raw.quotes.remoteUrl : '';
-    if (
-      /^https?:\/\/(www\.)?github\.com\/cyberzilla\/QuranicQuotes\/?$/i.test(cleanRemoteUrl) ||
-      /^https?:\/\/cyberzilla\.github\.io\/QuranicQuotes\/?$/i.test(cleanRemoteUrl)
-    ) {
+    if (isQuranicQuotesUrl(cleanRemoteUrl)) {
       cleanRemoteUrl = getDefaultQuotesUrlForLocale(v2Raw.locale);
     }
     if (cleanFavUrl === v2Raw.tab.faviconUrl && cleanRemoteUrl === v2Raw.quotes.remoteUrl) {

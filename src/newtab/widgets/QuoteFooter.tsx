@@ -25,7 +25,10 @@ export function QuoteFooter({
 }: QuoteFooterProps) {
   const resolvedStorage = useMemo(() => storage ?? createStorageAdapter(), [storage]);
   const [offset, setOffset] = useState(0);
-  const [remoteQuotes, setRemoteQuotes] = useState<QuoteItem[]>([]);
+  const [remoteState, setRemoteState] = useState<{ url: string; quotes: QuoteItem[] }>({
+    url: '',
+    quotes: [],
+  });
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -46,10 +49,10 @@ export function QuoteFooter({
       if (!active) return;
       setLoading(false);
       if (res.ok) {
-        setRemoteQuotes(res.quotes);
+        setRemoteState({ url: effectiveRemoteUrl, quotes: res.quotes });
         setErrorMsg(null);
       } else {
-        setRemoteQuotes([]);
+        setRemoteState({ url: effectiveRemoteUrl, quotes: [] });
         setErrorMsg(t(locale, 'quotes.error'));
       }
     });
@@ -61,9 +64,12 @@ export function QuoteFooter({
 
   if (!quotes.enabled) return null;
 
+  const activeRemoteQuotes =
+    remoteState.url === effectiveRemoteUrl ? remoteState.quotes : [];
+
   const activeQuote = selectQuoteForDisplay(
     quotes.source === 'url' && effectiveRemoteUrl ? { ...quotes, remoteUrl: effectiveRemoteUrl } : quotes,
-    remoteQuotes,
+    activeRemoteQuotes,
     locale,
     offset,
   );

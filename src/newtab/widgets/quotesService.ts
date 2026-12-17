@@ -1,7 +1,13 @@
 import { isSafeHttpUrl } from '../../core/storage';
-import { getDefaultQuotesUrlForLocale } from '../../core/types';
+import {
+  getDefaultQuotesUrlForLocale,
+  isQuranicQuotesUrl,
+  resolveQuotesEndpointUrl,
+} from '../../core/types';
 import type { AppSettings, Locale, StorageAdapter } from '../../core/types';
 import { getDailyQuote } from './quotes';
+
+export { isQuranicQuotesUrl, resolveQuotesEndpointUrl };
 
 export const QUOTES_CACHE_KEY = 'czw_quotes_cache_v1';
 
@@ -10,63 +16,14 @@ export interface QuoteItem {
   author: string;
 }
 
-interface QuotesCache {
-  url: string;
+interface QuotesCacheEntry {
   quotes: QuoteItem[];
   fetchedAt: number;
 }
 
-const QURANIC_QUOTES_REPO_PATH = '/cyberzilla/QuranicQuotes';
-
-export function isQuranicQuotesUrl(rawUrl: string): boolean {
-  const trimmed = rawUrl.trim();
-  if (!trimmed) return false;
-  try {
-    const parsed = new URL(trimmed);
-    const host = parsed.hostname.toLowerCase();
-    const path = parsed.pathname.replace(/\/+$/, '');
-    if (
-      (host === 'github.com' || host === 'www.github.com') &&
-      path.toLowerCase() === QURANIC_QUOTES_REPO_PATH.toLowerCase()
-    ) {
-      return true;
-    }
-    if (host === 'cyberzilla.github.io' && path.toLowerCase() === '/quranicquotes') {
-      return true;
-    }
-    if (
-      host === 'raw.githubusercontent.com' &&
-      /^\/cyberzilla\/QuranicQuotes\/main\/(en|id|ar)-quotes\.json$/i.test(path)
-    ) {
-      return true;
-    }
-  } catch {
-    return false;
-  }
-  return false;
-}
-
-export function resolveQuotesEndpointUrl(rawUrl: string, locale: Locale): string {
-  const trimmed = rawUrl.trim();
-  if (!trimmed) return '';
-  try {
-    const parsed = new URL(trimmed);
-    const host = parsed.hostname.toLowerCase();
-    const path = parsed.pathname.replace(/\/+$/, '');
-    if (
-      (host === 'github.com' || host === 'www.github.com') &&
-      path.toLowerCase() === QURANIC_QUOTES_REPO_PATH.toLowerCase()
-    ) {
-      return getDefaultQuotesUrlForLocale(locale);
-    }
-    if (host === 'cyberzilla.github.io' && path.toLowerCase() === '/quranicquotes') {
-      return getDefaultQuotesUrlForLocale(locale);
-    }
-  } catch {
-    return trimmed;
-  }
-  return trimmed;
-}
+type StoredQuotesCache =
+  | { url: string; quotes: QuoteItem[]; fetchedAt: number }
+  | { byUrl: Record<string, QuotesCacheEntry> };
 
 export function getEffectiveQuotesUrl(
   quotesSettings: Pick<AppSettings['quotes'], 'remoteUrl'>,
@@ -191,6 +148,22 @@ function isAutomatedTestRuntime(): boolean {
   return typeof navigator !== 'undefined' && /\bjsdom\b/i.test(navigator.userAgent);
 }
 
+function normalizeQuotesCacheMap(raw: StoredQuotesCache | null): Record<string, QuotesCacheEntry> {
+  if (!raw || typeof raw !== 'object') return {};
+  if ('byUrl' in raw && raw.byUrl && typeof raw.byUrl === 'object') {
+    return { ...raw.byUrl };
+  }
+  if ('url' in raw && typeof raw.url === 'string' && Array.isArray(raw.quotes)) {
+    return {
+      [raw.url]: {
+        quotes: raw.quotes,
+        fetchedAt: typeof raw.fetchedAt === 'number' ? raw.fetchedAt : 0,
+      },
+    };
+  }
+  return {};
+}
+
 export async function fetchQuotesFromUrl(
   url: string,
   storage: StorageAdapter,
@@ -218,16 +191,20 @@ export async function fetchQuotesFromUrl(
     if (quotes.length === 0) {
       return { ok: false, error: 'No quotes found in URL response' };
     }
-    await storage.set(QUOTES_CACHE_KEY, {
-      url: resolvedUrl,
+    const existingRaw = await storage.get<StoredQuotesCache | null>(QUOTES_CACHE_KEY, null);
+    const byUrl = normalizeQuotesCacheMap(existingRaw);
+    byUrl[resolvedUrl] = {
       quotes,
       fetchedAt: Date.now(),
-    });
+    };
+    await storage.set(QUOTES_CACHE_KEY, { byUrl });
     return { ok: true, quotes };
   } catch {
-    const cached = await storage.get<QuotesCache | null>(QUOTES_CACHE_KEY, null);
-    if (cached && cached.url === resolvedUrl && Array.isArray(cached.quotes) && cached.quotes.length > 0) {
-      return { ok: true, quotes: cached.quotes };
+    const cachedRaw = await storage.get<StoredQuotesCache | null>(QUOTES_CACHE_KEY, null);
+    const byUrl = normalizeQuotesCacheMap(cachedRaw);
+    const entry = byUrl[resolvedUrl];
+    if (entry && Array.isArray(entry.quotes) && entry.quotes.length > 0) {
+      return { ok: true, quotes: entry.quotes };
     }
     return { ok: false, error: 'Could not load remote quotes' };
   }
