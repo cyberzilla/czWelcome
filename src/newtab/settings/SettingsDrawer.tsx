@@ -49,8 +49,9 @@ import {
   getAccountDisplayName,
   getAccountInitials,
   isSafeAvatarSrc,
+  parseGoogleOAuthClientConfig,
 } from '../sync/driveSync';
-import type { DriveSyncMode, GoogleDriveUiState } from '../sync/driveSync';
+import type { DriveActionResult, DriveSyncMode, GoogleDriveUiState } from '../sync/driveSync';
 
 export type SettingsTab =
   | 'appearance'
@@ -78,6 +79,8 @@ export interface SettingsDrawerProps {
   onSyncDriveNow?: (mode?: DriveSyncMode) => void;
   onSetDriveAutoSync?: (autoSync: boolean) => void;
   onDeleteDriveBackup?: () => void;
+  onSaveDriveConfig?: (rawConfig: unknown, proxyUrl?: string) => Promise<DriveActionResult | void>;
+  onClearDriveConfig?: () => Promise<DriveActionResult | void>;
   onClose: () => void;
 }
 
@@ -108,6 +111,8 @@ export function SettingsDrawer({
   onSyncDriveNow,
   onSetDriveAutoSync,
   onDeleteDriveBackup,
+  onSaveDriveConfig,
+  onClearDriveConfig,
   onClose,
 }: SettingsDrawerProps) {
   const [tab, setTab] = useState<SettingsTab>(initialTab);
@@ -119,15 +124,25 @@ export function SettingsDrawer({
   const [quoteTesting, setQuoteTesting] = useState(false);
   const [cssInvalid, setCssInvalid] = useState(false);
   const [driveAvatarFailed, setDriveAvatarFailed] = useState(false);
+  const [driveSetupOpen, setDriveSetupOpen] = useState(false);
+  const [driveJsonInput, setDriveJsonInput] = useState('');
+  const [driveProxyInput, setDriveProxyInput] = useState('');
+  const [driveConfigNotice, setDriveConfigNotice] = useState<{ kind: 'ok' | 'err'; text: string } | null>(
+    null,
+  );
+  const [redirectCopied, setRedirectCopied] = useState(false);
   const drawerRef = useRef<HTMLElement>(null);
   const photoInputRef = useRef<HTMLInputElement>(null);
   const importInputRef = useRef<HTMLInputElement>(null);
+  const driveSecretInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (open) {
       setTab(initialTab);
       setBackupNotice(null);
       setQuoteTestMsg(null);
+      setDriveConfigNotice(null);
+      setRedirectCopied(false);
       setCityStatus(null);
       setCityQuery(settings.weather.city);
       requestAnimationFrame(() => {
@@ -269,6 +284,95 @@ export function SettingsDrawer({
       setBackupNotice({ kind: 'err', text: t(loc, 'settings.backupError') });
     }
   };
+
+  const handleCopyRedirectUri = async () => {
+    const uri = effectiveDriveState.redirectUri;
+    if (!uri) return;
+    try {
+      await navigator.clipboard?.writeText(uri);
+      setRedirectCopied(true);
+      window.setTimeout(() => setRedirectCopied(false), 1800);
+    } catch {
+      setRedirectCopied(false);
+    }
+  };
+
+  const applyDriveConfigPayload = async (rawObj: unknown, proxyOverride?: string) => {
+    if (!onSaveDriveConfig) return;
+    const parsed = parseGoogleOAuthClientConfig(rawObj);
+    if (!parsed) {
+      setDriveConfigNotice({ kind: 'err', text: t(loc, 'sync.configInvalid') });
+      return;
+    }
+    const trimmedProxy = (proxyOverride ?? '').trim();
+    if (trimmedProxy) {
+      try {
+        if (new URL(trimmedProxy).protocol !== 'https:') {
+          setDriveConfigNotice({ kind: 'err', text: t(loc, 'sync.proxyInvalid') });
+          return;
+        }
+      } catch {
+        setDriveConfigNotice({ kind: 'err', text: t(loc, 'sync.proxyInvalid') });
+        return;
+      }
+    }
+    const res = await onSaveDriveConfig(rawObj, trimmedProxy || undefined);
+    if (res && !res.ok) {
+      setDriveConfigNotice({ kind: 'err', text: res.error || t(loc, 'sync.configInvalid') });
+      return;
+    }
+    setDriveJsonInput('');
+    setDriveProxyInput('');
+    setDriveConfigNotice({ kind: 'ok', text: t(loc, 'sync.configSaved') });
+  };
+
+  const handleImportDriveSecretFile = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const rawObj = JSON.parse(text) as unknown;
+      await applyDriveConfigPayload(rawObj, driveProxyInput);
+    } catch {
+      setDriveConfigNotice({ kind: 'err', text: t(loc, 'sync.configInvalid') });
+    }
+  };
+
+  const handleSaveDriveJsonConfig = async () => {
+    const raw = driveJsonInput.trim();
+    if (!raw) {
+      setDriveConfigNotice({ kind: 'err', text: t(loc, 'sync.configInvalid') });
+      return;
+    }
+    let parsedInput: unknown;
+    try {
+      parsedInput = JSON.parse(raw);
+    } catch {
+      parsedInput = { client_id: raw };
+    }
+    await applyDriveConfigPayload(parsedInput, driveProxyInput);
+  };
+
+  const handleClearDriveCustomConfig = async () => {
+    if (!onClearDriveConfig) return;
+    await onClearDriveConfig();
+    setDriveJsonInput('');
+    setDriveProxyInput('');
+    setDriveConfigNotice({ kind: 'ok', text: t(loc, 'sync.configCleared') });
+  };
+
+  const driveSourceLabel =
+    effectiveDriveState.configSource === 'custom'
+      ? t(loc, 'sync.sourceCustom')
+      : effectiveDriveState.configSource === 'file'
+        ? t(loc, 'sync.sourceFile')
+        : effectiveDriveState.configSource === 'manifest'
+          ? t(loc, 'sync.sourceManifest')
+          : effectiveDriveState.configAvailable
+            ? t(loc, 'sync.sourceFile')
+            : t(loc, 'sync.sourceNone');
+  const showDriveSetup = driveSetupOpen || effectiveDriveState.configAvailable === false;
 
   return (
     <div className="cz-drawer-backdrop" onClick={onClose}>
@@ -1712,6 +1816,114 @@ export function SettingsDrawer({
                         )}
                       </div>
                     </>
+                  )}
+
+                  {(onSaveDriveConfig || effectiveDriveState.redirectUri) && (
+                    <div className="cz-drive-setup-wrap">
+                      <div className="cz-drive-source-row">
+                        <span className="cz-drive-source-tag">
+                          {t(loc, 'sync.sourceLabel')}: {driveSourceLabel}
+                        </span>
+                        <button
+                          type="button"
+                          className="cz-btn-ghost cz-drive-setup-toggle"
+                          aria-expanded={showDriveSetup}
+                          onClick={() => setDriveSetupOpen((prev) => !prev)}
+                        >
+                          {t(loc, 'sync.setupToggle')}
+                        </button>
+                      </div>
+
+                      {showDriveSetup && (
+                        <div className="cz-drive-setup-panel">
+                          {effectiveDriveState.redirectUri && (
+                            <div className="cz-drive-redirect-box">
+                              <span className="cz-drive-redirect-label">
+                                {t(loc, 'sync.redirectUriLabel')}
+                              </span>
+                              <div className="cz-drive-redirect-row">
+                                <code>{effectiveDriveState.redirectUri}</code>
+                                <button
+                                  type="button"
+                                  className="cz-btn-secondary"
+                                  onClick={() => void handleCopyRedirectUri()}
+                                >
+                                  {redirectCopied ? t(loc, 'sync.copiedBtn') : t(loc, 'sync.copyBtn')}
+                                </button>
+                              </div>
+                            </div>
+                          )}
+
+                          {onSaveDriveConfig && (
+                            <>
+                              <div className="cz-backup-actions">
+                                <button
+                                  type="button"
+                                  className="cz-btn-secondary"
+                                  onClick={() => driveSecretInputRef.current?.click()}
+                                >
+                                  {t(loc, 'sync.importSecretBtn')}
+                                </button>
+                                <input
+                                  ref={driveSecretInputRef}
+                                  type="file"
+                                  accept="application/json,.json"
+                                  className="cz-sr-only"
+                                  tabIndex={-1}
+                                  onChange={(e) => void handleImportDriveSecretFile(e)}
+                                />
+                                {effectiveDriveState.configSource === 'custom' && onClearDriveConfig && (
+                                  <button
+                                    type="button"
+                                    className="cz-btn-ghost"
+                                    onClick={() => void handleClearDriveCustomConfig()}
+                                  >
+                                    {t(loc, 'sync.clearConfigBtn')}
+                                  </button>
+                                )}
+                              </div>
+
+                              <label className="cz-setting-stack">
+                                <span>{t(loc, 'sync.pasteJsonLabel')}</span>
+                                <textarea
+                                  rows={3}
+                                  value={driveJsonInput}
+                                  onChange={(e) => setDriveJsonInput(e.target.value)}
+                                  placeholder='{"web":{"client_id":"...apps.googleusercontent.com"}}'
+                                />
+                              </label>
+
+                              <label className="cz-setting-stack">
+                                <span>{t(loc, 'sync.proxyUrlLabel')}</span>
+                                <input
+                                  type="url"
+                                  value={driveProxyInput}
+                                  onChange={(e) => setDriveProxyInput(e.target.value)}
+                                  placeholder="https://oauth-broker.example.workers.dev/token"
+                                />
+                              </label>
+
+                              <button
+                                type="button"
+                                className="cz-btn-secondary"
+                                onClick={() => void handleSaveDriveJsonConfig()}
+                              >
+                                {t(loc, 'sync.saveConfigBtn')}
+                              </button>
+
+                              {driveConfigNotice && (
+                                <p
+                                  className={`cz-backup-notice ${driveConfigNotice.kind === 'ok' ? 'is-ok' : 'is-err'}`}
+                                  role="status"
+                                >
+                                  {driveConfigNotice.text}
+                                </p>
+                              )}
+                            </>
+                          )}
+                        </div>
+                      )}
+                    </div>
                   )}
                 </div>
               </SettingsSection>

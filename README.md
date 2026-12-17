@@ -98,13 +98,19 @@ npm run build
 Then load the generated `dist/` folder via **Load unpacked** in `chrome://extensions` or `edge://extensions`.
 
 ### Option 3: Enable Google Drive Sync (Optional)
-`dist/secret/secret.json` is intentionally gitignored so OAuth credentials are never committed to Git. All local features work without it; if omitted, Google Drive Sync remains disabled.
+`dist/secret/secret.json` is intentionally gitignored so OAuth credentials are never committed to Git. All local features work without it, and users on a fork or release ZIP can also import their OAuth config directly from **Settings -> Games & System -> Google Drive Sync** without editing `dist/`.
 
 1. Open [Google Cloud Console](https://console.cloud.google.com/), create or select a project, and enable **Google Drive API**.
 2. Configure **Google Auth Platform / OAuth Consent Screen** with scopes `https://www.googleapis.com/auth/drive.appdata`, `userinfo.email`, and `userinfo.profile` (if still in **Testing**, add your Gmail account under **Test users**).
-3. Load the extension once in `chrome://extensions` or `edge://extensions` to get its Extension ID, then create an **OAuth Client ID** (`Web application`) with Authorized Redirect URI `https://<YOUR_EXTENSION_ID>.chromiumapp.org/`.
-4. Download the client JSON and save it to `dist/secret/secret.json` (`npm run build` preserves `dist/secret/` automatically).
-5. Reload the extension in `chrome://extensions`, then click **Connect** in the Notes drawer footer or **Settings -> Games & System -> Google Drive Sync**.
+3. Load the extension once, open **Settings -> Games & System -> Google Drive Sync**, and copy the shown **Authorized Redirect URI** (`https://<YOUR_EXTENSION_ID>.chromiumapp.org/`).
+4. In Google Cloud Console, create an **OAuth Client ID** (`Web application`) with that Redirect URI, then either:
+   - **Local / Dev build:** Save the downloaded JSON at `dist/secret/secret.json` (`npm run build` preserves `dist/secret/` automatically), **or**
+   - **Release ZIP / Fork without modifying `dist/`:** Click **Import secret.json** (or paste JSON) directly in **Settings -> Games & System -> Google Drive Sync**.
+5. Click **Connect** in the Notes drawer footer or Settings.
+
+#### Store Publishing Options (Chrome Web Store / Edge Add-ons / Brave)
+- **Chrome Web Store (`manifest.oauth2`):** Upload an initial draft `.zip` (without `"key"` in `manifest.json`) to obtain your permanent **Item ID**, create a `Chrome Extension` OAuth Client ID (no `client_secret`), and add `"oauth2": { "client_id": "...", "scopes": ["https://www.googleapis.com/auth/drive.appdata", "https://www.googleapis.com/auth/userinfo.email", "https://www.googleapis.com/auth/userinfo.profile"] }` to `public/manifest.json`. `background.js` automatically uses `chrome.identity.getAuthToken()` cleanly in Chrome and falls back to `launchWebAuthFlow()` when configured.
+- **Cross-Browser Store (`Chrome` + `Edge` + `Brave` without exposing `client_secret`):** Keep **1 Web application Client ID**, add both your Chrome Web Store (`https://<CWS_ID>.chromiumapp.org/`) and Edge Add-ons (`https://<EDGE_ID>.chromiumapp.org/`) Redirect URIs in Google Cloud Console, deploy a small HTTPS token broker (which injects `client_secret` server-side for `POST` requests carrying `grant_type`, `code`, `redirect_uri`, `code_verifier`, `client_id`, or `refresh_token`), and configure only `{ "client_id": "...", "token_proxy_url": "https://your-worker.example/token" }`.
 
 ---
 

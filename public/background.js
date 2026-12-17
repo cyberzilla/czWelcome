@@ -5,6 +5,7 @@ const QUICK_LINKS_STORAGE_KEY = 'czw_quick_links_v1';
 const NOTES_MASTER_KEY = 'czw_notes_master_v1';
 const GDRIVE_STATE_STORAGE_KEY = 'czw_gdrive_state_v1';
 const GDRIVE_TOKENS_STORAGE_KEY = 'czw_gdrive_tokens_v1';
+const GDRIVE_CUSTOM_CONFIG_STORAGE_KEY = 'czw_gdrive_custom_config_v1';
 const NOTES_TOMBSTONES_STORAGE_KEY = 'czw_notes_tombstones_v1';
 const SYNC_META_STORAGE_KEY = 'czw_sync_meta_v1';
 const GOOGLE_DRIVE_SYNC_FILENAME = 'czwelcome-sync-v1.json';
@@ -710,6 +711,8 @@ function createDefaultDriveUiState(extra = {}) {
     remoteFileId: null,
     notesCount: 0,
     configAvailable: true,
+    configSource: 'none',
+    proxyConfigured: false,
     ...extra,
   };
 }
@@ -763,6 +766,15 @@ async function createPkcePair() {
   return { verifier, challenge };
 }
 
+function isSafeHttpsUrl(raw) {
+  if (typeof raw !== 'string') return false;
+  try {
+    return new URL(raw.trim()).protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
 function parseOAuthClientConfigJson(raw) {
   if (!raw || typeof raw !== 'object') return null;
   const candidate =
@@ -771,31 +783,85 @@ function parseOAuthClientConfigJson(raw) {
       : raw.web && typeof raw.web === 'object'
         ? raw.web
         : raw;
-  const clientId = typeof candidate.client_id === 'string' ? candidate.client_id.trim() : '';
+  const rawClientId =
+    typeof candidate.client_id === 'string'
+      ? candidate.client_id
+      : typeof candidate.clientId === 'string'
+        ? candidate.clientId
+        : '';
+  const clientId = rawClientId.trim();
   if (!clientId) return null;
-  const clientSecret =
-    typeof candidate.client_secret === 'string' ? candidate.client_secret.trim() : '';
-  const authUri =
-    typeof candidate.auth_uri === 'string' && candidate.auth_uri.trim()
-      ? candidate.auth_uri.trim()
+  const rawSecret =
+    typeof candidate.client_secret === 'string'
+      ? candidate.client_secret
+      : typeof candidate.clientSecret === 'string'
+        ? candidate.clientSecret
+        : '';
+  const clientSecret = rawSecret.trim();
+  const authUri = isSafeHttpsUrl(candidate.auth_uri)
+    ? candidate.auth_uri.trim()
+    : isSafeHttpsUrl(candidate.authUri)
+      ? candidate.authUri.trim()
       : 'https://accounts.google.com/o/oauth2/v2/auth';
-  const tokenUri =
-    typeof candidate.token_uri === 'string' && candidate.token_uri.trim()
-      ? candidate.token_uri.trim()
+  const tokenUri = isSafeHttpsUrl(candidate.token_uri)
+    ? candidate.token_uri.trim()
+    : isSafeHttpsUrl(candidate.tokenUri)
+      ? candidate.tokenUri.trim()
       : 'https://oauth2.googleapis.com/token';
-  const redirectUris = Array.isArray(candidate.redirect_uris)
-    ? candidate.redirect_uris.filter((uri) => typeof uri === 'string' && uri.trim())
-    : [];
+  const rawProxy =
+    candidate.token_proxy_url ??
+    candidate.tokenProxyUrl ??
+    candidate.proxy_url ??
+    raw.token_proxy_url ??
+    raw.tokenProxyUrl;
+  const tokenProxyUrl = isSafeHttpsUrl(rawProxy) ? rawProxy.trim() : '';
+  const rawRedirects = Array.isArray(candidate.redirect_uris)
+    ? candidate.redirect_uris
+    : Array.isArray(candidate.redirectUris)
+      ? candidate.redirectUris
+      : [];
+  const redirectUris = rawRedirects
+    .filter((uri) => isSafeHttpsUrl(uri))
+    .map((uri) => uri.trim());
   return {
     clientId,
     clientSecret,
     authUri,
     tokenUri,
+    tokenProxyUrl,
     redirectUris,
   };
 }
 
-async function loadOAuthClientConfig() {
+function getManifestOAuthConfig() {
+  if (!chrome.runtime || typeof chrome.runtime.getManifest !== 'function') {
+    return null;
+  }
+  try {
+    const manifest = chrome.runtime.getManifest();
+    const oauth2 = manifest && manifest.oauth2;
+    if (!oauth2 || typeof oauth2.client_id !== 'string' || !oauth2.client_id.trim()) {
+      return null;
+    }
+    const scopes = Array.isArray(oauth2.scopes)
+      ? oauth2.scopes.filter((s) => typeof s === 'string' && s.trim()).map((s) => s.trim())
+      : [];
+    return {
+      source: 'manifest',
+      clientId: oauth2.client_id.trim(),
+      clientSecret: '',
+      authUri: 'https://accounts.google.com/o/oauth2/v2/auth',
+      tokenUri: 'https://oauth2.googleapis.com/token',
+      tokenProxyUrl: '',
+      redirectUris: [],
+      scopes: scopes.length > 0 ? scopes : [...GOOGLE_DRIVE_SCOPES],
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function loadBundledSecretFileConfig() {
   if (!chrome.runtime || typeof chrome.runtime.getURL !== 'function') {
     return null;
   }
@@ -804,10 +870,36 @@ async function loadOAuthClientConfig() {
     const res = await fetch(url, { cache: 'no-store' });
     if (!res.ok) return null;
     const raw = await res.json();
-    return parseOAuthClientConfigJson(raw);
+    const parsed = parseOAuthClientConfigJson(raw);
+    return parsed ? { ...parsed, source: 'file' } : null;
   } catch {
     return null;
   }
+}
+
+async function loadOAuthConfigResolution() {
+  const customItems = await readSyncStorageKeys([GDRIVE_CUSTOM_CONFIG_STORAGE_KEY]);
+  const customParsed = parseOAuthClientConfigJson(customItems[GDRIVE_CUSTOM_CONFIG_STORAGE_KEY]);
+  const customConfig = customParsed ? { ...customParsed, source: 'custom' } : null;
+  const fileConfig = customConfig ? null : await loadBundledSecretFileConfig();
+  const webFlowConfig = customConfig || fileConfig;
+  const manifestAuth = getManifestOAuthConfig();
+
+  const preferManifest = Boolean(manifestAuth && !customConfig && !fileConfig);
+  const config = preferManifest ? manifestAuth : webFlowConfig || manifestAuth;
+  const source = config ? config.source : 'none';
+  return {
+    webFlowConfig,
+    manifestAuth,
+    config,
+    source,
+    proxyConfigured: Boolean(webFlowConfig && webFlowConfig.tokenProxyUrl),
+  };
+}
+
+async function loadOAuthClientConfig() {
+  const res = await loadOAuthConfigResolution();
+  return res.config;
 }
 
 function resolveOAuthRedirectUri(config) {
@@ -1050,6 +1142,58 @@ function mergeDrivePayloadsInWorker(local, remote, mode = 'merge', now = Date.no
   };
 }
 
+function canUseChromeExtensionAuth() {
+  return Boolean(chrome.identity && typeof chrome.identity.getAuthToken === 'function');
+}
+
+function getChromeExtensionAuthToken(interactive, scopes) {
+  return new Promise((resolve, reject) => {
+    if (!canUseChromeExtensionAuth()) {
+      reject(new Error('chrome.identity.getAuthToken is unavailable'));
+      return;
+    }
+    const opts = {
+      interactive: Boolean(interactive),
+      ...(Array.isArray(scopes) && scopes.length > 0 ? { scopes } : {}),
+    };
+    chrome.identity.getAuthToken(opts, (result) => {
+      const err = chrome.runtime && chrome.runtime.lastError;
+      if (err) {
+        reject(new Error(err.message || 'Chrome identity sign-in failed'));
+        return;
+      }
+      const token =
+        typeof result === 'string'
+          ? result
+          : result && typeof result.token === 'string'
+            ? result.token
+            : '';
+      if (!token) {
+        reject(new Error('Chrome identity did not return an access token'));
+        return;
+      }
+      resolve(token);
+    });
+  });
+}
+
+function removeCachedChromeAuthToken(token) {
+  return new Promise((resolve) => {
+    if (
+      !token ||
+      !chrome.identity ||
+      typeof chrome.identity.removeCachedAuthToken !== 'function'
+    ) {
+      resolve();
+      return;
+    }
+    chrome.identity.removeCachedAuthToken({ token }, () => {
+      void (chrome.runtime && chrome.runtime.lastError);
+      resolve();
+    });
+  });
+}
+
 function launchOAuthWebFlow(authUrl) {
   return new Promise((resolve, reject) => {
     if (!chrome.identity || typeof chrome.identity.launchWebAuthFlow !== 'function') {
@@ -1102,15 +1246,16 @@ async function parseGoogleJsonError(res, fallbackMsg) {
 }
 
 async function refreshAccessToken(config, refreshToken) {
+  const endpoint = config.tokenProxyUrl || config.tokenUri;
   const body = new URLSearchParams({
     client_id: config.clientId,
     refresh_token: refreshToken,
     grant_type: 'refresh_token',
   });
-  if (config.clientSecret) {
+  if (!config.tokenProxyUrl && config.clientSecret) {
     body.set('client_secret', config.clientSecret);
   }
-  const res = await fetch(config.tokenUri, {
+  const res = await fetch(endpoint, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: body.toString(),
@@ -1124,6 +1269,7 @@ async function refreshAccessToken(config, refreshToken) {
   const data = await res.json();
   const expiresIn = typeof data.expires_in === 'number' ? data.expires_in : 3600;
   const nextTokens = {
+    authMode: 'web_auth_flow',
     accessToken: String(data.access_token || ''),
     refreshToken:
       typeof data.refresh_token === 'string' && data.refresh_token
@@ -1143,6 +1289,42 @@ async function getValidAccessToken(config, forceRefresh = false) {
     const err = new Error('Google account not signed in');
     err.code = 'AUTH_REQUIRED';
     throw err;
+  }
+  if (tokens.authMode === 'chrome_identity') {
+    if (!canUseChromeExtensionAuth()) {
+      const err = new Error('Chrome identity API is unavailable');
+      err.code = 'AUTH_REQUIRED';
+      throw err;
+    }
+    if (forceRefresh && tokens.accessToken) {
+      await removeCachedChromeAuthToken(tokens.accessToken);
+    }
+    if (
+      !forceRefresh &&
+      tokens.accessToken &&
+      typeof tokens.expiresAt === 'number' &&
+      tokens.expiresAt - Date.now() > 60_000
+    ) {
+      return tokens.accessToken;
+    }
+    try {
+      const freshToken = await getChromeExtensionAuthToken(false, config && config.scopes);
+      await writeStoredOAuthTokens({
+        authMode: 'chrome_identity',
+        accessToken: freshToken,
+        refreshToken: '',
+        expiresAt: Date.now() + 45 * 60_000,
+        tokenType: 'Bearer',
+        scope: Array.isArray(config && config.scopes) ? config.scopes.join(' ') : '',
+      });
+      return freshToken;
+    } catch (cause) {
+      const err = new Error(
+        cause instanceof Error ? cause.message : 'Google session expired',
+      );
+      err.code = 'AUTH_REQUIRED';
+      throw err;
+    }
   }
   if (
     !forceRefresh &&
@@ -1284,21 +1466,30 @@ async function uploadRemoteDrivePayload(fileId, payload, config) {
 }
 
 async function executeDriveSync(mode = 'merge') {
-  const config = await loadOAuthClientConfig();
-  const redirectUri = resolveOAuthRedirectUri(config);
-  if (!config) {
+  const resolution = await loadOAuthConfigResolution();
+  const redirectUri = resolveOAuthRedirectUri(resolution.config);
+  if (!resolution.config) {
     const state = await updateDriveUiState({
       configAvailable: false,
+      configSource: 'none',
+      proxyConfigured: false,
       redirectUri,
       status: 'error',
-      lastError: 'OAuth secret/secret.json not found.',
+      lastError: 'OAuth configuration not found.',
     });
     return { ok: false, error: state.lastError, state };
   }
 
+  const tokens = await readStoredOAuthTokens();
+  const syncConfig =
+    tokens && tokens.authMode === 'chrome_identity' && resolution.manifestAuth
+      ? resolution.manifestAuth
+      : resolution.webFlowConfig || resolution.config;
+  const activeSource = syncConfig.source || resolution.source;
+  const proxyConfigured = Boolean(syncConfig.tokenProxyUrl);
+
   const currentState = await readDriveUiState();
   if (!currentState.connected) {
-    const tokens = await readStoredOAuthTokens();
     if (!tokens || (!tokens.accessToken && !tokens.refreshToken)) {
       return { ok: false, error: 'Google Drive is not connected.', state: currentState };
     }
@@ -1306,6 +1497,8 @@ async function executeDriveSync(mode = 'merge') {
 
   await updateDriveUiState({
     configAvailable: true,
+    configSource: activeSource,
+    proxyConfigured,
     redirectUri,
     status: 'syncing',
     lastError: '',
@@ -1314,7 +1507,7 @@ async function executeDriveSync(mode = 'merge') {
   try {
     let account = currentState.account;
     if (!account || !account.email) {
-      account = await fetchGoogleAccountProfile(config);
+      account = await fetchGoogleAccountProfile(syncConfig);
     }
 
     const syncMeta = await mutateSyncMeta((meta) => meta);
@@ -1354,14 +1547,14 @@ async function executeDriveSync(mode = 'merge') {
       },
     };
 
-    const files = await findRemoteDriveFiles(config);
+    const files = await findRemoteDriveFiles(syncConfig);
     let remoteFileId =
       files[0] && typeof files[0].id === 'string' ? files[0].id : currentState.remoteFileId || null;
     if (files.length === 0) remoteFileId = null;
 
     let remotePayload = null;
     if (remoteFileId) {
-      const downloaded = await downloadRemoteDrivePayload(remoteFileId, config);
+      const downloaded = await downloadRemoteDrivePayload(remoteFileId, syncConfig);
       if (downloaded.missing) {
         remoteFileId = null;
       } else {
@@ -1423,7 +1616,7 @@ async function executeDriveSync(mode = 'merge') {
     }
 
     if (!remoteFileId || !remotePayload || remoteDigest !== mergedDigest || mode === 'push') {
-      remoteFileId = await uploadRemoteDrivePayload(remoteFileId, merged, config);
+      remoteFileId = await uploadRemoteDrivePayload(remoteFileId, merged, syncConfig);
       await mutateSyncMeta((meta) => ({
         ...meta,
         lastSyncedDigest: mergedDigest,
@@ -1440,6 +1633,8 @@ async function executeDriveSync(mode = 'merge') {
       remoteFileId,
       notesCount: merged.notes.length,
       configAvailable: true,
+      configSource: activeSource,
+      proxyConfigured,
       redirectUri,
     }));
     return { ok: true, state: syncedState };
@@ -1447,6 +1642,9 @@ async function executeDriveSync(mode = 'merge') {
     const code = err && typeof err.code === 'string' ? err.code : '';
     const message = err instanceof Error ? err.message : 'Google Drive sync failed';
     if (code === 'invalid_grant' || code === 'AUTH_REQUIRED') {
+      if (tokens && tokens.authMode === 'chrome_identity' && tokens.accessToken) {
+        await removeCachedChromeAuthToken(tokens.accessToken);
+      }
       await removeSyncStorageKeys([GDRIVE_TOKENS_STORAGE_KEY]);
       const expiredState = await updateDriveUiState((prev) => ({
         ...prev,
@@ -1455,6 +1653,8 @@ async function executeDriveSync(mode = 'merge') {
         status: 'error',
         lastError: message,
         configAvailable: true,
+        configSource: activeSource,
+        proxyConfigured,
         redirectUri,
       }));
       return { ok: false, error: message, state: expiredState };
@@ -1464,6 +1664,8 @@ async function executeDriveSync(mode = 'merge') {
       status: 'error',
       lastError: message,
       configAvailable: true,
+      configSource: activeSource,
+      proxyConfigured,
       redirectUri,
     }));
     return { ok: false, error: message, state: errState };
@@ -1499,107 +1701,214 @@ async function scheduleAutoSync() {
 }
 
 async function handleDriveCheckConfig() {
-  const config = await loadOAuthClientConfig();
-  const redirectUri = resolveOAuthRedirectUri(config);
-  const state = await updateDriveUiState({
-    configAvailable: Boolean(config),
+  const resolution = await loadOAuthConfigResolution();
+  const redirectUri = resolveOAuthRedirectUri(resolution.config);
+  const state = await updateDriveUiState((prev) => ({
+    ...prev,
+    configAvailable: Boolean(resolution.config),
+    configSource: resolution.source,
+    proxyConfigured: resolution.proxyConfigured,
     redirectUri,
+  }));
+  return { ok: Boolean(resolution.config), state };
+}
+
+async function handleDriveSetCustomConfig(rawInput, overrideProxyUrl) {
+  let rawObj = rawInput;
+  if (typeof rawInput === 'string') {
+    const trimmed = rawInput.trim();
+    if (!trimmed) {
+      return { ok: false, error: 'OAuth config JSON is empty.' };
+    }
+    try {
+      rawObj = JSON.parse(trimmed);
+    } catch {
+      return { ok: false, error: 'Invalid JSON syntax.' };
+    }
+  }
+  const parsed = parseOAuthClientConfigJson(rawObj);
+  if (!parsed) {
+    return { ok: false, error: 'Invalid OAuth config: client_id is required.' };
+  }
+
+  let finalProxy = parsed.tokenProxyUrl;
+  if (typeof overrideProxyUrl === 'string') {
+    const trimmedProxy = overrideProxyUrl.trim();
+    if (trimmedProxy) {
+      if (!isSafeHttpsUrl(trimmedProxy)) {
+        return { ok: false, error: 'Token proxy URL must start with https://.' };
+      }
+      finalProxy = trimmedProxy;
+    } else {
+      finalProxy = '';
+    }
+  }
+
+  const storedConfig = {
+    client_id: parsed.clientId,
+    ...(finalProxy
+      ? { token_proxy_url: finalProxy }
+      : parsed.clientSecret
+        ? { client_secret: parsed.clientSecret }
+        : {}),
+    auth_uri: parsed.authUri,
+    token_uri: parsed.tokenUri,
+    redirect_uris: parsed.redirectUris,
+  };
+  await writeSyncStorageMap({ [GDRIVE_CUSTOM_CONFIG_STORAGE_KEY]: storedConfig });
+  await updateDriveUiState({ lastError: '' });
+  return handleDriveCheckConfig();
+}
+
+async function handleDriveClearCustomConfig() {
+  await removeSyncStorageKeys([GDRIVE_CUSTOM_CONFIG_STORAGE_KEY]);
+  return handleDriveCheckConfig();
+}
+
+async function connectWithWebAuthFlow(webConfig, redirectUri) {
+  const { verifier, challenge } = await createPkcePair();
+  const oauthState = randomBase64Url(24);
+  const authParams = new URLSearchParams({
+    client_id: webConfig.clientId,
+    redirect_uri: redirectUri,
+    response_type: 'code',
+    scope: GOOGLE_DRIVE_SCOPES.join(' '),
+    access_type: 'offline',
+    prompt: 'consent select_account',
+    code_challenge: challenge,
+    code_challenge_method: 'S256',
+    state: oauthState,
   });
-  return { ok: Boolean(config), state };
+  const authUrl = `${webConfig.authUri}?${authParams.toString()}`;
+  const callbackUrlStr = await launchOAuthWebFlow(authUrl);
+  const callbackUrl = new URL(callbackUrlStr);
+  const returnedError = callbackUrl.searchParams.get('error');
+  if (returnedError) {
+    throw new Error(`Google sign-in denied: ${returnedError}`);
+  }
+  const returnedState = callbackUrl.searchParams.get('state');
+  if (returnedState !== oauthState) {
+    throw new Error('OAuth state mismatch.');
+  }
+  const code = callbackUrl.searchParams.get('code');
+  if (!code) {
+    throw new Error('Authorization code missing.');
+  }
+
+  const tokenEndpoint = webConfig.tokenProxyUrl || webConfig.tokenUri;
+  const tokenBody = new URLSearchParams({
+    code,
+    client_id: webConfig.clientId,
+    redirect_uri: redirectUri,
+    code_verifier: verifier,
+    grant_type: 'authorization_code',
+  });
+  if (!webConfig.tokenProxyUrl && webConfig.clientSecret) {
+    tokenBody.set('client_secret', webConfig.clientSecret);
+  }
+
+  const tokenRes = await fetch(tokenEndpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: tokenBody.toString(),
+  });
+  if (!tokenRes.ok) {
+    const errInfo = await parseGoogleJsonError(tokenRes, 'Failed to exchange OAuth code');
+    throw new Error(errInfo.message);
+  }
+  const tokenJson = await tokenRes.json();
+  const expiresIn = typeof tokenJson.expires_in === 'number' ? tokenJson.expires_in : 3600;
+  await writeStoredOAuthTokens({
+    authMode: 'web_auth_flow',
+    accessToken: String(tokenJson.access_token || ''),
+    refreshToken: String(tokenJson.refresh_token || ''),
+    expiresAt: Date.now() + expiresIn * 1000,
+    tokenType: String(tokenJson.token_type || 'Bearer'),
+    scope: String(tokenJson.scope || ''),
+  });
+
+  const account = await fetchGoogleAccountProfile(webConfig);
+  await updateDriveUiState((prev) => ({
+    ...prev,
+    connected: true,
+    account,
+    status: 'syncing',
+    lastError: '',
+    configAvailable: true,
+    configSource: webConfig.source,
+    proxyConfigured: Boolean(webConfig.tokenProxyUrl),
+    redirectUri,
+  }));
 }
 
 async function handleDriveConnect() {
-  const config = await loadOAuthClientConfig();
-  const redirectUri = resolveOAuthRedirectUri(config);
-  if (!config || !redirectUri) {
+  const resolution = await loadOAuthConfigResolution();
+  const redirectUri = resolveOAuthRedirectUri(resolution.config);
+  if (!resolution.config || (!resolution.manifestAuth && !redirectUri)) {
     const state = await updateDriveUiState({
       connected: false,
-      configAvailable: Boolean(config),
+      configAvailable: Boolean(resolution.config),
+      configSource: resolution.source,
+      proxyConfigured: resolution.proxyConfigured,
       redirectUri,
       status: 'error',
-      lastError: 'OAuth secret/secret.json not configured.',
+      lastError: 'OAuth configuration not found. Add secret/secret.json or configure OAuth in Settings.',
     });
     return { ok: false, error: state.lastError, state };
   }
 
   await updateDriveUiState({
     configAvailable: true,
+    configSource: resolution.source,
+    proxyConfigured: resolution.proxyConfigured,
     redirectUri,
     status: 'syncing',
     lastError: '',
   });
 
   try {
-    const { verifier, challenge } = await createPkcePair();
-    const oauthState = randomBase64Url(24);
-    const authParams = new URLSearchParams({
-      client_id: config.clientId,
-      redirect_uri: redirectUri,
-      response_type: 'code',
-      scope: GOOGLE_DRIVE_SCOPES.join(' '),
-      access_type: 'offline',
-      prompt: 'consent select_account',
-      code_challenge: challenge,
-      code_challenge_method: 'S256',
-      state: oauthState,
-    });
-    const authUrl = `${config.authUri}?${authParams.toString()}`;
-    const callbackUrlStr = await launchOAuthWebFlow(authUrl);
-    const callbackUrl = new URL(callbackUrlStr);
-    const returnedError = callbackUrl.searchParams.get('error');
-    if (returnedError) {
-      throw new Error(`Google sign-in denied: ${returnedError}`);
-    }
-    const returnedState = callbackUrl.searchParams.get('state');
-    if (returnedState !== oauthState) {
-      throw new Error('OAuth state mismatch.');
-    }
-    const code = callbackUrl.searchParams.get('code');
-    if (!code) {
-      throw new Error('Authorization code missing.');
+    const tryManifestFirst = Boolean(
+      resolution.manifestAuth &&
+        (!resolution.webFlowConfig || resolution.webFlowConfig.source !== 'custom') &&
+        canUseChromeExtensionAuth(),
+    );
+
+    if (tryManifestFirst) {
+      try {
+        const chromeToken = await getChromeExtensionAuthToken(true, resolution.manifestAuth.scopes);
+        await writeStoredOAuthTokens({
+          authMode: 'chrome_identity',
+          accessToken: chromeToken,
+          refreshToken: '',
+          expiresAt: Date.now() + 45 * 60_000,
+          tokenType: 'Bearer',
+          scope: resolution.manifestAuth.scopes.join(' '),
+        });
+        const account = await fetchGoogleAccountProfile(resolution.manifestAuth);
+        await updateDriveUiState((prev) => ({
+          ...prev,
+          connected: true,
+          account,
+          status: 'syncing',
+          lastError: '',
+          configAvailable: true,
+          configSource: 'manifest',
+          proxyConfigured: false,
+          redirectUri,
+        }));
+        return runSerializedDriveSync('merge');
+      } catch (chromeErr) {
+        if (!resolution.webFlowConfig || !redirectUri) {
+          throw chromeErr;
+        }
+      }
     }
 
-    const tokenBody = new URLSearchParams({
-      code,
-      client_id: config.clientId,
-      redirect_uri: redirectUri,
-      code_verifier: verifier,
-      grant_type: 'authorization_code',
-    });
-    if (config.clientSecret) {
-      tokenBody.set('client_secret', config.clientSecret);
+    if (!resolution.webFlowConfig || !redirectUri) {
+      throw new Error('Browser does not support Chrome identity auth and no web OAuth fallback is configured.');
     }
 
-    const tokenRes = await fetch(config.tokenUri, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: tokenBody.toString(),
-    });
-    if (!tokenRes.ok) {
-      const errInfo = await parseGoogleJsonError(tokenRes, 'Failed to exchange OAuth code');
-      throw new Error(errInfo.message);
-    }
-    const tokenJson = await tokenRes.json();
-    const expiresIn = typeof tokenJson.expires_in === 'number' ? tokenJson.expires_in : 3600;
-    await writeStoredOAuthTokens({
-      accessToken: String(tokenJson.access_token || ''),
-      refreshToken: String(tokenJson.refresh_token || ''),
-      expiresAt: Date.now() + expiresIn * 1000,
-      tokenType: String(tokenJson.token_type || 'Bearer'),
-      scope: String(tokenJson.scope || ''),
-    });
-
-    const account = await fetchGoogleAccountProfile(config);
-    await updateDriveUiState((prev) => ({
-      ...prev,
-      connected: true,
-      account,
-      status: 'syncing',
-      lastError: '',
-      configAvailable: true,
-      redirectUri,
-    }));
-
+    await connectWithWebAuthFlow(resolution.webFlowConfig, redirectUri);
     return runSerializedDriveSync('merge');
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Google Drive connection failed';
@@ -1609,6 +1918,8 @@ async function handleDriveConnect() {
       status: prev.connected ? 'error' : 'idle',
       lastError: prev.connected ? message : '',
       configAvailable: true,
+      configSource: resolution.source,
+      proxyConfigured: resolution.proxyConfigured,
       redirectUri,
     }));
     return { ok: false, error: message, state: nextState };
@@ -1621,6 +1932,9 @@ async function handleDriveDisconnect() {
     autoSyncDebounceTimer = null;
   }
   const tokens = await readStoredOAuthTokens();
+  if (tokens && tokens.authMode === 'chrome_identity' && tokens.accessToken) {
+    await removeCachedChromeAuthToken(tokens.accessToken);
+  }
   const revokeToken =
     (tokens && (tokens.refreshToken || tokens.accessToken)) || '';
   if (revokeToken) {
@@ -1634,7 +1948,7 @@ async function handleDriveDisconnect() {
     }
   }
   await removeSyncStorageKeys([GDRIVE_TOKENS_STORAGE_KEY]);
-  const config = await loadOAuthClientConfig();
+  const resolution = await loadOAuthConfigResolution();
   const nextState = await updateDriveUiState((prev) => ({
     version: 1,
     connected: false,
@@ -1645,8 +1959,10 @@ async function handleDriveDisconnect() {
     lastError: '',
     remoteFileId: null,
     notesCount: 0,
-    configAvailable: Boolean(config),
-    redirectUri: resolveOAuthRedirectUri(config),
+    configAvailable: Boolean(resolution.config),
+    configSource: resolution.source,
+    proxyConfigured: resolution.proxyConfigured,
+    redirectUri: resolveOAuthRedirectUri(resolution.config),
   }));
   return { ok: true, state: nextState };
 }
@@ -1657,20 +1973,29 @@ async function handleDriveSetAutoSync(autoSync) {
 }
 
 async function handleDriveDeleteRemote() {
-  const config = await loadOAuthClientConfig();
-  if (!config) {
-    const state = await updateDriveUiState({ configAvailable: false });
-    return { ok: false, error: 'OAuth secret/secret.json not found.', state };
+  const resolution = await loadOAuthConfigResolution();
+  if (!resolution.config) {
+    const state = await updateDriveUiState({
+      configAvailable: false,
+      configSource: 'none',
+      proxyConfigured: false,
+    });
+    return { ok: false, error: 'OAuth configuration not found.', state };
   }
+  const tokens = await readStoredOAuthTokens();
+  const activeConfig =
+    tokens && tokens.authMode === 'chrome_identity' && resolution.manifestAuth
+      ? resolution.manifestAuth
+      : resolution.webFlowConfig || resolution.config;
   await updateDriveUiState({ status: 'syncing', lastError: '' });
   try {
-    const files = await findRemoteDriveFiles(config);
+    const files = await findRemoteDriveFiles(activeConfig);
     for (const file of files) {
       if (!file || typeof file.id !== 'string') continue;
       const res = await driveAuthorizedFetch(
         `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(file.id)}`,
         { method: 'DELETE' },
-        config,
+        activeConfig,
       );
       if (!res.ok && res.status !== 404) {
         const errInfo = await parseGoogleJsonError(res, 'Failed to delete Google Drive backup');
@@ -1976,6 +2301,24 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       .then((res) => sendResponse(res))
       .catch((err) =>
         sendResponse({ ok: false, error: err instanceof Error ? err.message : 'Check failed' }),
+      );
+    return true;
+  }
+
+  if (message.type === 'CZW_GDRIVE_SET_CUSTOM_CONFIG') {
+    handleDriveSetCustomConfig(message.config, message.tokenProxyUrl)
+      .then((res) => sendResponse(res))
+      .catch((err) =>
+        sendResponse({ ok: false, error: err instanceof Error ? err.message : 'Config save failed' }),
+      );
+    return true;
+  }
+
+  if (message.type === 'CZW_GDRIVE_CLEAR_CUSTOM_CONFIG') {
+    handleDriveClearCustomConfig()
+      .then((res) => sendResponse(res))
+      .catch((err) =>
+        sendResponse({ ok: false, error: err instanceof Error ? err.message : 'Config clear failed' }),
       );
     return true;
   }

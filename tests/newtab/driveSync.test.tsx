@@ -1,7 +1,8 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { DEFAULT_SETTINGS } from '../../src/core/storage';
 import { DEFAULT_QUICK_LINKS } from '../../src/newtab/quickLinks';
+import { SettingsDrawer } from '../../src/newtab/settings/SettingsDrawer';
 import {
   createDefaultGoogleDriveUiState,
   mergeDriveSyncPayloads,
@@ -71,6 +72,22 @@ describe('Google Drive Sync helpers, UI footer placement, and background OAuth/D
       clientId: 'installed-id',
       redirectUris: ['https://ext.chromiumapp.org/'],
     });
+    expect(
+      parseGoogleOAuthClientConfig({
+        client_id: 'public-client-only',
+        token_proxy_url: 'https://oauth-broker.example.workers.dev/token',
+      }),
+    ).toMatchObject({
+      clientId: 'public-client-only',
+      clientSecret: '',
+      tokenProxyUrl: 'https://oauth-broker.example.workers.dev/token',
+    });
+    expect(
+      parseGoogleOAuthClientConfig({
+        client_id: 'public-client-insecure-proxy',
+        token_proxy_url: 'http://insecure.example.com/token',
+      })?.tokenProxyUrl,
+    ).toBeUndefined();
     expect(parseGoogleOAuthClientConfig({})).toBeNull();
   });
 
@@ -541,5 +558,328 @@ describe('Google Drive Sync helpers, UI footer placement, and background OAuth/D
     expect(disconnectRes.state?.connected).toBe(false);
     expect(store.czw_gdrive_tokens_v1).toBeUndefined();
     expect(uncheckedError).toBeUndefined();
+  });
+
+  it('allows configuring OAuth JSON + proxy URL in Settings when secret.json is missing', async () => {
+    const onSaveDriveConfig = vi.fn().mockResolvedValue({ ok: true });
+    const onClearDriveConfig = vi.fn().mockResolvedValue({ ok: true });
+    const writeTextMock = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: writeTextMock },
+    });
+
+    const { rerender } = render(
+      <SettingsDrawer
+        open={true}
+        initialTab="gamesBackup"
+        settings={DEFAULT_SETTINGS}
+        links={DEFAULT_QUICK_LINKS}
+        onUpdateSettings={() => {}}
+        onImportBackup={() => {}}
+        driveState={{
+          ...createDefaultGoogleDriveUiState(),
+          configAvailable: false,
+          configSource: 'none',
+          redirectUri: 'https://fork-ext-id.chromiumapp.org/',
+        }}
+        onConnectDrive={() => {}}
+        onSaveDriveConfig={onSaveDriveConfig}
+        onClearDriveConfig={onClearDriveConfig}
+        onClose={() => {}}
+      />,
+    );
+
+    expect(screen.getByText('https://fork-ext-id.chromiumapp.org/')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
+    expect(writeTextMock).toHaveBeenCalledWith('https://fork-ext-id.chromiumapp.org/');
+
+    fireEvent.change(screen.getByLabelText(/Or paste secret\.json/i), {
+      target: { value: 'public-fork-client-id' },
+    });
+    fireEvent.change(screen.getByLabelText(/Token proxy URL/i), {
+      target: { value: 'https://oauth.example.workers.dev/token' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save OAuth config' }));
+
+    await waitFor(() => {
+      expect(onSaveDriveConfig).toHaveBeenCalledWith(
+        { client_id: 'public-fork-client-id' },
+        'https://oauth.example.workers.dev/token',
+      );
+    });
+
+    rerender(
+      <SettingsDrawer
+        open={true}
+        initialTab="gamesBackup"
+        settings={DEFAULT_SETTINGS}
+        links={DEFAULT_QUICK_LINKS}
+        onUpdateSettings={() => {}}
+        onImportBackup={() => {}}
+        driveState={{
+          ...createDefaultGoogleDriveUiState(),
+          configAvailable: true,
+          configSource: 'custom',
+          proxyConfigured: true,
+          redirectUri: 'https://fork-ext-id.chromiumapp.org/',
+        }}
+        onConnectDrive={() => {}}
+        onSaveDriveConfig={onSaveDriveConfig}
+        onClearDriveConfig={onClearDriveConfig}
+        onClose={() => {}}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /Configure OAuth/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Clear custom config' }));
+    await waitFor(() => {
+      expect(onClearDriveConfig).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('supports custom token proxy without client_secret, manifest.oauth2 Chrome getAuthToken, and hybrid Edge/Brave fallback', async () => {
+    const fsMod = (await import('node:fs' as string)) as {
+      readFileSync: (path: string, encoding: 'utf8') => string;
+    };
+    const vmMod = (await import('node:vm' as string)) as {
+      runInNewContext: (code: string, ctx: Record<string, unknown>) => unknown;
+    };
+    const bgCode = fsMod.readFileSync('public/background.js', 'utf8');
+
+    const proxyBodies: string[] = [];
+    const removedChromeTokens: string[] = [];
+    let manifestOauth2: { client_id: string; scopes: string[] } | undefined;
+    let shouldGetAuthTokenFail = false;
+    let chromeAuthCounter = 0;
+    const store: Record<string, unknown> = {};
+    let onMessageHandler:
+      | ((msg: unknown, sender: unknown, sendResponse: (res: unknown) => void) => boolean | void)
+      | undefined;
+
+    const chromeMock = {
+      runtime: {
+        id: 'store-ext-id',
+        lastError: undefined as { message: string } | undefined,
+        getURL: (p: string) => `chrome-extension://store-ext-id/${p}`,
+        getManifest: () => ({
+          manifest_version: 3,
+          ...(manifestOauth2 ? { oauth2: manifestOauth2 } : {}),
+        }),
+        onInstalled: { addListener: () => {} },
+        onStartup: { addListener: () => {} },
+        onMessage: {
+          addListener: (
+            fn: (msg: unknown, sender: unknown, sendResponse: (res: unknown) => void) => boolean | void,
+          ) => {
+            onMessageHandler = fn;
+          },
+        },
+      },
+      extension: { inIncognitoContext: false },
+      identity: {
+        getRedirectURL: () => 'https://store-ext-id.chromiumapp.org/',
+        getAuthToken: (
+          _opts: { interactive?: boolean },
+          cb: (res?: string | { token?: string }) => void,
+        ) => {
+          if (shouldGetAuthTokenFail) {
+            chromeMock.runtime.lastError = { message: 'Unsupported on Edge/Brave' };
+            cb(undefined);
+            return;
+          }
+          chromeMock.runtime.lastError = undefined;
+          chromeAuthCounter += 1;
+          cb({ token: `chrome_token_${chromeAuthCounter}` });
+        },
+        removeCachedAuthToken: (details: { token: string }, cb?: () => void) => {
+          removedChromeTokens.push(details.token);
+          chromeMock.runtime.lastError = undefined;
+          cb?.();
+        },
+        launchWebAuthFlow: (opts: { url: string }, cb: (redirectUrl?: string) => void) => {
+          const state = new URL(opts.url).searchParams.get('state') || '';
+          chromeMock.runtime.lastError = undefined;
+          cb(`https://store-ext-id.chromiumapp.org/?code=proxy_code_1&state=${encodeURIComponent(state)}`);
+        },
+      },
+      storage: {
+        local: {
+          get: (keys: string[] | string, cb?: (items: Record<string, unknown>) => void) => {
+            const out: Record<string, unknown> = {};
+            for (const k of Array.isArray(keys) ? keys : [keys]) {
+              if (k in store) out[k] = store[k];
+            }
+            if (cb) {
+              chromeMock.runtime.lastError = undefined;
+              cb(out);
+              return;
+            }
+            return Promise.resolve(out);
+          },
+          set: (map: Record<string, unknown>, cb?: () => void) => {
+            Object.assign(store, map);
+            if (cb) {
+              chromeMock.runtime.lastError = undefined;
+              cb();
+              return;
+            }
+            return Promise.resolve();
+          },
+          remove: (keys: string[] | string, cb?: () => void) => {
+            for (const k of Array.isArray(keys) ? keys : [keys]) delete store[k];
+            if (cb) {
+              chromeMock.runtime.lastError = undefined;
+              cb();
+            }
+          },
+        },
+        onChanged: { addListener: () => {} },
+      },
+      contextMenus: {
+        removeAll: (cb?: () => void) => cb?.(),
+        create: (_p: unknown, cb?: () => void) => cb?.(),
+        onClicked: { addListener: () => {} },
+      },
+      tabs: { create: () => {} },
+      commands: { onCommand: { addListener: () => {} } },
+    };
+
+    const mockResponse = (status: number, body: unknown) =>
+      ({
+        ok: status >= 200 && status < 300,
+        status,
+        headers: { get: () => 'application/json' },
+        json: async () => body,
+      }) as unknown as Response;
+
+    let remoteFileBody: Record<string, unknown> | null = null;
+    let force401Once = false;
+
+    const mockFetch = async (input: string, init?: { body?: string }) => {
+      if (input.endsWith('/secret/secret.json')) {
+        return mockResponse(404, {});
+      }
+      if (input === 'https://oauth.example.workers.dev/token') {
+        proxyBodies.push(String(init?.body || ''));
+        return mockResponse(200, {
+          access_token: `proxied_access_${proxyBodies.length}`,
+          refresh_token: 'proxied_refresh_1',
+          expires_in: 3600,
+          token_type: 'Bearer',
+        });
+      }
+      if (input.includes('/oauth2/v2/userinfo')) {
+        return mockResponse(200, { email: 'storeuser@example.com', name: 'Store User' });
+      }
+      if (input.includes('/drive/v3/files?spaces=appDataFolder')) {
+        if (force401Once) {
+          force401Once = false;
+          return mockResponse(401, { error: { message: 'Token expired' } });
+        }
+        return mockResponse(200, { files: remoteFileBody ? [{ id: 'f1' }] : [] });
+      }
+      if (input.includes('/drive/v3/files/f1?alt=media')) {
+        return mockResponse(200, remoteFileBody || {});
+      }
+      if (input.includes('/upload/drive/v3/files')) {
+        const parts = String(init?.body || '').split('\r\n\r\n');
+        remoteFileBody = JSON.parse(parts[2].split('\r\n--')[0]) as Record<string, unknown>;
+        return mockResponse(200, { id: 'f1' });
+      }
+      if (input.includes('oauth2.googleapis.com/revoke')) {
+        return mockResponse(200, {});
+      }
+      throw new Error(`Unexpected fetch URL: ${input}`);
+    };
+
+    vmMod.runInNewContext(bgCode, {
+      chrome: chromeMock,
+      fetch: mockFetch,
+      crypto: globalThis.crypto,
+      TextEncoder,
+      TextDecoder,
+      URL,
+      URLSearchParams,
+      Response,
+      Set,
+      Map,
+      Promise,
+      console,
+      setTimeout,
+      clearTimeout,
+      atob: globalThis.atob,
+      btoa: globalThis.btoa,
+    });
+
+    const sendWorker = (msg: Record<string, unknown>) =>
+      new Promise<{ ok: boolean; state?: Record<string, unknown>; error?: string }>((resolve) => {
+        onMessageHandler?.(msg, {}, (res) =>
+          resolve(res as { ok: boolean; state?: Record<string, unknown>; error?: string }),
+        );
+      });
+
+    // 1. Neither secret.json nor custom config nor manifest.oauth2 -> configAvailable false
+    const checkNone = await sendWorker({ type: 'CZW_GDRIVE_CHECK_CONFIG' });
+    expect(checkNone.ok).toBe(false);
+    expect(checkNone.state?.configSource).toBe('none');
+    expect(checkNone.state?.redirectUri).toBe('https://store-ext-id.chromiumapp.org/');
+
+    // 2. Save custom config with token_proxy_url (no client_secret!) -> connects via proxy cleanly
+    const saved = await sendWorker({
+      type: 'CZW_GDRIVE_SET_CUSTOM_CONFIG',
+      config: { client_id: 'public-client.apps.googleusercontent.com' },
+      tokenProxyUrl: 'https://oauth.example.workers.dev/token',
+    });
+    expect(saved.ok).toBe(true);
+    expect(saved.state?.configSource).toBe('custom');
+    expect(saved.state?.proxyConfigured).toBe(true);
+
+    const proxyConnect = await sendWorker({ type: 'CZW_GDRIVE_CONNECT' });
+    expect(proxyConnect.ok).toBe(true);
+    expect(proxyBodies.length).toBe(1);
+    expect(proxyBodies[0]).not.toContain('client_secret');
+    expect(proxyBodies[0]).toContain('client_id=public-client.apps.googleusercontent.com');
+
+    force401Once = true;
+    const proxyResync = await sendWorker({ type: 'CZW_GDRIVE_SYNC_NOW', mode: 'merge' });
+    expect(proxyResync.ok).toBe(true);
+    expect(proxyBodies.length).toBe(2);
+    expect(proxyBodies[1]).toContain('grant_type=refresh_token');
+    expect(proxyBodies[1]).not.toContain('client_secret');
+
+    await sendWorker({ type: 'CZW_GDRIVE_DISCONNECT' });
+
+    // 3. Clear custom config, enable manifest.oauth2 -> native Chrome getAuthToken without secret.json
+    manifestOauth2 = {
+      client_id: 'cws-client.apps.googleusercontent.com',
+      scopes: ['https://www.googleapis.com/auth/drive.appdata'],
+    };
+    const cleared = await sendWorker({ type: 'CZW_GDRIVE_CLEAR_CUSTOM_CONFIG' });
+    expect(cleared.ok).toBe(true);
+    expect(cleared.state?.configSource).toBe('manifest');
+
+    const chromeConnect = await sendWorker({ type: 'CZW_GDRIVE_CONNECT' });
+    expect(chromeConnect.ok).toBe(true);
+    expect(chromeConnect.state?.configSource).toBe('manifest');
+    expect(chromeAuthCounter).toBe(1);
+
+    force401Once = true;
+    const chromeResync = await sendWorker({ type: 'CZW_GDRIVE_SYNC_NOW', mode: 'merge' });
+    expect(chromeResync.ok).toBe(true);
+    expect(removedChromeTokens).toContain('chrome_token_1');
+    expect(chromeAuthCounter).toBe(2);
+
+    await sendWorker({ type: 'CZW_GDRIVE_DISCONNECT' });
+
+    // 4. Hybrid fallback: when getAuthToken fails (Edge/Brave), fallback to launchWebAuthFlow if custom/file config exists
+    await sendWorker({
+      type: 'CZW_GDRIVE_SET_CUSTOM_CONFIG',
+      config: { client_id: 'hybrid-client', token_proxy_url: 'https://oauth.example.workers.dev/token' },
+    });
+    shouldGetAuthTokenFail = true;
+    const hybridConnect = await sendWorker({ type: 'CZW_GDRIVE_CONNECT' });
+    expect(hybridConnect.ok).toBe(true);
+    expect(proxyBodies.length).toBe(3);
   });
 });

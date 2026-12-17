@@ -63,12 +63,14 @@ import {
 import { useNotesController } from './newtab/widgets/useNotesController';
 import {
   checkGoogleDriveConfig,
+  clearCustomGoogleOAuthConfig,
   connectGoogleDrive,
   createDefaultGoogleDriveUiState,
   deleteGoogleDriveBackup,
   disconnectGoogleDrive,
   hasExtensionDriveBridge,
   loadGoogleDriveUiState,
+  saveCustomGoogleOAuthConfig,
   setGoogleDriveAutoSync,
   subscribeGoogleDriveUiState,
   syncGoogleDriveNow,
@@ -503,6 +505,21 @@ export function App() {
     applyDriveResult(await deleteGoogleDriveBackup());
   }, [applyDriveResult]);
 
+  const handleSaveDriveConfig = useCallback(
+    async (rawConfig: unknown, proxyUrl?: string) => {
+      const res = await saveCustomGoogleOAuthConfig(rawConfig, proxyUrl);
+      applyDriveResult(res);
+      return res;
+    },
+    [applyDriveResult],
+  );
+
+  const handleClearDriveConfig = useCallback(async () => {
+    const res = await clearCustomGoogleOAuthConfig();
+    applyDriveResult(res);
+    return res;
+  }, [applyDriveResult]);
+
   const LazyGameComponent = useMemo(
     () => (activeGame ? lazy(activeGame.loadComponent) : null),
     [activeGame],
@@ -928,6 +945,8 @@ export function App() {
         onSyncDriveNow={(mode) => void handleSyncDriveNow(mode)}
         onSetDriveAutoSync={(auto) => void handleSetDriveAutoSync(auto)}
         onDeleteDriveBackup={() => void handleDeleteDriveBackup()}
+        onSaveDriveConfig={handleSaveDriveConfig}
+        onClearDriveConfig={handleClearDriveConfig}
         onClose={() => setSettingsOpen(false)}
       />
 

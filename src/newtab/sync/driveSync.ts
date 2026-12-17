@@ -20,6 +20,7 @@ import {
 import type { StickyNote } from '../widgets/notesStore';
 
 export const GDRIVE_STATE_STORAGE_KEY = 'czw_gdrive_state_v1';
+export const GDRIVE_CUSTOM_CONFIG_STORAGE_KEY = 'czw_gdrive_custom_config_v1';
 export const NOTES_TOMBSTONES_STORAGE_KEY = 'czw_notes_tombstones_v1';
 export const SYNC_META_STORAGE_KEY = 'czw_sync_meta_v1';
 export const GOOGLE_DRIVE_SYNC_FILENAME = 'czwelcome-sync-v1.json';
@@ -36,12 +37,14 @@ const MAX_TOMBSTONES = 500;
 
 export type DriveSyncMode = 'merge' | 'push' | 'pull';
 export type GoogleDriveSyncStatus = 'idle' | 'syncing' | 'synced' | 'error';
+export type DriveConfigSource = 'file' | 'custom' | 'manifest' | 'none';
 
 export interface GoogleOAuthClientConfig {
   clientId: string;
   clientSecret: string;
   authUri: string;
   tokenUri: string;
+  tokenProxyUrl?: string;
   redirectUris: string[];
   projectId?: string;
 }
@@ -64,6 +67,8 @@ export interface GoogleDriveUiState {
   remoteFileId?: string | null;
   notesCount?: number;
   configAvailable?: boolean;
+  configSource?: DriveConfigSource;
+  proxyConfigured?: boolean;
   redirectUri?: string;
 }
 
@@ -133,30 +138,57 @@ export function isSafeAvatarSrc(raw: unknown): raw is string {
 export function parseGoogleOAuthClientConfig(raw: unknown): GoogleOAuthClientConfig | null {
   if (!isObject(raw)) return null;
   const section = isObject(raw.web) ? raw.web : isObject(raw.installed) ? raw.installed : raw;
-  const clientId = typeof section.client_id === 'string' ? section.client_id.trim() : '';
+  const rawClientId =
+    typeof section.client_id === 'string'
+      ? section.client_id
+      : typeof section.clientId === 'string'
+        ? section.clientId
+        : '';
+  const clientId = rawClientId.trim();
   if (!clientId) return null;
 
-  const clientSecret =
-    typeof section.client_secret === 'string' ? section.client_secret.trim() : '';
+  const rawSecret =
+    typeof section.client_secret === 'string'
+      ? section.client_secret
+      : typeof section.clientSecret === 'string'
+        ? section.clientSecret
+        : '';
+  const clientSecret = rawSecret.trim();
   const authUri = isSafeHttpsUrl(section.auth_uri)
     ? section.auth_uri.trim()
-    : 'https://accounts.google.com/o/oauth2/auth';
+    : isSafeHttpsUrl(section.authUri)
+      ? section.authUri.trim()
+      : 'https://accounts.google.com/o/oauth2/v2/auth';
   const tokenUri = isSafeHttpsUrl(section.token_uri)
     ? section.token_uri.trim()
-    : 'https://oauth2.googleapis.com/token';
-  const redirectUris = Array.isArray(section.redirect_uris)
-    ? section.redirect_uris.filter((u): u is string => isSafeHttpsUrl(u)).map((u) => u.trim())
-    : [];
-  const projectId =
-    typeof section.project_id === 'string' && section.project_id.trim()
-      ? section.project_id.trim()
-      : undefined;
+    : isSafeHttpsUrl(section.tokenUri)
+      ? section.tokenUri.trim()
+      : 'https://oauth2.googleapis.com/token';
+  const rawProxy =
+    section.token_proxy_url ?? section.tokenProxyUrl ?? section.proxy_url ?? raw.token_proxy_url ?? raw.tokenProxyUrl;
+  const tokenProxyUrl = isSafeHttpsUrl(rawProxy) ? rawProxy.trim() : undefined;
+  const rawRedirects = Array.isArray(section.redirect_uris)
+    ? section.redirect_uris
+    : Array.isArray(section.redirectUris)
+      ? section.redirectUris
+      : [];
+  const redirectUris = rawRedirects
+    .filter((u): u is string => isSafeHttpsUrl(u))
+    .map((u) => u.trim());
+  const rawProjectId =
+    typeof section.project_id === 'string'
+      ? section.project_id
+      : typeof section.projectId === 'string'
+        ? section.projectId
+        : '';
+  const projectId = rawProjectId.trim() ? rawProjectId.trim() : undefined;
 
   return {
     clientId,
     clientSecret,
     authUri,
     tokenUri,
+    ...(tokenProxyUrl ? { tokenProxyUrl } : {}),
     redirectUris,
     projectId,
   };
@@ -624,6 +656,24 @@ export async function deleteGoogleDriveBackup(): Promise<DriveActionResult> {
 
 export async function checkGoogleDriveConfig(): Promise<DriveActionResult> {
   return sendDriveWorkerMessage({ type: 'CZW_GDRIVE_CHECK_CONFIG' }, 5000);
+}
+
+export async function saveCustomGoogleOAuthConfig(
+  rawConfig: unknown,
+  proxyUrl?: string,
+): Promise<DriveActionResult> {
+  return sendDriveWorkerMessage(
+    {
+      type: 'CZW_GDRIVE_SET_CUSTOM_CONFIG',
+      config: rawConfig,
+      ...(proxyUrl !== undefined ? { tokenProxyUrl: proxyUrl } : {}),
+    },
+    10_000,
+  );
+}
+
+export async function clearCustomGoogleOAuthConfig(): Promise<DriveActionResult> {
+  return sendDriveWorkerMessage({ type: 'CZW_GDRIVE_CLEAR_CUSTOM_CONFIG' }, 10_000);
 }
 
 export { SETTINGS_STORAGE_KEY };
