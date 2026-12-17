@@ -40,7 +40,13 @@ describe('Focus widgets and Quotes URL/Custom Engine', () => {
     expect(resolveQuotesEndpointUrl('https://github.com/cyberzilla/QuranicQuotes', 'ar')).toBe(
       'https://raw.githubusercontent.com/cyberzilla/QuranicQuotes/main/ar-quotes.json',
     );
-    expect(getEffectiveQuotesUrl(DEFAULT_SETTINGS.quotes, 'ar')).toBe(
+    expect(getEffectiveQuotesUrl({ remoteUrl: '' }, 'ar')).toBe(
+      'https://raw.githubusercontent.com/cyberzilla/QuranicQuotes/main/ar-quotes.json',
+    );
+    expect(getEffectiveQuotesUrl({ remoteUrl: 'https://raw.githubusercontent.com/cyberzilla/QuranicQuotes/main/id-quotes.json' }, 'id')).toBe(
+      'https://raw.githubusercontent.com/cyberzilla/QuranicQuotes/main/id-quotes.json',
+    );
+    expect(getEffectiveQuotesUrl({ remoteUrl: 'https://raw.githubusercontent.com/cyberzilla/QuranicQuotes/main/ar-quotes.json' }, 'id')).toBe(
       'https://raw.githubusercontent.com/cyberzilla/QuranicQuotes/main/ar-quotes.json',
     );
 

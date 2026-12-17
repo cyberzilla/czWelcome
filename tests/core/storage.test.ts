@@ -135,7 +135,9 @@ describe('storage, v2 migration, tab appearance, and i18n core', () => {
     expect(t('id', 'greeting.morning')).not.toBe(t('en', 'greeting.morning'));
     expect(t('ar', 'greeting.morning')).toMatch(/[\u0600-\u06FF]/);
     expect(DEFAULT_SETTINGS.quotes.source).toBe('url');
-    expect(DEFAULT_SETTINGS.quotes.remoteUrl).toBe('https://github.com/cyberzilla/QuranicQuotes');
+    expect(DEFAULT_SETTINGS.quotes.remoteUrl).toBe(
+      `https://raw.githubusercontent.com/cyberzilla/QuranicQuotes/main/${DEFAULT_SETTINGS.locale}-quotes.json`,
+    );
 
     for (const dict of [TRANSLATIONS.en, TRANSLATIONS.id, TRANSLATIONS.ar]) {
       for (const value of Object.values(dict)) {
@@ -159,5 +161,19 @@ describe('storage, v2 migration, tab appearance, and i18n core', () => {
     expect(loaded.themeMode).toBe('dark');
     expect(loaded.quotes.remoteUrl).toBe('');
     expect(loaded.tab.faviconUrl).toBe('');
+
+    await adapter.set(SETTINGS_STORAGE_KEY, {
+      ...DEFAULT_SETTINGS,
+      locale: 'id',
+      quotes: {
+        ...DEFAULT_SETTINGS.quotes,
+        source: 'url',
+        remoteUrl: 'https://github.com/cyberzilla/QuranicQuotes',
+      },
+    });
+    const migratedUrlSettings = await loadSettingsWithMigration(adapter);
+    expect(migratedUrlSettings.quotes.remoteUrl).toBe(
+      'https://raw.githubusercontent.com/cyberzilla/QuranicQuotes/main/id-quotes.json',
+    );
   });
 });

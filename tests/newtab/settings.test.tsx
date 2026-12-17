@@ -78,6 +78,14 @@ describe('Settings v2, Full Customizability, Expressive Motion, and Backup', () 
     fireEvent.click(screen.getByRole('button', { name: /quotes & widgets/i }));
     fireEvent.change(screen.getByLabelText(/quotes source/i), { target: { value: 'url' } });
     expect(onUpdateSettings.mock.calls.at(-1)?.[0].quotes.source).toBe('url');
+
+    // Tab 6: Games & Backup -> Switching language updates localized QuranicQuotes URL
+    fireEvent.click(screen.getByRole('button', { name: /games & backup/i }));
+    fireEvent.change(screen.getByLabelText(/language/i), { target: { value: 'ar' } });
+    expect(onUpdateSettings.mock.calls.at(-1)?.[0].locale).toBe('ar');
+    expect(onUpdateSettings.mock.calls.at(-1)?.[0].quotes.remoteUrl).toBe(
+      'https://raw.githubusercontent.com/cyberzilla/QuranicQuotes/main/ar-quotes.json',
+    );
   });
 
   it('activates search spotlight on focus, applies custom tab title, hides elements cleanly, and opens settings via S shortcut', async () => {

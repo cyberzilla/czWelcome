@@ -12,6 +12,7 @@ import {
 import { t } from '../../core/i18n';
 import { clearWallpaperBlob, saveWallpaperBlob } from '../../core/mediaDb';
 import { createStorageAdapter } from '../../core/storage';
+import { getDefaultQuotesUrlForLocale } from '../../core/types';
 import type {
   AppSettings,
   BackgroundRotation,
@@ -25,7 +26,11 @@ import type { QuickLink } from '../quickLinks';
 import { SEARCH_ENGINES } from '../searchEngines';
 import { searchCities } from '../weather/weatherService';
 import type { GeoCityResult } from '../weather/weatherService';
-import { fetchQuotesFromUrl } from '../widgets/quotesService';
+import {
+  fetchQuotesFromUrl,
+  getEffectiveQuotesUrl,
+  isQuranicQuotesUrl,
+} from '../widgets/quotesService';
 import { exportBackupJson, parseBackupJson } from './backup';
 import { applyCustomCss } from './customCss';
 
@@ -145,7 +150,7 @@ export function SettingsDrawer({
       text: loc === 'id' ? 'Memuat kutipan...' : loc === 'ar' ? 'جارٍ تحميل الاقتباسات...' : 'Loading quotes...',
     });
     const res = await fetchQuotesFromUrl(
-      settings.quotes.remoteUrl,
+      getEffectiveQuotesUrl(settings.quotes, loc),
       createStorageAdapter(),
       undefined,
       loc,
@@ -1142,15 +1147,20 @@ export function SettingsDrawer({
                 <span>{t(loc, 'settings.quotesSource')}</span>
                 <select
                   value={settings.quotes.source}
-                  onChange={(e) =>
+                  onChange={(e) => {
+                    const nextSource = e.target.value as AppSettings['quotes']['source'];
                     patch((p) => ({
                       ...p,
                       quotes: {
                         ...p.quotes,
-                        source: e.target.value as AppSettings['quotes']['source'],
+                        source: nextSource,
+                        remoteUrl:
+                          nextSource === 'url' && !p.quotes.remoteUrl.trim()
+                            ? getDefaultQuotesUrlForLocale(p.locale)
+                            : p.quotes.remoteUrl,
                       },
-                    }))
-                  }
+                    }));
+                  }}
                 >
                   <option value="curated">{t(loc, 'settings.quotesCurated')}</option>
                   <option value="custom">{t(loc, 'settings.quotesCustom')}</option>
@@ -1188,7 +1198,7 @@ export function SettingsDrawer({
                           quotes: { ...p.quotes, remoteUrl: e.target.value },
                         }))
                       }
-                      placeholder="https://github.com/cyberzilla/QuranicQuotes"
+                      placeholder={getDefaultQuotesUrlForLocale(loc)}
                     />
                   </label>
                   <button
@@ -1343,9 +1353,20 @@ export function SettingsDrawer({
                 <span>{t(loc, 'settings.language')}</span>
                 <select
                   value={settings.locale}
-                  onChange={(e) =>
-                    patch((p) => ({ ...p, locale: e.target.value as Locale }))
-                  }
+                  onChange={(e) => {
+                    const nextLocale = e.target.value as Locale;
+                    patch((p) => ({
+                      ...p,
+                      locale: nextLocale,
+                      quotes:
+                        !p.quotes.remoteUrl.trim() || isQuranicQuotesUrl(p.quotes.remoteUrl)
+                          ? {
+                              ...p.quotes,
+                              remoteUrl: getDefaultQuotesUrlForLocale(nextLocale),
+                            }
+                          : p.quotes,
+                    }));
+                  }}
                 >
                   <option value="id">Bahasa Indonesia</option>
                   <option value="en">English</option>

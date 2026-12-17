@@ -1,5 +1,5 @@
 import { isSafeHttpUrl } from '../../core/storage';
-import { DEFAULT_QUOTES_URL } from '../../core/types';
+import { getDefaultQuotesUrlForLocale } from '../../core/types';
 import type { AppSettings, Locale, StorageAdapter } from '../../core/types';
 import { getDailyQuote } from './quotes';
 
@@ -18,6 +18,34 @@ interface QuotesCache {
 
 const QURANIC_QUOTES_REPO_PATH = '/cyberzilla/QuranicQuotes';
 
+export function isQuranicQuotesUrl(rawUrl: string): boolean {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return false;
+  try {
+    const parsed = new URL(trimmed);
+    const host = parsed.hostname.toLowerCase();
+    const path = parsed.pathname.replace(/\/+$/, '');
+    if (
+      (host === 'github.com' || host === 'www.github.com') &&
+      path.toLowerCase() === QURANIC_QUOTES_REPO_PATH.toLowerCase()
+    ) {
+      return true;
+    }
+    if (host === 'cyberzilla.github.io' && path.toLowerCase() === '/quranicquotes') {
+      return true;
+    }
+    if (
+      host === 'raw.githubusercontent.com' &&
+      /^\/cyberzilla\/QuranicQuotes\/main\/(en|id|ar)-quotes\.json$/i.test(path)
+    ) {
+      return true;
+    }
+  } catch {
+    return false;
+  }
+  return false;
+}
+
 export function resolveQuotesEndpointUrl(rawUrl: string, locale: Locale): string {
   const trimmed = rawUrl.trim();
   if (!trimmed) return '';
@@ -29,17 +57,10 @@ export function resolveQuotesEndpointUrl(rawUrl: string, locale: Locale): string
       (host === 'github.com' || host === 'www.github.com') &&
       path.toLowerCase() === QURANIC_QUOTES_REPO_PATH.toLowerCase()
     ) {
-      return `https://raw.githubusercontent.com/cyberzilla/QuranicQuotes/main/${locale}-quotes.json`;
+      return getDefaultQuotesUrlForLocale(locale);
     }
     if (host === 'cyberzilla.github.io' && path.toLowerCase() === '/quranicquotes') {
-      return `https://raw.githubusercontent.com/cyberzilla/QuranicQuotes/main/${locale}-quotes.json`;
-    }
-    // Also swap localized filename automatically when pointing directly at QuranicQuotes main files
-    if (
-      host === 'raw.githubusercontent.com' &&
-      /^\/cyberzilla\/QuranicQuotes\/main\/(en|id|ar)-quotes\.json$/i.test(path)
-    ) {
-      return `https://raw.githubusercontent.com/cyberzilla/QuranicQuotes/main/${locale}-quotes.json`;
+      return getDefaultQuotesUrlForLocale(locale);
     }
   } catch {
     return trimmed;
@@ -51,8 +72,9 @@ export function getEffectiveQuotesUrl(
   quotesSettings: Pick<AppSettings['quotes'], 'remoteUrl'>,
   locale: Locale,
 ): string {
-  const candidate = quotesSettings.remoteUrl.trim() || DEFAULT_QUOTES_URL;
-  return resolveQuotesEndpointUrl(candidate, locale);
+  const raw = quotesSettings.remoteUrl.trim();
+  if (!raw) return getDefaultQuotesUrlForLocale(locale);
+  return resolveQuotesEndpointUrl(raw, locale);
 }
 
 function splitCsvLine(line: string): string[] {

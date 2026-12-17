@@ -1,11 +1,13 @@
 import { detectDefaultLocale } from './i18n';
 import { resolveFaviconHref } from '../newtab/tabAppearance';
-import { DEFAULT_QUOTES_URL } from './types';
+import { getDefaultQuotesUrlForLocale } from './types';
 import type { AppSettings, ChromeStorageArea, StorageAdapter } from './types';
 
 export const SETTINGS_STORAGE_KEY = 'czw_settings_v2';
 export const LEGACY_SETTINGS_KEY_V1 = 'czw_settings_v1';
 export const PAINT_SNAPSHOT_KEY = 'czw_paint_v1';
+
+const INITIAL_LOCALE = detectDefaultLocale();
 
 export const PRESET_GRADIENTS: Record<string, string> = {
   'dawn-mist': 'linear-gradient(145deg, #2b3248 0%, #6d597a 52%, #e59866 100%)',
@@ -18,7 +20,7 @@ export const PRESET_GRADIENTS: Record<string, string> = {
 
 export const DEFAULT_SETTINGS: AppSettings = {
   version: 2,
-  locale: detectDefaultLocale(),
+  locale: INITIAL_LOCALE,
   themeMode: 'auto',
   tab: {
     title: 'New Tab · czWelcome',
@@ -97,7 +99,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     enabled: true,
     source: 'url',
     customQuotesText: '',
-    remoteUrl: DEFAULT_QUOTES_URL,
+    remoteUrl: getDefaultQuotesUrlForLocale(INITIAL_LOCALE),
     rotation: 'day',
     showAuthor: true,
   },
@@ -500,7 +502,13 @@ export async function loadSettingsWithMigration(storage: StorageAdapter): Promis
   const v2Raw = await storage.get<unknown>(SETTINGS_STORAGE_KEY, undefined);
   if (isValidSettings(v2Raw)) {
     const cleanFavUrl = isSafeHttpUrl(v2Raw.tab.faviconUrl) ? v2Raw.tab.faviconUrl : '';
-    const cleanRemoteUrl = isSafeHttpUrl(v2Raw.quotes.remoteUrl) ? v2Raw.quotes.remoteUrl : '';
+    let cleanRemoteUrl = isSafeHttpUrl(v2Raw.quotes.remoteUrl) ? v2Raw.quotes.remoteUrl : '';
+    if (
+      /^https?:\/\/(www\.)?github\.com\/cyberzilla\/QuranicQuotes\/?$/i.test(cleanRemoteUrl) ||
+      /^https?:\/\/cyberzilla\.github\.io\/QuranicQuotes\/?$/i.test(cleanRemoteUrl)
+    ) {
+      cleanRemoteUrl = getDefaultQuotesUrlForLocale(v2Raw.locale);
+    }
     if (cleanFavUrl === v2Raw.tab.faviconUrl && cleanRemoteUrl === v2Raw.quotes.remoteUrl) {
       return v2Raw;
     }

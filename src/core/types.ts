@@ -1,6 +1,10 @@
 export type Locale = 'id' | 'en' | 'ar';
 
-export const DEFAULT_QUOTES_URL = 'https://github.com/cyberzilla/QuranicQuotes';
+export function getDefaultQuotesUrlForLocale(locale: Locale): string {
+  return `https://raw.githubusercontent.com/cyberzilla/QuranicQuotes/main/${locale}-quotes.json`;
+}
+
+export const DEFAULT_QUOTES_URL = getDefaultQuotesUrlForLocale('en');
 
 export type ThemeMode = 'auto' | 'light' | 'dark';
 
