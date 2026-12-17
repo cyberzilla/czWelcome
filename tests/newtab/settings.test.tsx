@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { APP_VERSION, GITHUB_RELEASE_TAG_URL, GITHUB_REPO_URL } from '../../src/core/appInfo';
 import { DEFAULT_SETTINGS, SETTINGS_STORAGE_KEY } from '../../src/core/storage';
 import { DEFAULT_QUICK_LINKS } from '../../src/newtab/quickLinks';
 import { exportBackupJson, parseBackupJson } from '../../src/newtab/settings/backup';
@@ -89,13 +90,12 @@ describe('Settings v2, Full Customizability, Expressive Motion, and Backup', () 
 
     const repoLinks = screen.getAllByRole('link', { name: /github repository|cyberzilla\/czwelcome/i });
     expect(repoLinks.length).toBeGreaterThanOrEqual(1);
-    expect(repoLinks[0]).toHaveAttribute('href', 'https://github.com/cyberzilla/czWelcome');
-    const versionLinks = screen.getAllByRole('link', { name: /^v0\.0\.1$/i });
+    expect(repoLinks[0]).toHaveAttribute('href', GITHUB_REPO_URL);
+    const versionLinks = screen.getAllByRole('link', {
+      name: new RegExp(`^v${APP_VERSION.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i'),
+    });
     expect(versionLinks.length).toBeGreaterThanOrEqual(1);
-    expect(versionLinks[0]).toHaveAttribute(
-      'href',
-      'https://github.com/cyberzilla/czWelcome/releases/tag/v0.0.1',
-    );
+    expect(versionLinks[0]).toHaveAttribute('href', GITHUB_RELEASE_TAG_URL);
 
     // Switching language in General & Look updates localized QuranicQuotes URL
     fireEvent.click(screen.getByRole('button', { name: /general & look/i }));

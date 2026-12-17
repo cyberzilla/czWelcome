@@ -2,20 +2,35 @@ name: Release
 
 on:
   push:
+    branches:
+      - main
     tags:
       - 'v*'
   workflow_dispatch:
     inputs:
       version:
-        description: 'Release version (e.g. 0.0.2 or v0.0.2)'
-        required: true
+        description: 'Optional release version (e.g. 0.1.0); leave blank to auto-bump patch'
+        required: false
+        default: ''
         type: string
 
 permissions:
   contents: write
 
+concurrency:
+  group: czwelcome-release-pipeline
+  cancel-in-progress: false
+
 jobs:
   release:
+    if: >-
+      github.event_name != 'push' ||
+      startsWith(github.ref, 'refs/tags/v') ||
+      (
+        !startsWith(github.event.head_commit.message, 'chore(release):') &&
+        !contains(github.event.head_commit.message, '[skip release]') &&
+        github.actor != 'github-actions[bot]'
+      )
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -23,46 +38,83 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Sync latest main & tags
+        shell: bash
+        run: |
+          git fetch origin main --tags --force
+          if [ "${{ github.event_name }}" = "push" ] && [ "${{ github.ref }}" = "refs/heads/main" ]; then
+            if ! git merge-base --is-ancestor origin/main HEAD; then
+              git config user.name "github-actions[bot]"
+              git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+              git rebase origin/main
+            fi
+          fi
+
+      - name: Determine release version
+        id: meta
+        shell: bash
+        run: |
+          SKIP="false"
+          if [ "${{ github.event_name }}" = "push" ] && [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            MODE="tag"
+            RAW="${GITHUB_REF_NAME}"
+          elif [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            MODE="commit_and_tag"
+            INPUT_VER="${{ github.event.inputs.version }}"
+            if [ -n "$INPUT_VER" ]; then
+              RAW="$INPUT_VER"
+            else
+              RAW=$(node scripts/sync-version.mjs --next-version)
+            fi
+          else
+            MODE="commit_and_tag"
+            HEAD_TAG=$(git tag --points-at HEAD | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+' | head -n1 || true)
+            if [ -n "$HEAD_TAG" ]; then
+              echo "HEAD already tagged as ${HEAD_TAG}; skipping duplicate auto-release."
+              SKIP="true"
+              RAW="$HEAD_TAG"
+            else
+              RAW=$(node scripts/sync-version.mjs --next-version)
+            fi
+          fi
+          CLEAN="${RAW#v}"
+          echo "mode=${MODE}" >> "$GITHUB_OUTPUT"
+          echo "skip=${SKIP}" >> "$GITHUB_OUTPUT"
+          echo "version=${CLEAN}" >> "$GITHUB_OUTPUT"
+          echo "tag=v${CLEAN}" >> "$GITHUB_OUTPUT"
+
       - name: Setup Node.js
+        if: ${{ steps.meta.outputs.skip != 'true' }}
         uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
 
       - name: Install dependencies
+        if: ${{ steps.meta.outputs.skip != 'true' }}
         run: npm ci
 
-      - name: Determine release version
-        id: meta
-        shell: bash
-        run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            RAW="${{ github.event.inputs.version }}"
-          else
-            RAW="${GITHUB_REF_NAME}"
-          fi
-          CLEAN="${RAW#v}"
-          echo "version=${CLEAN}" >> "$GITHUB_OUTPUT"
-          echo "tag=v${CLEAN}" >> "$GITHUB_OUTPUT"
-
       - name: Sync version across package.json, lockfile, and manifest.json
+        if: ${{ steps.meta.outputs.skip != 'true' }}
         run: |
           node scripts/sync-version.mjs "${{ steps.meta.outputs.version }}"
           node scripts/sync-version.mjs --check "${{ steps.meta.outputs.version }}"
-          if [ "${{ github.event_name }}" = "push" ] && ! git diff --quiet package.json package-lock.json public/manifest.json; then
-            echo "::error::Tag ${{ steps.meta.outputs.tag }} does not match version files! Run 'node scripts/sync-version.mjs ${{ steps.meta.outputs.version }}' before tagging, or trigger Release via workflow_dispatch."
+          if [ "${{ steps.meta.outputs.mode }}" = "tag" ] && ! git diff --quiet package.json package-lock.json public/manifest.json; then
+            echo "::error::Tag ${{ steps.meta.outputs.tag }} does not match version files! Run 'node scripts/sync-version.mjs ${{ steps.meta.outputs.version }}' before tagging."
             git diff --stat package.json package-lock.json public/manifest.json
             exit 1
           fi
 
       - name: Run typecheck, unit tests, and build
+        if: ${{ steps.meta.outputs.skip != 'true' }}
         run: |
           npm run typecheck
           npm test
           npm run build
 
-      - name: Commit & tag when triggered via workflow_dispatch
-        if: ${{ github.event_name == 'workflow_dispatch' }}
+      - name: Commit version bump & push release tag
+        if: ${{ steps.meta.outputs.skip != 'true' && steps.meta.outputs.mode == 'commit_and_tag' }}
+        shell: bash
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -72,11 +124,12 @@ jobs:
             git push origin HEAD:main
           fi
           if ! git rev-parse "${{ steps.meta.outputs.tag }}" >/dev/null 2>&1; then
-            git tag "${{ steps.meta.outputs.tag }}"
+            git tag -a "${{ steps.meta.outputs.tag }}" -m "Release ${{ steps.meta.outputs.tag }}"
             git push origin "${{ steps.meta.outputs.tag }}"
           fi
 
       - name: Package Chromium extension archive
+        if: ${{ steps.meta.outputs.skip != 'true' }}
         run: |
           mkdir -p release
           ZIP_NAME="czWelcome-${{ steps.meta.outputs.tag }}-extension.zip"
@@ -84,6 +137,7 @@ jobs:
           echo "zip_path=release/${ZIP_NAME}" >> "$GITHUB_ENV"
 
       - name: Publish GitHub Release
+        if: ${{ steps.meta.outputs.skip != 'true' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
