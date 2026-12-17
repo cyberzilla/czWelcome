@@ -39,6 +39,7 @@ import type { QuickLink } from './newtab/quickLinks';
 import { SettingsDrawer } from './newtab/settings/SettingsDrawer';
 import type { SettingsTab } from './newtab/settings/SettingsDrawer';
 import { applyCustomCss } from './newtab/settings/customCss';
+import { CursorEffectsLayer } from './newtab/effects/CursorEffectsLayer';
 import { applyTabAppearance } from './newtab/tabAppearance';
 import { WeatherWidget } from './newtab/weather/WeatherWidget';
 import { PomodoroWidget } from './newtab/widgets/PomodoroWidget';
@@ -958,6 +959,14 @@ export function App() {
           setHubOpen(false);
           setActiveGame(game);
         }}
+      />
+
+      <CursorEffectsLayer
+        cursor={settings.cursor}
+        accentColor={settings.appearance.accentColor}
+        effectiveTheme={effectiveTheme}
+        scope="newtab"
+        paused={Boolean(activeGame)}
       />
     </>
   );

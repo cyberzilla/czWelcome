@@ -24,6 +24,7 @@ import type { GoogleDriveUiState } from '../newtab/sync/driveSync';
 import { NoteSecurityModal } from '../newtab/widgets/NoteSecurityModal';
 import type { SecurityModalTarget } from '../newtab/widgets/NoteSecurityModal';
 import { StickyNotesLayer } from '../newtab/widgets/StickyNotesLayer';
+import { CursorEffectsLayer } from '../newtab/effects/CursorEffectsLayer';
 import {
   buildWebHidePatch,
   clampNotePosition,
@@ -446,6 +447,14 @@ export function WebNotesOverlay({
           {toast}
         </div>
       )}
+
+      <CursorEffectsLayer
+        cursor={settings.cursor}
+        accentColor={settings.appearance.accentColor}
+        effectiveTheme={effectiveTheme}
+        scope="web"
+        includeShadowStyle={true}
+      />
     </div>
   );
 }

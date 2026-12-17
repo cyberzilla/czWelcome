@@ -2067,6 +2067,40 @@ html[data-theme='light'] .cz-drive-redirect-row code {
   flex-shrink: 0;
 }
 
+.cz-cursor-preset-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cz-cursor-svg-preview {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  border: 1px solid var(--cz-glass-border);
+  background: rgba(15, 23, 42, 0.38);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.cz-cursor-svg-preview img {
+  width: 20px;
+  height: 20px;
+  object-fit: contain;
+  display: block;
+}
+
+.cz-cursor-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 2147483647;
+}
+
 .cz-spin {
   animation: czSpin 0.9s linear infinite;
 }

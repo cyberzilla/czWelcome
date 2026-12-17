@@ -5,7 +5,7 @@ import webNotesShadowBaseCss from './webNotesShadowBase.css?inline';
 import { adaptNotesCssForShadow } from './shadowCss';
 import { WebNotesOverlay } from './WebNotesOverlay';
 import type { WebNotesCommandDetail } from './WebNotesOverlay';
-import { DEFAULT_SETTINGS, SETTINGS_STORAGE_KEY, isValidSettings } from '../core/storage';
+import { DEFAULT_SETTINGS, SETTINGS_STORAGE_KEY, isValidSettings, migrateSettings } from '../core/storage';
 import {
   STICKY_NOTES_STORAGE_KEY,
   detectTabIncognitoContext,
@@ -156,15 +156,23 @@ const HOST_ID = 'czw-web-notes-host';
     const area = g.chrome?.storage?.local;
     if (!area) return;
     try {
-      const [raw, inPrivate] = await Promise.all([
-        area.get([STICKY_NOTES_STORAGE_KEY, SETTINGS_STORAGE_KEY]),
-        resolveTabIncognito(),
-      ]);
+      const raw = await area.get([STICKY_NOTES_STORAGE_KEY, SETTINGS_STORAGE_KEY]);
+      const inPrivate = await resolveTabIncognito();
       const notesRaw = raw?.[STICKY_NOTES_STORAGE_KEY];
       const settingsRaw = raw?.[SETTINGS_STORAGE_KEY];
-      const webEnabled = isValidSettings(settingsRaw)
-        ? settingsRaw.widgets.webNotesEnabled !== false
-        : DEFAULT_SETTINGS.widgets.webNotesEnabled !== false;
+      const resolvedSettings = isValidSettings(settingsRaw)
+        ? settingsRaw
+        : migrateSettings(settingsRaw ?? DEFAULT_SETTINGS);
+      const webEnabled = resolvedSettings.widgets.webNotesEnabled !== false;
+      const webCursorEnabled =
+        Boolean(resolvedSettings.cursor?.applyOnWebsites) &&
+        (resolvedSettings.cursor?.style ?? 'default') !== 'default';
+
+      if (webCursorEnabled) {
+        ensureMounted();
+        return;
+      }
+
       if (!webEnabled) return;
 
       if (isValidStickyNotesState(notesRaw)) {

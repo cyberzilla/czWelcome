@@ -56,6 +56,28 @@ export type ThemeMode = 'auto' | 'light' | 'dark';
 
 export type FontPresetId = 'sans' | 'editorial' | 'rounded' | 'mono' | 'custom';
 
+export type CursorEffectStyle =
+  | 'default'
+  | 'spring-ring'
+  | 'aura-glow'
+  | 'silk-ribbon'
+  | 'stardust'
+  | 'ripple'
+  | 'svg-pointer';
+
+export type CursorSvgPreset = 'aurora-arrow' | 'neo-reticle' | 'spark-cross' | 'ink-nib';
+
+export interface CursorSettings {
+  style: CursorEffectStyle;
+  svgPreset: CursorSvgPreset;
+  colorMode: 'accent' | 'custom';
+  customColor: string;
+  size: number;
+  intensity: number;
+  clickRipple: boolean;
+  applyOnWebsites: boolean;
+}
+
 export type UnsplashCollection =
   | 'all'
   | 'nature'
@@ -164,6 +186,7 @@ export interface AppSettings {
     shortcutVisible: boolean;
     shortcutPosition: 'bottom-left' | 'bottom-right';
   };
+  cursor?: CursorSettings;
   customCss: string;
 }
 

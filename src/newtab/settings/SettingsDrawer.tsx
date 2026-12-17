@@ -21,16 +21,29 @@ import {
 } from '../../core/appInfo';
 import { t } from '../../core/i18n';
 import { clearWallpaperBlob, saveWallpaperBlob } from '../../core/mediaDb';
-import { createStorageAdapter } from '../../core/storage';
+import {
+  DEFAULT_CURSOR_SETTINGS,
+  createStorageAdapter,
+  normalizeCursorSettings,
+} from '../../core/storage';
 import { getDefaultQuotesUrlForLocale } from '../../core/types';
 import type {
   AppSettings,
   BackgroundRotation,
+  CursorEffectStyle,
+  CursorSettings,
+  CursorSvgPreset,
   FontPresetId,
   Locale,
   QuoteRotation,
   UnsplashCollection,
 } from '../../core/types';
+import {
+  CURSOR_STYLE_OPTIONS,
+  CURSOR_SVG_PRESETS,
+  buildCursorSvgAsset,
+  resolveCursorColor,
+} from '../effects/cursorStyles';
 import { BACKGROUND_PRESETS } from '../backgrounds/presets';
 import type { QuickLink } from '../quickLinks';
 import { SEARCH_ENGINES } from '../searchEngines';
@@ -160,6 +173,23 @@ export function SettingsDrawer({
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [open, onClose]);
 
+  const effectiveCursor = normalizeCursorSettings(settings.cursor ?? DEFAULT_CURSOR_SETTINGS);
+  const patchCursor = (updater: (cur: CursorSettings) => CursorSettings) => {
+    patch((p) => ({
+      ...p,
+      cursor: updater(normalizeCursorSettings(p.cursor ?? DEFAULT_CURSOR_SETTINGS)),
+    }));
+  };
+  const resolvedCursorColor = resolveCursorColor(effectiveCursor, settings.appearance.accentColor);
+  const cursorSvgPreview =
+    effectiveCursor.style === 'svg-pointer'
+      ? buildCursorSvgAsset(
+          effectiveCursor.svgPreset,
+          resolvedCursorColor,
+          effectiveCursor.size,
+          'dark',
+        )
+      : null;
   const effectiveDriveState = driveState ?? createDefaultGoogleDriveUiState();
   const driveAccount = effectiveDriveState.account;
   const rawDriveAvatar = driveAccount?.avatarDataUrl || driveAccount?.picture || '';
@@ -590,6 +620,163 @@ export function SettingsDrawer({
                     }
                   />
                 </label>
+              </SettingsSection>
+
+              <SettingsSection title={t(loc, 'settings.section.cursor')}>
+                <label className="cz-setting-row">
+                  <span>{t(loc, 'settings.cursorStyle')}</span>
+                  <select
+                    value={effectiveCursor.style}
+                    onChange={(e) =>
+                      patchCursor((c) => ({
+                        ...c,
+                        style: e.target.value as CursorEffectStyle,
+                      }))
+                    }
+                  >
+                    {CURSOR_STYLE_OPTIONS.map((styleId) => (
+                      <option key={styleId} value={styleId}>
+                        {t(loc, `settings.cursorStyle.${styleId}`)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                {effectiveCursor.style !== 'default' && (
+                  <>
+                    {effectiveCursor.style === 'svg-pointer' && (
+                      <div className="cz-setting-row">
+                        <span>{t(loc, 'settings.cursorSvgPreset')}</span>
+                        <div className="cz-cursor-preset-wrap">
+                          {cursorSvgPreview && (
+                            <span
+                              className="cz-cursor-svg-preview"
+                              aria-hidden="true"
+                              title={t(loc, `settings.cursorSvg.${effectiveCursor.svgPreset}`)}
+                            >
+                              <img src={cursorSvgPreview.dataUrl} alt="" />
+                            </span>
+                          )}
+                          <select
+                            aria-label={t(loc, 'settings.cursorSvgPreset')}
+                            value={effectiveCursor.svgPreset}
+                            onChange={(e) =>
+                              patchCursor((c) => ({
+                                ...c,
+                                svgPreset: e.target.value as CursorSvgPreset,
+                              }))
+                            }
+                          >
+                            {CURSOR_SVG_PRESETS.map((presetId) => (
+                              <option key={presetId} value={presetId}>
+                                {t(loc, `settings.cursorSvg.${presetId}`)}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+                    )}
+
+                    <label className="cz-setting-row">
+                      <span>{t(loc, 'settings.cursorColorMode')}</span>
+                      <select
+                        value={effectiveCursor.colorMode}
+                        onChange={(e) =>
+                          patchCursor((c) => ({
+                            ...c,
+                            colorMode: e.target.value as CursorSettings['colorMode'],
+                          }))
+                        }
+                      >
+                        <option value="accent">{t(loc, 'settings.cursorColor.accent')}</option>
+                        <option value="custom">{t(loc, 'settings.cursorColor.custom')}</option>
+                      </select>
+                    </label>
+
+                    {effectiveCursor.colorMode === 'custom' && (
+                      <label className="cz-setting-row">
+                        <span>{t(loc, 'settings.cursorCustomColor')}</span>
+                        <input
+                          type="color"
+                          value={effectiveCursor.customColor}
+                          onChange={(e) =>
+                            patchCursor((c) => ({
+                              ...c,
+                              customColor: e.target.value,
+                            }))
+                          }
+                        />
+                      </label>
+                    )}
+
+                    <label className="cz-setting-row">
+                      <span>{t(loc, 'settings.cursorSize')} ({effectiveCursor.size}%)</span>
+                      <input
+                        type="range"
+                        min={60}
+                        max={200}
+                        step={5}
+                        value={effectiveCursor.size}
+                        onChange={(e) =>
+                          patchCursor((c) => ({
+                            ...c,
+                            size: Number(e.target.value),
+                          }))
+                        }
+                      />
+                    </label>
+
+                    {effectiveCursor.style !== 'svg-pointer' && (
+                      <label className="cz-setting-row">
+                        <span>{t(loc, 'settings.cursorIntensity')} ({effectiveCursor.intensity}%)</span>
+                        <input
+                          type="range"
+                          min={20}
+                          max={100}
+                          step={5}
+                          value={effectiveCursor.intensity}
+                          onChange={(e) =>
+                            patchCursor((c) => ({
+                              ...c,
+                              intensity: Number(e.target.value),
+                            }))
+                          }
+                        />
+                      </label>
+                    )}
+
+                    {effectiveCursor.style !== 'ripple' && (
+                      <label className="cz-setting-check">
+                        <input
+                          type="checkbox"
+                          checked={effectiveCursor.clickRipple}
+                          onChange={(e) =>
+                            patchCursor((c) => ({
+                              ...c,
+                              clickRipple: e.target.checked,
+                            }))
+                          }
+                        />
+                        <span>{t(loc, 'settings.cursorClickRipple')}</span>
+                      </label>
+                    )}
+
+                    <label className="cz-setting-check">
+                      <input
+                        type="checkbox"
+                        checked={effectiveCursor.applyOnWebsites}
+                        onChange={(e) =>
+                          patchCursor((c) => ({
+                            ...c,
+                            applyOnWebsites: e.target.checked,
+                          }))
+                        }
+                      />
+                      <span>{t(loc, 'settings.cursorApplyWebsites')}</span>
+                    </label>
+                    <p className="cz-setting-hint">{t(loc, 'settings.cursorApplyWebsitesHint')}</p>
+                  </>
+                )}
               </SettingsSection>
 
               <SettingsSection title={t(loc, 'settings.section.glassLayout')}>
