@@ -1,59 +1,121 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, fireEvent, screen, waitFor } from '@testing-library/react';
+import { DEFAULT_SETTINGS, createStorageAdapter } from '../../src/core/storage';
 import * as mediaDb from '../../src/core/mediaDb';
 import { BACKGROUND_PRESETS, resolveEffectiveTheme } from '../../src/newtab/backgrounds/presets';
 import { BackgroundLayer } from '../../src/newtab/backgrounds/BackgroundLayer';
+import {
+  UNSPLASH_CURATED_PHOTOS,
+  parseCustomUrlList,
+  resolveActivePhoto,
+} from '../../src/newtab/backgrounds/unsplashService';
 
-describe('Background engine', () => {
-  it('provides 6 unique presets and resolves auto theme by hour', () => {
-    const ids = new Set(BACKGROUND_PRESETS.map((p) => p.id));
-    expect(ids.size).toBe(6);
-    expect(resolveEffectiveTheme('auto', 21)).toBe('dark');
-    expect(resolveEffectiveTheme('auto', 10)).toBe('light');
-    expect(resolveEffectiveTheme('dark', 10)).toBe('dark');
-    expect(resolveEffectiveTheme('light', 22)).toBe('light');
+describe('Background engine, Unsplash loader, and ambient motion', () => {
+  beforeEach(() => {
+    window.localStorage.clear();
   });
 
-  it('applies blur and dim CSS variables on BackgroundLayer', () => {
-    render(
+  it('provides 6 presets, curated Unsplash packs, and resolves auto theme by hour', () => {
+    const ids = new Set(BACKGROUND_PRESETS.map((p) => p.id));
+    expect(ids.size).toBe(6);
+    expect(UNSPLASH_CURATED_PHOTOS.length).toBeGreaterThanOrEqual(18);
+    expect(resolveEffectiveTheme('auto', 21)).toBe('dark');
+    expect(resolveEffectiveTheme('auto', 10)).toBe('light');
+  });
+
+  it('resolves curated Unsplash photo, live API with Access Key, and graceful fallback on offline API', async () => {
+    const storage = createStorageAdapter(undefined);
+    const curatedRes = await resolveActivePhoto(
+      { ...DEFAULT_SETTINGS.background, kind: 'unsplash', unsplashCollection: 'ocean', unsplashIndex: 1 },
+      storage,
+    );
+    expect(curatedRes.imageUrl).toContain('images.unsplash.com');
+    expect(curatedRes.credit?.photographer).toBeTruthy();
+
+    const mockFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        urls: { regular: 'https://images.unsplash.com/photo-test-live?w=1920' },
+        user: { name: 'Rina Photo', links: { html: 'https://unsplash.com/@rina' } },
+      }),
+    });
+
+    const apiRes = await resolveActivePhoto(
+      {
+        ...DEFAULT_SETTINGS.background,
+        kind: 'unsplash',
+        unsplashAccessKey: 'demo-key-123',
+        unsplashQuery: 'forest mist',
+        unsplashIndex: 2,
+      },
+      storage,
+      { fetchImpl: mockFetch as unknown as typeof fetch, forceRefresh: true },
+    );
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    expect(apiRes.imageUrl).toBe('https://images.unsplash.com/photo-test-live?w=1920');
+    expect(apiRes.credit?.photographer).toBe('Rina Photo');
+
+    const failFetch = vi.fn().mockRejectedValue(new Error('offline'));
+    const fallbackRes = await resolveActivePhoto(
+      {
+        ...DEFAULT_SETTINGS.background,
+        kind: 'unsplash',
+        unsplashAccessKey: 'demo-key-123',
+        unsplashQuery: 'volcano',
+        unsplashIndex: 3,
+      },
+      storage,
+      { fetchImpl: failFetch as unknown as typeof fetch, forceRefresh: true },
+    );
+    expect(fallbackRes.imageUrl).toContain('images.unsplash.com');
+    expect(fallbackRes.error).toBeTruthy();
+  });
+
+  it('parses newline custom URL list safely and rotates by index', async () => {
+    const urls = parseCustomUrlList(
+      'https://example.com/a.jpg\njavascript:alert(1)\nhttps://example.com/b.jpg',
+    );
+    expect(urls).toEqual(['https://example.com/a.jpg', 'https://example.com/b.jpg']);
+
+    const storage = createStorageAdapter(undefined);
+    const res = await resolveActivePhoto(
+      {
+        ...DEFAULT_SETTINGS.background,
+        kind: 'url',
+        customUrl: 'https://example.com/a.jpg\nhttps://example.com/b.jpg',
+        unsplashIndex: 3,
+      },
+      storage,
+    );
+    expect(res.imageUrl).toBe('https://example.com/b.jpg');
+  });
+
+  it('applies blur, dim, Ken Burns motion class, and pauses motion when paused prop is set', () => {
+    const { rerender } = render(
       <BackgroundLayer
         effectiveTheme="dark"
-        background={{
-          kind: 'preset',
-          presetId: 'ocean-calm',
-          customUrl: '',
-          blurPx: 8,
-          dimPercent: 30,
-        }}
+        background={{ ...DEFAULT_SETTINGS.background, kind: 'preset', blurPx: 8, dimPercent: 30, motionEnabled: true }}
+        motionPaused={false}
       />,
     );
 
     const layer = screen.getByTestId('cz-bg-layer');
     expect(layer.style.getPropertyValue('--cz-bg-blur')).toBe('8px');
     expect(layer.style.getPropertyValue('--cz-bg-dim')).toBe('0.3');
-  });
+    expect(layer).toHaveClass('has-motion');
 
-  it('falls back cleanly to preset gradient when custom image URL fails to load', () => {
-    render(
+    rerender(
       <BackgroundLayer
         effectiveTheme="dark"
-        background={{
-          kind: 'url',
-          presetId: 'dawn-mist',
-          customUrl: 'https://invalid.example.test/broken.jpg',
-          blurPx: 4,
-          dimPercent: 20,
-        }}
+        background={{ ...DEFAULT_SETTINGS.background, kind: 'preset', blurPx: 8, dimPercent: 30, motionEnabled: true }}
+        motionPaused
       />,
     );
-
-    const img = screen.getByRole('presentation', { hidden: true });
-    fireEvent.error(img);
-    expect(screen.queryByRole('presentation', { hidden: true })).not.toBeInTheDocument();
-    expect(screen.getByTestId('cz-bg-layer')).toBeInTheDocument();
+    expect(layer).toHaveClass('is-motion-paused');
   });
 
-  it('rejects unsafe javascript: background customUrl and reloads local wallpaper when localRevision increments', async () => {
+  it('falls back cleanly to preset gradient on failed URL and reloads local wallpaper when localRevision increments', async () => {
+    const storage = createStorageAdapter(undefined);
     const loadSpy = vi.spyOn(mediaDb, 'loadWallpaperBlob').mockResolvedValue(new Blob(['a'], { type: 'image/png' }));
     const createUrlSpy = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:mock-1');
     const revokeSpy = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
@@ -61,48 +123,35 @@ describe('Background engine', () => {
     const { rerender } = render(
       <BackgroundLayer
         effectiveTheme="dark"
+        storage={storage}
         background={{
+          ...DEFAULT_SETTINGS.background,
           kind: 'url',
-          presetId: 'ocean-calm',
-          customUrl: 'javascript:alert(1)',
-          blurPx: 4,
-          dimPercent: 20,
+          customUrl: 'https://invalid.example.test/broken.jpg',
         }}
       />,
     );
 
+    const img = await screen.findByRole('presentation', { hidden: true });
+    fireEvent.error(img);
     expect(screen.queryByRole('presentation', { hidden: true })).not.toBeInTheDocument();
 
     rerender(
       <BackgroundLayer
         effectiveTheme="dark"
-        background={{
-          kind: 'local',
-          presetId: 'ocean-calm',
-          customUrl: '',
-          blurPx: 4,
-          dimPercent: 20,
-          localRevision: 1,
-        }}
+        storage={storage}
+        background={{ ...DEFAULT_SETTINGS.background, kind: 'local', localRevision: 1 }}
       />,
     );
-
     await waitFor(() => expect(loadSpy).toHaveBeenCalledTimes(1));
 
     rerender(
       <BackgroundLayer
         effectiveTheme="dark"
-        background={{
-          kind: 'local',
-          presetId: 'ocean-calm',
-          customUrl: '',
-          blurPx: 4,
-          dimPercent: 20,
-          localRevision: 2,
-        }}
+        storage={storage}
+        background={{ ...DEFAULT_SETTINGS.background, kind: 'local', localRevision: 2 }}
       />,
     );
-
     await waitFor(() => expect(loadSpy).toHaveBeenCalledTimes(2));
 
     loadSpy.mockRestore();

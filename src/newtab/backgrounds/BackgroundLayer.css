@@ -4,16 +4,22 @@
   z-index: 0;
   overflow: hidden;
   pointer-events: none;
+  --cz-parallax-x: 0px;
+  --cz-parallax-y: 0px;
 }
 
 .cz-bg-media {
   position: absolute;
-  inset: -24px;
-  background-size: cover;
-  background-position: center;
+  inset: -32px;
+  background-size: 160% 160%;
+  background-position: 50% 50%;
   filter: blur(var(--cz-bg-blur, 6px));
-  transform: scale(1.04);
-  transition: filter 220ms ease, background 300ms ease;
+  transform: translate3d(var(--cz-parallax-x), var(--cz-parallax-y), 0) scale(1.06);
+  transition: filter 260ms ease, background 420ms ease, transform 180ms ease-out;
+}
+
+.cz-bg-layer.has-motion:not(.is-motion-paused) .cz-bg-media {
+  animation: czGradientDrift 26s ease-in-out infinite alternate;
 }
 
 .cz-bg-photo {
@@ -21,6 +27,13 @@
   height: 100%;
   object-fit: cover;
   display: block;
+  opacity: 1;
+  transition: opacity 420ms ease;
+}
+
+.cz-bg-layer.has-motion:not(.is-motion-paused) .cz-bg-photo {
+  animation: czKenBurns 34s ease-in-out infinite alternate;
+  will-change: transform;
 }
 
 .cz-bg-overlay-wave {
@@ -35,9 +48,34 @@
   position: absolute;
   inset: 0;
   background: rgba(8, 12, 22, var(--cz-bg-dim, 0.25));
-  transition: background 220ms ease;
+  transition: background 260ms ease;
 }
 
 .cz-bg-layer[data-theme='light'] .cz-bg-dim {
   background: rgba(255, 255, 255, calc(var(--cz-bg-dim, 0.25) * 0.45));
+}
+
+@keyframes czKenBurns {
+  0% {
+    transform: scale(1.0) translate3d(-1.2%, -0.8%, 0);
+  }
+  100% {
+    transform: scale(1.11) translate3d(1.2%, 0.8%, 0);
+  }
+}
+
+@keyframes czGradientDrift {
+  0% {
+    background-position: 20% 30%;
+  }
+  100% {
+    background-position: 80% 70%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cz-bg-layer.has-motion .cz-bg-media,
+  .cz-bg-layer.has-motion .cz-bg-photo {
+    animation: none !important;
+  }
 }
