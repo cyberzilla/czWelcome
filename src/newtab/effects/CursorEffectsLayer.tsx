@@ -205,18 +205,59 @@ export function CursorEffectsLayer({
     }
     if (!ctx) return;
 
-    let width = window.innerWidth || 1280;
-    let height = window.innerHeight || 720;
+    let rectLeft = 0;
+    let rectTop = 0;
+    let width = document.documentElement.clientWidth || window.innerWidth || 1280;
+    let height = document.documentElement.clientHeight || window.innerHeight || 720;
     let dpr = Math.min(window.devicePixelRatio || 1, 2);
 
-    const resize = () => {
-      width = window.innerWidth || 1280;
-      height = window.innerHeight || 720;
-      dpr = Math.min(window.devicePixelRatio || 1, 2);
-      canvas.width = Math.max(1, Math.floor(width * dpr));
-      canvas.height = Math.max(1, Math.floor(height * dpr));
-      ctx?.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const measureCanvasBox = () => {
+      const rect = canvas.getBoundingClientRect();
+      const fallbackWidth = document.documentElement.clientWidth || window.innerWidth || 1280;
+      const fallbackHeight = document.documentElement.clientHeight || window.innerHeight || 720;
+      const hasLayoutBox = rect.width > 0 && rect.height > 0;
+      return {
+        left: hasLayoutBox ? rect.left : 0,
+        top: hasLayoutBox ? rect.top : 0,
+        width: hasLayoutBox ? rect.width : fallbackWidth,
+        height: hasLayoutBox ? rect.height : fallbackHeight,
+        hasLayoutBox,
+      };
     };
+
+    const resize = () => {
+      const box = measureCanvasBox();
+      rectLeft = box.left;
+      rectTop = box.top;
+      width = box.width;
+      height = box.height;
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.max(1, Math.round(width * dpr));
+      canvas.height = Math.max(1, Math.round(height * dpr));
+      const scaleX = canvas.width / Math.max(1, width);
+      const scaleY = canvas.height / Math.max(1, height);
+      ctx?.setTransform(scaleX, 0, 0, scaleY, 0, 0);
+    };
+
+    const syncCanvasGeometry = () => {
+      const box = measureCanvasBox();
+      if (!box.hasLayoutBox) return;
+      rectLeft = box.left;
+      rectTop = box.top;
+      const nextDpr = Math.min(window.devicePixelRatio || 1, 2);
+      if (
+        Math.abs(box.width - width) > 0.25 ||
+        Math.abs(box.height - height) > 0.25 ||
+        nextDpr !== dpr
+      ) {
+        resize();
+      }
+    };
+
+    const toCanvasCoords = (clientX: number, clientY: number) => ({
+      x: clientX - rectLeft,
+      y: clientY - rectTop,
+    });
     resize();
 
     let pointerX = -999;
@@ -607,8 +648,10 @@ export function CursorEffectsLayer({
         clearCanvas();
         return;
       }
-      const x = e.clientX;
-      const y = e.clientY;
+      if (!pointerInside) {
+        syncCanvasGeometry();
+      }
+      const { x, y } = toCanvasCoords(e.clientX, e.clientY);
 
       if (!pointerInside) {
         pointerInside = true;
@@ -665,29 +708,43 @@ export function CursorEffectsLayer({
     const handlePointerDown = (e: PointerEvent) => {
       if (e.pointerType === 'touch') return;
       if (document.documentElement.classList.contains('cz-note-dragging')) return;
+      syncCanvasGeometry();
+      const { x, y } = toCanvasCoords(e.clientX, e.clientY);
+      if (!pointerInside) {
+        pointerInside = true;
+        dotX = x;
+        dotY = y;
+        springX = x;
+        springY = y;
+        lastEmitX = x;
+        lastEmitY = y;
+        ensureRibbonInitialized(x, y);
+      }
+      pointerX = x;
+      pointerY = y;
       pointerDown = true;
       const cur = cfgRef.current;
       ensureActiveStyle(cur.style);
       const scale = clampNumber(cur.size / 100, 0.6, 2);
 
       if (cur.style === 'stardust') {
-        spawnParticles(e.clientX, e.clientY, 10, 1.55);
+        spawnParticles(x, y, 10, 1.55);
       } else if (cur.style === 'click-burst') {
         if (clickBursts.length >= 12) clickBursts.shift();
         clickBursts.push({
-          x: e.clientX,
-          y: e.clientY,
+          x,
+          y,
           startTime: performance.now(),
-          label: `x ${String(Math.round(e.clientX)).padStart(4, '0')} y ${String(Math.round(e.clientY)).padStart(4, '0')}`,
+          label: `x ${String(Math.round(x)).padStart(4, '0')} y ${String(Math.round(y)).padStart(4, '0')}`,
         });
       } else if (cur.style === 'shockwave') {
-        shockwave.impulse(e.clientX, e.clientY, width, height, 1.75, scale);
+        shockwave.impulse(x, y, width, height, 1.75, scale);
       }
       if (cur.style === 'ripple' || (cur.clickRipple && cur.style !== 'click-burst')) {
         if (ripples.length >= 16) ripples.shift();
         ripples.push({
-          x: e.clientX,
-          y: e.clientY,
+          x,
+          y,
           startTime: performance.now(),
           duration: cur.style === 'ripple' ? 620 : 480,
           maxRadius: (cur.style === 'ripple' ? 48 : 34) * scale,
@@ -715,6 +772,13 @@ export function CursorEffectsLayer({
       clearCanvas();
     };
 
+    let resizeObserver: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      resizeObserver = new ResizeObserver(() => {
+        resize();
+      });
+      resizeObserver.observe(canvas);
+    }
     window.addEventListener('pointermove', handlePointerMove, { passive: true, capture: true });
     window.addEventListener('pointerdown', handlePointerDown, { passive: true, capture: true });
     window.addEventListener('pointerup', handlePointerUp, { passive: true, capture: true });
@@ -724,6 +788,7 @@ export function CursorEffectsLayer({
 
     return () => {
       if (rafId !== null) window.cancelAnimationFrame(rafId);
+      resizeObserver?.disconnect();
       window.removeEventListener('pointermove', handlePointerMove, { capture: true });
       window.removeEventListener('pointerdown', handlePointerDown, { capture: true });
       window.removeEventListener('pointerup', handlePointerUp, { capture: true });
@@ -781,6 +846,11 @@ export function CursorEffectsLayer({
             inset: 0,
             width: '100%',
             height: '100%',
+            margin: 0,
+            padding: 0,
+            border: 0,
+            boxSizing: 'border-box',
+            display: 'block',
             pointerEvents: 'none',
             zIndex: 2147483647,
           }}

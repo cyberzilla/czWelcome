@@ -165,8 +165,8 @@ export function buildCursorSvgAsset(
   let hotspotY = 4;
 
   if (preset === 'aurora-arrow') {
-    hotspotX = Math.max(2, Math.round((4 / 32) * sizePx));
-    hotspotY = Math.max(2, Math.round((3 / 32) * sizePx));
+    hotspotX = Math.max(2, Math.round((5 / 32) * sizePx));
+    hotspotY = Math.max(2, Math.round((3.8 / 32) * sizePx));
     body = `
       <path d="M5 3.5L24.5 14.5L15.4 17.2L11.8 26.5L5 3.5Z" fill="${safeHex}" stroke="${edge}" stroke-width="1.8" stroke-linejoin="round"/>
       <circle cx="5.2" cy="3.8" r="1.4" fill="${edge}"/>
@@ -187,8 +187,8 @@ export function buildCursorSvgAsset(
       <circle cx="16" cy="16" r="1.8" fill="${edge}"/>
     `;
   } else {
-    hotspotX = Math.max(2, Math.round((4 / 32) * sizePx));
-    hotspotY = Math.max(2, Math.round((4 / 32) * sizePx));
+    hotspotX = Math.max(2, Math.round((4.5 / 32) * sizePx));
+    hotspotY = Math.max(2, Math.round((4.5 / 32) * sizePx));
     body = `
       <path d="M4.5 4.5L23.5 11.2L18 17.8L25 24.8L22.2 27.6L15.2 20.6L10.8 23.6L4.5 4.5Z" fill="${safeHex}" stroke="${edge}" stroke-width="1.6" stroke-linejoin="round"/>
       <path d="M5 5L14.5 14.5" stroke="${edge}" stroke-width="1.3" stroke-linecap="round"/>

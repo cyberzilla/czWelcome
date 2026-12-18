@@ -395,4 +395,159 @@ describe('Cursor Effects Engine, Settings Controls, SVG Pointers, and Website To
       window.cancelAnimationFrame = origCancelRaf;
     }
   });
+
+  it('aligns website canvas dimensions and click coordinates to rendered canvas rect instead of window.innerWidth', () => {
+    const arcSpy = vi.fn();
+    const setTransformSpy = vi.fn();
+    const ctxStub = {
+      clearRect: vi.fn(),
+      setTransform: setTransformSpy,
+      fillRect: vi.fn(),
+      strokeRect: vi.fn(),
+      fillText: vi.fn(),
+      beginPath: vi.fn(),
+      closePath: vi.fn(),
+      moveTo: vi.fn(),
+      lineTo: vi.fn(),
+      quadraticCurveTo: vi.fn(),
+      bezierCurveTo: vi.fn(),
+      arc: arcSpy,
+      ellipse: vi.fn(),
+      fill: vi.fn(),
+      stroke: vi.fn(),
+      save: vi.fn(),
+      restore: vi.fn(),
+      translate: vi.fn(),
+      rotate: vi.fn(),
+      scale: vi.fn(),
+      drawImage: vi.fn(),
+      putImageData: vi.fn(),
+      createImageData: vi.fn((w: number, h: number) => ({
+        width: w,
+        height: h,
+        data: new Uint8ClampedArray(w * h * 4),
+      })),
+      createRadialGradient: vi.fn(() => ({ addColorStop: vi.fn() })),
+      createLinearGradient: vi.fn(() => ({ addColorStop: vi.fn() })),
+      fillStyle: '',
+      strokeStyle: '',
+      lineWidth: 1,
+      lineCap: 'round',
+      lineJoin: 'round',
+      font: '',
+      textAlign: 'center',
+      textBaseline: 'middle',
+      globalAlpha: 1,
+      globalCompositeOperation: 'source-over',
+      shadowColor: 'transparent',
+      shadowBlur: 0,
+      shadowOffsetY: 0,
+      imageSmoothingEnabled: true,
+    };
+
+    const origGetContext = HTMLCanvasElement.prototype.getContext;
+    const origGetRect = HTMLCanvasElement.prototype.getBoundingClientRect;
+    const origRaf = window.requestAnimationFrame;
+    const origCancelRaf = window.cancelAnimationFrame;
+    const origInnerWidth = window.innerWidth;
+    const origInnerHeight = window.innerHeight;
+    const origDpr = window.devicePixelRatio;
+    const origResizeObserver = globalThis.ResizeObserver;
+
+    const rafQueue: FrameRequestCallback[] = [];
+    let currentRect = { left: 12, top: 8, width: 1349, height: 768 };
+    const observerCallbacks: ResizeObserverCallback[] = [];
+    const disconnectSpy = vi.fn();
+
+    class MockResizeObserver {
+      constructor(cb: ResizeObserverCallback) {
+        observerCallbacks.push(cb);
+      }
+      observe = vi.fn();
+      unobserve = vi.fn();
+      disconnect = disconnectSpy;
+    }
+
+    HTMLCanvasElement.prototype.getContext = vi.fn(
+      () => ctxStub,
+    ) as unknown as typeof HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getBoundingClientRect = vi.fn(
+      () =>
+        ({
+          ...currentRect,
+          right: currentRect.left + currentRect.width,
+          bottom: currentRect.top + currentRect.height,
+          x: currentRect.left,
+          y: currentRect.top,
+          toJSON: () => currentRect,
+        }) as DOMRect,
+    );
+    window.requestAnimationFrame = vi.fn((cb: FrameRequestCallback) => {
+      rafQueue.push(cb);
+      return rafQueue.length;
+    });
+    window.cancelAnimationFrame = vi.fn(() => {
+      rafQueue.length = 0;
+    });
+    Object.defineProperty(window, 'innerWidth', { value: 1366, configurable: true });
+    Object.defineProperty(window, 'innerHeight', { value: 768, configurable: true });
+    Object.defineProperty(window, 'devicePixelRatio', { value: 1.25, configurable: true });
+    globalThis.ResizeObserver = MockResizeObserver as unknown as typeof ResizeObserver;
+
+    try {
+      const { container, unmount } = render(
+        <CursorEffectsLayer
+          cursor={{ ...DEFAULT_CURSOR_SETTINGS, style: 'ripple', applyOnWebsites: true }}
+          accentColor="#f59e0b"
+          effectiveTheme="dark"
+          scope="web"
+        />,
+      );
+
+      const canvas = container.querySelector('canvas.cz-cursor-canvas') as HTMLCanvasElement;
+      expect(canvas).toBeInTheDocument();
+      // Uses rendered CSS box width (1349px without scrollbar), not window.innerWidth (1366px)
+      expect(canvas.width).toBe(Math.round(1349 * 1.25));
+      expect(canvas.height).toBe(Math.round(768 * 1.25));
+      expect(setTransformSpy).toHaveBeenCalledWith(
+        Math.round(1349 * 1.25) / 1349,
+        0,
+        0,
+        Math.round(768 * 1.25) / 768,
+        0,
+        0,
+      );
+
+      // Simulate direct pointerdown without a preceding pointermove
+      window.dispatchEvent(new MouseEvent('pointerdown', { clientX: 612, clientY: 308 }));
+      const nextFrame = rafQueue.shift();
+      nextFrame?.(performance.now() + 24);
+
+      expect(arcSpy).toHaveBeenCalled();
+      const matchedCenteredRipple = arcSpy.mock.calls.some(
+        ([cx, cy]) => cx === 600 && cy === 300,
+      );
+      expect(matchedCenteredRipple).toBe(true);
+
+      // Simulate dynamic scrollbar change caught by ResizeObserver
+      currentRect = { left: 0, top: 0, width: 1330, height: 750 };
+      for (const cb of observerCallbacks) {
+        cb([], {} as ResizeObserver);
+      }
+      expect(canvas.width).toBe(Math.round(1330 * 1.25));
+      expect(canvas.height).toBe(Math.round(750 * 1.25));
+
+      unmount();
+      expect(disconnectSpy).toHaveBeenCalled();
+    } finally {
+      HTMLCanvasElement.prototype.getContext = origGetContext;
+      HTMLCanvasElement.prototype.getBoundingClientRect = origGetRect;
+      window.requestAnimationFrame = origRaf;
+      window.cancelAnimationFrame = origCancelRaf;
+      Object.defineProperty(window, 'innerWidth', { value: origInnerWidth, configurable: true });
+      Object.defineProperty(window, 'innerHeight', { value: origInnerHeight, configurable: true });
+      Object.defineProperty(window, 'devicePixelRatio', { value: origDpr, configurable: true });
+      globalThis.ResizeObserver = origResizeObserver;
+    }
+  });
 });

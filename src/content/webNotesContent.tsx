@@ -92,11 +92,11 @@ const HOST_ID = 'czw-web-notes-host';
 
   function mountIntoDom() {
     if (mountedRoot) return;
-    if (!document.body) {
+    const targetParent = document.documentElement || document.body;
+    if (!targetParent) {
       window.addEventListener('DOMContentLoaded', mountIntoDom, { once: true });
       return;
     }
-    const targetParent = document.body;
     const stale = document.getElementById(HOST_ID);
     if (stale) stale.remove();
 
@@ -136,7 +136,7 @@ const HOST_ID = 'czw-web-notes-host';
 
   function ensureMounted() {
     if (mountedRoot) return;
-    if (document.body) {
+    if (document.documentElement || document.body) {
       mountIntoDom();
     } else {
       window.addEventListener('DOMContentLoaded', mountIntoDom, { once: true });
