@@ -30,10 +30,18 @@ export interface ActiveTabInfo {
   incognito: boolean;
 }
 
+const FALLBACK_MENU_DISABLED_HOSTS_KEY = 'czw_notes_fallback_disabled_hosts';
+
+function normalizeHostKey(raw: string | null | undefined): string {
+  if (typeof raw !== 'string') return '';
+  return raw.trim().toLowerCase().replace(/^www\./, '');
+}
+
 export function PopupApp() {
   const storage = useMemo(() => createStorageAdapter(), []);
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   const [notesState, setNotesState] = useState<StickyNotesState>({ version: 2, notes: [] });
+  const [disabledFallbackHosts, setDisabledFallbackHosts] = useState<string[]>([]);
   const notesStateRef = useRef<StickyNotesState>(notesState);
   notesStateRef.current = notesState;
   const [tab, setTab] = useState<ActiveTabInfo>(() => ({
@@ -57,12 +65,18 @@ export function PopupApp() {
     Promise.all([
       loadSettingsWithMigration(storage),
       loadStickyNotesState(storage),
+      storage.get<string[]>(FALLBACK_MENU_DISABLED_HOSTS_KEY, []),
       g.chrome?.tabs?.query?.({ active: true, currentWindow: true }) ?? Promise.resolve([]),
-    ]).then(([loadedSettings, loadedNotes, tabs]) => {
+    ]).then(([loadedSettings, loadedNotes, loadedDisabledHosts, tabs]) => {
       if (!active) return;
       setSettings(loadedSettings);
       setNotesState(loadedNotes);
       notesStateRef.current = loadedNotes;
+      setDisabledFallbackHosts(
+        Array.isArray(loadedDisabledHosts)
+          ? loadedDisabledHosts.map(normalizeHostKey).filter(Boolean)
+          : [],
+      );
       const first = tabs[0];
       if (first) {
         setTab({
@@ -148,6 +162,9 @@ export function PopupApp() {
 
   const loc = settings.locale;
   const host = tab.url ? extractSiteHost(tab.url) : null;
+  const normalizedHost = normalizeHostKey(host);
+  const fallbackMenuEnabledOnHost =
+    Boolean(normalizedHost) && !disabledFallbackHosts.includes(normalizedHost);
   const webEnabled = settings.widgets.webNotesEnabled !== false;
   const sortedNotes = [...notesState.notes].sort((a, b) => b.updatedAt - a.updatedAt);
 
@@ -361,6 +378,24 @@ export function PopupApp() {
           }}
         />
       </label>
+
+      {host && (
+        <label className="cz-popup-toggle-row">
+          <span>{t(loc, 'notes.popupFallbackMenuHost', { host })}</span>
+          <input
+            type="checkbox"
+            checked={fallbackMenuEnabledOnHost}
+            onChange={(e) => {
+              const enable = e.target.checked;
+              const nextHosts = enable
+                ? disabledFallbackHosts.filter((h) => h !== normalizedHost)
+                : Array.from(new Set([...disabledFallbackHosts, normalizedHost]));
+              setDisabledFallbackHosts(nextHosts);
+              void storage.set(FALLBACK_MENU_DISABLED_HOSTS_KEY, nextHosts);
+            }}
+          />
+        </label>
+      )}
 
       {!host ? (
         <p className="cz-popup-empty">{t(loc, 'notes.popupUnsupportedPage')}</p>
