@@ -239,9 +239,9 @@ export function CursorEffectsLayer({
       ctx?.setTransform(scaleX, 0, 0, scaleY, 0, 0);
     };
 
-    const syncCanvasGeometry = () => {
+    const syncCanvasGeometry = (): boolean => {
       const box = measureCanvasBox();
-      if (!box.hasLayoutBox) return;
+      if (!box.hasLayoutBox) return false;
       rectLeft = box.left;
       rectTop = box.top;
       const nextDpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -251,7 +251,9 @@ export function CursorEffectsLayer({
         nextDpr !== dpr
       ) {
         resize();
+        return true;
       }
+      return false;
     };
 
     const toCanvasCoords = (clientX: number, clientY: number) => ({
@@ -369,6 +371,8 @@ export function CursorEffectsLayer({
         clearCanvas();
         return;
       }
+
+      syncCanvasGeometry();
 
       const dtMs = Math.min(48, Math.max(4, now - lastFrameTime));
       const dt = dtMs / 16.667;
@@ -648,9 +652,7 @@ export function CursorEffectsLayer({
         clearCanvas();
         return;
       }
-      if (!pointerInside) {
-        syncCanvasGeometry();
-      }
+      syncCanvasGeometry();
       const { x, y } = toCanvasCoords(e.clientX, e.clientY);
 
       if (!pointerInside) {
@@ -772,10 +774,17 @@ export function CursorEffectsLayer({
       clearCanvas();
     };
 
+    const handleViewportResize = () => {
+      resize();
+      if (pointerInside && rafId === null) {
+        scheduleFrame();
+      }
+    };
+
     let resizeObserver: ResizeObserver | null = null;
     if (typeof ResizeObserver !== 'undefined') {
       resizeObserver = new ResizeObserver(() => {
-        resize();
+        handleViewportResize();
       });
       resizeObserver.observe(canvas);
     }
@@ -783,7 +792,8 @@ export function CursorEffectsLayer({
     window.addEventListener('pointerdown', handlePointerDown, { passive: true, capture: true });
     window.addEventListener('pointerup', handlePointerUp, { passive: true, capture: true });
     window.addEventListener('blur', handleLeave);
-    window.addEventListener('resize', resize, { passive: true });
+    window.addEventListener('resize', handleViewportResize, { passive: true });
+    window.visualViewport?.addEventListener('resize', handleViewportResize, { passive: true });
     document.addEventListener('mouseleave', handleLeave);
 
     return () => {
@@ -793,7 +803,8 @@ export function CursorEffectsLayer({
       window.removeEventListener('pointerdown', handlePointerDown, { capture: true });
       window.removeEventListener('pointerup', handlePointerUp, { capture: true });
       window.removeEventListener('blur', handleLeave);
-      window.removeEventListener('resize', resize);
+      window.removeEventListener('resize', handleViewportResize);
+      window.visualViewport?.removeEventListener('resize', handleViewportResize);
       document.removeEventListener('mouseleave', handleLeave);
       clearCanvas();
     };
@@ -846,6 +857,11 @@ export function CursorEffectsLayer({
             inset: 0,
             width: '100%',
             height: '100%',
+            maxWidth: 'none',
+            maxHeight: 'none',
+            minWidth: 0,
+            minHeight: 0,
+            aspectRatio: 'auto',
             margin: 0,
             padding: 0,
             border: 0,

@@ -102,8 +102,21 @@ const HOST_ID = 'czw-web-notes-host';
 
     const host = document.createElement('div');
     host.id = HOST_ID;
-    host.style.cssText =
-      'all: initial; position: fixed; inset: 0; z-index: 2147483645; pointer-events: none;';
+    host.style.cssText = [
+      'all: initial',
+      'position: fixed !important',
+      'inset: 0 !important',
+      'width: 100% !important',
+      'height: 100% !important',
+      'max-width: none !important',
+      'max-height: none !important',
+      'transform: none !important',
+      'contain: none !important',
+      'filter: none !important',
+      'perspective: none !important',
+      'z-index: 2147483645 !important',
+      'pointer-events: none !important',
+    ].join('; ') + ';';
 
     const shadow = host.attachShadow({ mode: 'open' });
     const cssText = adaptNotesCssForShadow(notesWidgetsCss, webNotesShadowBaseCss);

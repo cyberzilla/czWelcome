@@ -19,6 +19,11 @@ import {
   buildTaperedRibbonGeometry,
   resolveCursorColor,
 } from '../../src/newtab/effects/cursorStyles';
+import {
+  InkFluidEngine,
+  ShockwaveEngine,
+  type EffectRenderContext,
+} from '../../src/newtab/effects/cursorSimulators';
 
 describe('Cursor Effects Engine, Settings Controls, SVG Pointers, and Website Toggle', () => {
   beforeEach(() => {
@@ -548,6 +553,202 @@ describe('Cursor Effects Engine, Settings Controls, SVG Pointers, and Website To
       Object.defineProperty(window, 'innerHeight', { value: origInnerHeight, configurable: true });
       Object.defineProperty(window, 'devicePixelRatio', { value: origDpr, configurable: true });
       globalThis.ResizeObserver = origResizeObserver;
+    }
+  });
+
+  it('keeps square isotropic cells for InkFluid and Shockwave when browser shrinks to wide/flat or narrow/tall viewports', () => {
+    const drawImageCalls: Array<{ w: number; h: number; dstW: number; dstH: number }> = [];
+    const makeCtx = () =>
+      ({
+        clearRect: vi.fn(),
+        save: vi.fn(),
+        restore: vi.fn(),
+        putImageData: vi.fn(),
+        createImageData: vi.fn((w: number, h: number) => ({
+          width: w,
+          height: h,
+          data: new Uint8ClampedArray(w * h * 4),
+        })),
+        drawImage: vi.fn((img: HTMLCanvasElement, _dx: number, _dy: number, dw: number, dh: number) => {
+          drawImageCalls.push({ w: img.width, h: img.height, dstW: dw, dstH: dh });
+        }),
+        imageSmoothingEnabled: true,
+      }) as unknown as CanvasRenderingContext2D;
+
+    const origGetContext = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = vi.fn(() => makeCtx()) as unknown as typeof HTMLCanvasElement.prototype.getContext;
+
+    try {
+      const ctx = makeCtx();
+      const baseRc = (width: number, height: number): EffectRenderContext => ({
+        ctx,
+        width,
+        height,
+        now: 1000,
+        dtMs: 16,
+        dt: 1,
+        pointerX: width * 0.5,
+        pointerY: height * 0.5,
+        pointerInside: true,
+        pointerDown: false,
+        hoveringInteractive: false,
+        scale: 1,
+        alphaFactor: 1,
+        rgb: [245, 158, 11],
+        hiRgb: [255, 224, 178],
+        effectiveTheme: 'dark',
+      });
+
+      // Short wide window (1280x360) and narrow tall window (420x760)
+      const fluid = new InkFluidEngine();
+      fluid.onMove(600, 180, 1280, 360, 100, 1);
+      fluid.onMove(640, 200, 1280, 360, 116, 1);
+      expect(fluid.render(baseRc(1280, 360))).toBe(true);
+      const wideFluidDraw = drawImageCalls.pop()!;
+      expect((wideFluidDraw.w / wideFluidDraw.h) / (1280 / 360)).toBeGreaterThan(0.92);
+      expect((wideFluidDraw.w / wideFluidDraw.h) / (1280 / 360)).toBeLessThan(1.08);
+
+      // Resizing mid-fluid preserves active energy & re-adapts grid to narrow portrait
+      expect(fluid.render(baseRc(420, 760))).toBe(true);
+      const tallFluidDraw = drawImageCalls.pop()!;
+      expect((tallFluidDraw.w / tallFluidDraw.h) / (420 / 760)).toBeGreaterThan(0.92);
+      expect((tallFluidDraw.w / tallFluidDraw.h) / (420 / 760)).toBeLessThan(1.08);
+
+      const wave = new ShockwaveEngine();
+      wave.impulse(640, 180, 1280, 360, 1.75, 1);
+      expect(wave.render(baseRc(1280, 360))).toBe(true);
+      const wideWaveDraw = drawImageCalls.pop()!;
+      expect((wideWaveDraw.w / wideWaveDraw.h) / (1280 / 360)).toBeGreaterThan(0.92);
+      expect((wideWaveDraw.w / wideWaveDraw.h) / (1280 / 360)).toBeLessThan(1.08);
+
+      expect(wave.render(baseRc(420, 760))).toBe(true);
+      const tallWaveDraw = drawImageCalls.pop()!;
+      expect((tallWaveDraw.w / tallWaveDraw.h) / (420 / 760)).toBeGreaterThan(0.92);
+      expect((tallWaveDraw.w / tallWaveDraw.h) / (420 / 760)).toBeLessThan(1.08);
+    } finally {
+      HTMLCanvasElement.prototype.getContext = origGetContext;
+    }
+  });
+
+  it('resyncs canvas backing buffer and transform during tick/pointermove if browser shrinks without waiting for ResizeObserver', () => {
+    const setTransformSpy = vi.fn();
+    const ctxStub = {
+      clearRect: vi.fn(),
+      setTransform: setTransformSpy,
+      fillRect: vi.fn(),
+      strokeRect: vi.fn(),
+      fillText: vi.fn(),
+      beginPath: vi.fn(),
+      closePath: vi.fn(),
+      moveTo: vi.fn(),
+      lineTo: vi.fn(),
+      quadraticCurveTo: vi.fn(),
+      bezierCurveTo: vi.fn(),
+      arc: vi.fn(),
+      ellipse: vi.fn(),
+      fill: vi.fn(),
+      stroke: vi.fn(),
+      save: vi.fn(),
+      restore: vi.fn(),
+      translate: vi.fn(),
+      rotate: vi.fn(),
+      scale: vi.fn(),
+      drawImage: vi.fn(),
+      putImageData: vi.fn(),
+      createImageData: vi.fn((w: number, h: number) => ({
+        width: w,
+        height: h,
+        data: new Uint8ClampedArray(w * h * 4),
+      })),
+      createRadialGradient: vi.fn(() => ({ addColorStop: vi.fn() })),
+      createLinearGradient: vi.fn(() => ({ addColorStop: vi.fn() })),
+      fillStyle: '',
+      strokeStyle: '',
+      lineWidth: 1,
+      lineCap: 'round',
+      lineJoin: 'round',
+      font: '',
+      textAlign: 'center',
+      textBaseline: 'middle',
+      globalAlpha: 1,
+      globalCompositeOperation: 'source-over',
+      shadowColor: 'transparent',
+      shadowBlur: 0,
+      shadowOffsetY: 0,
+      imageSmoothingEnabled: true,
+    };
+
+    const origGetContext = HTMLCanvasElement.prototype.getContext;
+    const origGetRect = HTMLCanvasElement.prototype.getBoundingClientRect;
+    const origRaf = window.requestAnimationFrame;
+    const origCancelRaf = window.cancelAnimationFrame;
+    const origDpr = window.devicePixelRatio;
+    const rafQueue: FrameRequestCallback[] = [];
+    let currentRect = { left: 0, top: 0, width: 1280, height: 800 };
+
+    HTMLCanvasElement.prototype.getContext = vi.fn(
+      () => ctxStub,
+    ) as unknown as typeof HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getBoundingClientRect = vi.fn(
+      () =>
+        ({
+          ...currentRect,
+          right: currentRect.width,
+          bottom: currentRect.height,
+          x: 0,
+          y: 0,
+          toJSON: () => currentRect,
+        }) as DOMRect,
+    );
+    window.requestAnimationFrame = vi.fn((cb: FrameRequestCallback) => {
+      rafQueue.push(cb);
+      return rafQueue.length;
+    });
+    window.cancelAnimationFrame = vi.fn(() => {
+      rafQueue.length = 0;
+    });
+    Object.defineProperty(window, 'devicePixelRatio', { value: 1, configurable: true });
+
+    try {
+      const { container, unmount } = render(
+        <CursorEffectsLayer
+          cursor={{ ...DEFAULT_CURSOR_SETTINGS, style: 'spring-ring' }}
+          accentColor="#f59e0b"
+          effectiveTheme="dark"
+          scope="newtab"
+        />,
+      );
+      const canvas = container.querySelector('canvas.cz-cursor-canvas') as HTMLCanvasElement;
+      expect(canvas).toHaveStyle({ maxWidth: 'none', maxHeight: 'none', aspectRatio: 'auto' });
+
+      // Pointer enters & moves inside large viewport
+      window.dispatchEvent(new MouseEvent('pointermove', { clientX: 400, clientY: 300 }));
+      expect(canvas.width).toBe(1280);
+      expect(canvas.height).toBe(800);
+
+      // Browser shrinks vertically while pointerInside === true, even before ResizeObserver fires
+      currentRect = { left: 0, top: 0, width: 960, height: 340 };
+      Object.defineProperty(window, 'devicePixelRatio', { value: 0.75, configurable: true });
+      const nextFrame = rafQueue.shift();
+      nextFrame?.(performance.now() + 16);
+
+      expect(canvas.width).toBe(Math.round(960 * 0.75));
+      expect(canvas.height).toBe(Math.round(340 * 0.75));
+      expect(setTransformSpy).toHaveBeenLastCalledWith(
+        Math.round(960 * 0.75) / 960,
+        0,
+        0,
+        Math.round(340 * 0.75) / 340,
+        0,
+        0,
+      );
+      unmount();
+    } finally {
+      HTMLCanvasElement.prototype.getContext = origGetContext;
+      HTMLCanvasElement.prototype.getBoundingClientRect = origGetRect;
+      window.requestAnimationFrame = origRaf;
+      window.cancelAnimationFrame = origCancelRaf;
+      Object.defineProperty(window, 'devicePixelRatio', { value: origDpr, configurable: true });
     }
   });
 });

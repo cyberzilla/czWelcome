@@ -1,6 +1,6 @@
 {
   "name": "czwelcome",
-  "version": "0.0.13",
+  "version": "0.0.14",
   "description": "Minimalist customizable New Tab startpage (Bonjourr-inspired) with trilingual EN/ID/AR support, Quranic Tafsir quotes, and kids educational games.",
   "main": "index.js",
   "directories": {

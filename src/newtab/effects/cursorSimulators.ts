@@ -1244,10 +1244,71 @@ export class PaperPlaneEngine {
 /* 13. INK FLUID VORTICES (2D EULERIAN FLUID SOLVER)                          */
 /* -------------------------------------------------------------------------- */
 
+/**
+ * Computes an isotropic (square-cell) simulation grid so offscreen fluid/wave
+ * effects never stretch or squash into ellipses when the browser resizes or shrinks.
+ */
+function computeSquareGridGeometry(
+  width: number,
+  height: number,
+  targetCells: number,
+  minCellPx: number,
+  maxCellPx: number,
+  minCols: number,
+  minRows: number,
+  maxDim: number,
+): { cols: number; rows: number; cellPx: number } {
+  const safeW = Math.max(64, Number.isFinite(width) ? width : 1280);
+  const safeH = Math.max(64, Number.isFinite(height) ? height : 720);
+  const area = safeW * safeH;
+  const cellPx = clampNumber(Math.sqrt(area / targetCells), minCellPx, maxCellPx);
+  let cols = Math.max(minCols, Math.round(safeW / cellPx));
+  let rows = Math.max(minRows, Math.round(safeH / cellPx));
+  if (cols > maxDim || rows > maxDim) {
+    const downScale = maxDim / Math.max(cols, rows);
+    cols = Math.max(minCols, Math.round(cols * downScale));
+    rows = Math.max(minRows, Math.round(rows * downScale));
+  }
+  const effectiveCellPx = (safeW / cols + safeH / rows) * 0.5;
+  return { cols, rows, cellPx: effectiveCellPx };
+}
+
+function resampleGridBilinear(
+  src: Float32Array,
+  oldW: number,
+  oldH: number,
+  newW: number,
+  newH: number,
+): Float32Array<ArrayBuffer> {
+  const dst = new Float32Array(newW * newH);
+  if (oldW < 2 || oldH < 2 || newW < 2 || newH < 2) return dst;
+  for (let y = 0; y < newH; y++) {
+    const sy = (y / (newH - 1)) * (oldH - 1);
+    const y0 = Math.floor(sy);
+    const y1 = Math.min(oldH - 1, y0 + 1);
+    const ty = sy - y0;
+    for (let x = 0; x < newW; x++) {
+      const sx = (x / (newW - 1)) * (oldW - 1);
+      const x0 = Math.floor(sx);
+      const x1 = Math.min(oldW - 1, x0 + 1);
+      const tx = sx - x0;
+      const i00 = y0 * oldW + x0;
+      const i10 = y0 * oldW + x1;
+      const i01 = y1 * oldW + x0;
+      const i11 = y1 * oldW + x1;
+      const top = src[i00] * (1 - tx) + src[i10] * tx;
+      const bot = src[i01] * (1 - tx) + src[i11] * tx;
+      dst[y * newW + x] = top * (1 - ty) + bot * ty;
+    }
+  }
+  return dst;
+}
+
 export class InkFluidEngine {
-  private readonly cols = 88;
-  private readonly rows = 52;
-  private readonly n = 88 * 52;
+  private cols = 88;
+  private rows = 52;
+  private n = 88 * 52;
+  private cellPx = 20;
   private u = new Float32Array(this.n);
   private v = new Float32Array(this.n);
   private uPrev = new Float32Array(this.n);
@@ -1275,6 +1336,47 @@ export class InkFluidEngine {
     this.hasEnergy = false;
   }
 
+  private syncGrid(width: number, height: number) {
+    const geom = computeSquareGridGeometry(width, height, 4600, 9, 24, 20, 16, 140);
+    this.cellPx = geom.cellPx;
+    if (geom.cols === this.cols && geom.rows === this.rows) return;
+
+    const oldW = this.cols;
+    const oldH = this.rows;
+    const nextW = geom.cols;
+    const nextH = geom.rows;
+    const nextN = nextW * nextH;
+
+    if (this.hasEnergy) {
+      this.u = resampleGridBilinear(this.u, oldW, oldH, nextW, nextH);
+      this.v = resampleGridBilinear(this.v, oldW, oldH, nextW, nextH);
+      this.dye = resampleGridBilinear(this.dye, oldW, oldH, nextW, nextH);
+      this.dyeHue = resampleGridBilinear(this.dyeHue, oldW, oldH, nextW, nextH);
+    } else {
+      this.u = new Float32Array(nextN);
+      this.v = new Float32Array(nextN);
+      this.dye = new Float32Array(nextN);
+      this.dyeHue = new Float32Array(nextN);
+    }
+    this.uPrev = new Float32Array(nextN);
+    this.vPrev = new Float32Array(nextN);
+    this.p = new Float32Array(nextN);
+    this.div = new Float32Array(nextN);
+    this.curl = new Float32Array(nextN);
+    this.dyePrev = new Float32Array(nextN);
+    this.cols = nextW;
+    this.rows = nextH;
+    this.n = nextN;
+
+    if (this.offCanvas) {
+      this.offCanvas.width = nextW;
+      this.offCanvas.height = nextH;
+      if (this.offCtx && typeof this.offCtx.createImageData === 'function') {
+        this.imgData = this.offCtx.createImageData(nextW, nextH);
+      }
+    }
+  }
+
   private ensureSurface(): CanvasRenderingContext2D | null {
     if (typeof document === 'undefined') return null;
     if (!this.offCanvas) {
@@ -1289,12 +1391,19 @@ export class InkFluidEngine {
       if (this.offCtx && typeof this.offCtx.createImageData === 'function') {
         this.imgData = this.offCtx.createImageData(this.cols, this.rows);
       }
+    } else if (this.offCanvas.width !== this.cols || this.offCanvas.height !== this.rows) {
+      this.offCanvas.width = this.cols;
+      this.offCanvas.height = this.rows;
+      if (this.offCtx && typeof this.offCtx.createImageData === 'function') {
+        this.imgData = this.offCtx.createImageData(this.cols, this.rows);
+      }
     }
     return this.offCtx;
   }
 
   onMove(x: number, y: number, width: number, height: number, now: number, scale: number) {
     if (width <= 0 || height <= 0) return;
+    this.syncGrid(width, height);
     if (this.lastX === null || this.lastY === null) {
       this.lastX = x;
       this.lastY = y;
@@ -1309,8 +1418,9 @@ export class InkFluidEngine {
 
     const gx = Math.floor((x / width) * (this.cols - 2)) + 1;
     const gy = Math.floor((y / height) * (this.rows - 2)) + 1;
-    const rad = Math.max(1, Math.round(2.4 * scale));
-    const force = clampNumber(dist * 0.28, 0.5, 16);
+    const rad = Math.max(1, Math.round((46 * scale) / Math.max(8, this.cellPx)));
+    const cellSpeedGain = clampNumber(20 / Math.max(8, this.cellPx), 0.75, 1.5);
+    const force = clampNumber(dist * 0.28 * cellSpeedGain, 0.5, 16);
     const fx = (dx / dist) * force;
     const fy = (dy / dist) * force;
     const hueMix = 0.5 + 0.5 * Math.sin(now * 0.0018);
@@ -1358,6 +1468,7 @@ export class InkFluidEngine {
 
   render(rc: EffectRenderContext): boolean {
     if (!this.hasEnergy) return false;
+    this.syncGrid(rc.width, rc.height);
     const w = this.cols;
     const h = this.rows;
     const dtStep = clampNumber(rc.dt * 0.65, 0.25, 1.3);
@@ -1453,9 +1564,10 @@ export class InkFluidEngine {
 /* -------------------------------------------------------------------------- */
 
 export class ShockwaveEngine {
-  private readonly cols = 152;
-  private readonly rows = 92;
-  private readonly n = 152 * 92;
+  private cols = 152;
+  private rows = 92;
+  private n = 152 * 92;
+  private cellPx = 12;
   private prev = new Float32Array(this.n);
   private curr = new Float32Array(this.n);
   private next = new Float32Array(this.n);
@@ -1469,6 +1581,38 @@ export class ShockwaveEngine {
     this.curr.fill(0);
     this.next.fill(0);
     this.hasEnergy = false;
+  }
+
+  private syncGrid(width: number, height: number) {
+    const geom = computeSquareGridGeometry(width, height, 14000, 6, 15, 28, 22, 220);
+    this.cellPx = geom.cellPx;
+    if (geom.cols === this.cols && geom.rows === this.rows) return;
+
+    const oldW = this.cols;
+    const oldH = this.rows;
+    const nextW = geom.cols;
+    const nextH = geom.rows;
+    const nextN = nextW * nextH;
+
+    if (this.hasEnergy) {
+      this.prev = resampleGridBilinear(this.prev, oldW, oldH, nextW, nextH);
+      this.curr = resampleGridBilinear(this.curr, oldW, oldH, nextW, nextH);
+    } else {
+      this.prev = new Float32Array(nextN);
+      this.curr = new Float32Array(nextN);
+    }
+    this.next = new Float32Array(nextN);
+    this.cols = nextW;
+    this.rows = nextH;
+    this.n = nextN;
+
+    if (this.offCanvas) {
+      this.offCanvas.width = nextW;
+      this.offCanvas.height = nextH;
+      if (this.offCtx && typeof this.offCtx.createImageData === 'function') {
+        this.imgData = this.offCtx.createImageData(nextW, nextH);
+      }
+    }
   }
 
   private ensureSurface(): CanvasRenderingContext2D | null {
@@ -1485,15 +1629,22 @@ export class ShockwaveEngine {
       if (this.offCtx && typeof this.offCtx.createImageData === 'function') {
         this.imgData = this.offCtx.createImageData(this.cols, this.rows);
       }
+    } else if (this.offCanvas.width !== this.cols || this.offCanvas.height !== this.rows) {
+      this.offCanvas.width = this.cols;
+      this.offCanvas.height = this.rows;
+      if (this.offCtx && typeof this.offCtx.createImageData === 'function') {
+        this.imgData = this.offCtx.createImageData(this.cols, this.rows);
+      }
     }
     return this.offCtx;
   }
 
   impulse(x: number, y: number, width: number, height: number, strength: number, scale: number) {
     if (width <= 0 || height <= 0) return;
+    this.syncGrid(width, height);
     const gx = Math.floor((x / width) * (this.cols - 2)) + 1;
     const gy = Math.floor((y / height) * (this.rows - 2)) + 1;
-    const rad = Math.max(2, Math.round(2.6 * scale));
+    const rad = Math.max(2, Math.round((31 * scale) / Math.max(5, this.cellPx)));
 
     for (let oy = -rad; oy <= rad; oy++) {
       const py = gy + oy;
@@ -1511,6 +1662,7 @@ export class ShockwaveEngine {
   }
 
   render(rc: EffectRenderContext): boolean {
+    this.syncGrid(rc.width, rc.height);
     if (rc.pointerInside && rc.pointerDown) {
       this.impulse(rc.pointerX, rc.pointerY, rc.width, rc.height, 0.25 * rc.dt, rc.scale);
     }
