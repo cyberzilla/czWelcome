@@ -3475,15 +3475,15 @@ export class CatCompanionEngine {
     // Subtle crisp paper edge outside the vinyl sticker contour on bright backgrounds
     if (rc.effectiveTheme === 'light') {
       const outerPaperRim = '#c7cbd3';
-      const paperWidth = px * 6.4;
+      const paperWidth = px * 3.1;
       for (const part of parts) {
         part.draw(outerPaperRim, paperWidth);
       }
     }
 
-    // PASS 1: Unified Vinyl Sticker Contour (joins torso, legs, tail, head, ears seamlessly)
+    // PASS 1: Unified Vinyl Sticker Contour (slim ~1.1px crisp white sticker edge)
     const stickerRim = '#f6f6f3';
-    const stickerWidth = px * 4.8;
+    const stickerWidth = px * 2.4;
     for (const part of parts) {
       part.draw(stickerRim, stickerWidth);
     }
