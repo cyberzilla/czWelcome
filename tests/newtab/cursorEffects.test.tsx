@@ -895,13 +895,23 @@ describe('Cursor Effects Engine, Settings Controls, SVG Pointers, and Website To
       expect(cat.render(makeRc({ now: rollNow + 16, dtMs: 16, dt: 1, pointerX: 520, pointerY: 280 }), 'black')).toBe(true);
     }
 
-    // Rapid back-and-forth reversals trigger dizzy stars
+    // Dragging while button held engages stretched play-bow pose without errors
+    cat.onMove(420, 260, 3100, 1);
+    expect(cat.render(makeRc({ now: 3116, pointerX: 420, pointerY: 260, pointerDown: true }), 'black')).toBe(true);
+
+    // Gentle hover wiggle triggers happy pose + side wiggle brackets
+    cat.onMove(425, 250, 3160, 1);
+    cat.onMove(428, 252, 3180, 1);
+    expect(cat.render(makeRc({ now: 3190, pointerX: 428, pointerY: 252 }), 'black')).toBe(true);
+
+    // Rapid back-and-forth reversals trigger belly-up dizzy pose + 3 orbiting stars
     let t = 3200;
     for (let i = 0; i < 8; i++) {
       t += 32;
       cat.onMove(i % 2 === 0 ? 400 : 560, 280, t, 1);
     }
     expect(cat.render(makeRc({ now: t + 16, pointerX: 560, pointerY: 280 }), 'accent')).toBe(true);
+    expect(cat.render(makeRc({ now: t + 180, dtMs: 32, dt: 2, pointerX: 560, pointerY: 280 }), 'black')).toBe(true);
 
     // Settling idle at cursor for > 4s transitions into curled sleep and emits Z / z glyphs
     let simNow = t + 32;
