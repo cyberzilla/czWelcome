@@ -2344,11 +2344,11 @@ export class CatCompanionEngine {
     }
 
     const sec = rc.dtMs / 1000;
-    const px = 0.64 * rc.scale; // ~1px world scale so resting cat is ~38px
-    const minX = 22 * rc.scale;
-    const maxX = Math.max(minX + 1, rc.width - 22 * rc.scale);
-    const minY = 28 * rc.scale;
-    const maxY = Math.max(minY + 1, rc.height - 12 * rc.scale);
+    const px = 0.92 * rc.scale; // ~38-44px crisp cat silhouette at 100% scale
+    const minX = 28 * rc.scale;
+    const maxX = Math.max(minX + 1, rc.width - 28 * rc.scale);
+    const minY = 40 * rc.scale;
+    const maxY = Math.max(minY + 1, rc.height - 14 * rc.scale);
 
     if (rc.pointerInside && this.cx < -500) {
       this.cx = clampNumber(rc.pointerX - 24 * rc.scale, minX, maxX);
@@ -2399,8 +2399,8 @@ export class CatCompanionEngine {
     const directDy = rc.pointerY - this.cy;
     const directDist = Math.hypot(directDx, directDy);
 
-    const stopDist = 30 * rc.scale;
-    const runDist = 110 * rc.scale;
+    const stopDist = 36 * rc.scale;
+    const runDist = 118 * rc.scale;
 
     if (!isDizzy && directDist > stopDist) {
       const chaseExcess = directDist - stopDist;
@@ -2742,12 +2742,14 @@ export class CatCompanionEngine {
     const palette = resolveCatCoatPalette(coatId, rc);
     const ctx = rc.ctx;
     ctx.save();
-    ctx.globalAlpha = rc.alphaFactor;
-
-    // 1. Soft Isometric Ground Shadow
+    // 1. Soft Isometric Ground Shadow (respects intensity softly, never makes cat translucent)
+    ctx.globalAlpha = 1;
+    const shadowAlphaScale = 0.65 + 0.35 * rc.alphaFactor;
     ctx.save();
     const shCenter = projectIso(v3(waistW.x, 0, waistW.z), this.cx, this.cy, px);
-    ctx.fillStyle = rc.effectiveTheme === 'light' ? 'rgba(15, 23, 42, 0.16)' : 'rgba(0, 0, 0, 0.34)';
+    ctx.fillStyle = rc.effectiveTheme === 'light'
+      ? `rgba(15, 23, 42, ${(0.16 * shadowAlphaScale).toFixed(3)})`
+      : `rgba(0, 0, 0, ${(0.34 * shadowAlphaScale).toFixed(3)})`;
     ctx.beginPath();
     ctx.ellipse(
       shCenter.x,
@@ -3146,7 +3148,7 @@ export class CatCompanionEngine {
     ctx.restore();
 
     // World-space Floating Particles (sleep Zzz, happy hearts, click sparks)
-    this.drawFloatFx(ctx, rc.alphaFactor, rc.rgb, rc.hiRgb);
+    this.drawFloatFx(ctx, Math.max(0.65, rc.alphaFactor), rc.rgb, rc.hiRgb);
     return true;
   }
 }

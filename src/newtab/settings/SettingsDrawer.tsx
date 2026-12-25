@@ -767,7 +767,8 @@ export function SettingsDrawer({
                       />
                     </label>
 
-                    {effectiveCursor.style !== 'svg-pointer' && (
+                    {effectiveCursor.style !== 'svg-pointer' &&
+                      effectiveCursor.style !== 'cat-companion' && (
                       <label className="cz-setting-row">
                         <span>{t(loc, 'settings.cursorIntensity')} ({effectiveCursor.intensity}%)</span>
                         <input

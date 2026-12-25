@@ -781,6 +781,10 @@ describe('Cursor Effects Engine, Settings Controls, SVG Pointers, and Website To
     const fillTextSpy = vi.fn();
     const scaleSpy = vi.fn();
     const arcSpy = vi.fn();
+    const fillAlphas: number[] = [];
+    const fillSpy = vi.fn(() => {
+      fillAlphas.push(Number(ctxStub.globalAlpha));
+    });
     const ctxStub = {
       clearRect: vi.fn(),
       fillRect: vi.fn(),
@@ -795,10 +799,12 @@ describe('Cursor Effects Engine, Settings Controls, SVG Pointers, and Website To
       arc: arcSpy,
       ellipse: vi.fn(),
       setLineDash: vi.fn(),
-      fill: vi.fn(),
+      fill: fillSpy,
       stroke: vi.fn(),
       save: vi.fn(),
-      restore: vi.fn(),
+      restore: vi.fn(() => {
+        ctxStub.globalAlpha = 1;
+      }),
       translate: vi.fn(),
       rotate: vi.fn(),
       scale: scaleSpy,
@@ -827,17 +833,19 @@ describe('Cursor Effects Engine, Settings Controls, SVG Pointers, and Website To
       pointerDown: false,
       hoveringInteractive: false,
       scale: 1,
-      alphaFactor: 1,
+      alphaFactor: 0.45,
       rgb: [245, 158, 11],
       hiRgb: [255, 224, 178],
       effectiveTheme: 'dark',
       ...overrides,
     });
 
-    // Spawn and chase cursor across frames
+    // Spawn and chase cursor across frames — cat body & sticker must stay 100% opaque even when alphaFactor < 1
     cat.onMove(300, 220, 1000, 1);
     expect(cat.render(makeRc({ now: 1016, pointerX: 520, pointerY: 280 }), 'orange')).toBe(true);
     expect(arcSpy).toHaveBeenCalled();
+    expect(fillAlphas.length).toBeGreaterThan(0);
+    expect(fillAlphas.every((a) => a === 1)).toBe(true);
 
     // Click triggers paw swat & sparkles
     cat.onClick(520, 280, 1040, 1);
