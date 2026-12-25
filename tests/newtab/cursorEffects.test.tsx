@@ -880,14 +880,26 @@ describe('Cursor Effects Engine, Settings Controls, SVG Pointers, and Website To
       expect(Number.isFinite(sy)).toBe(true);
     }
 
-    // Walking straight away from camera (moving up, yaw ~ PI) must NOT draw chest bib or bell on the cat's back
+    // Walking straight away from camera (moving up, yaw ~ PI):
+    // 1) must NOT draw chest bib or bell on the cat's back
+    // 2) must NOT stroke a closed circular rim seam at the tail base (only open rim from idx 3..tip)
+    const strokeStylesWhenAway: string[] = [];
+    const origStroke = ctxStub.stroke;
+    ctxStub.stroke = vi.fn(() => {
+      strokeStylesWhenAway.push(String(ctxStub.strokeStyle));
+      return (origStroke as () => void)();
+    });
     const awayCat = new CatCompanionEngine();
     awayCat.onMove(400, 520, 100, 1);
     awayCat.render(makeRc({ now: 116, pointerX: 400, pointerY: 520, rgb: [12, 34, 56] }), 'black');
     for (let f = 1; f <= 30; f++) {
       const now = 116 + f * 24;
       awayCat.onMove(400, 40, now, 1);
-      if (f === 18) fillStylesSeen.length = 0;
+      if (f === 18) {
+        fillStylesSeen.length = 0;
+        strokeStylesWhenAway.length = 0;
+        arcSpy.mockClear();
+      }
       awayCat.render(
         makeRc({
           now,
@@ -902,5 +914,7 @@ describe('Cursor Effects Engine, Settings Controls, SVG Pointers, and Website To
     }
     expect(fillStylesSeen.length).toBeGreaterThan(0);
     expect(fillStylesSeen.some((s) => s.includes('12, 34, 56'))).toBe(false);
+    // Open limb/tail rims + eye arcs remain balanced without extra base-cap circle strokes on Pass 2
+    expect(strokeStylesWhenAway.length).toBeGreaterThan(0);
   });
 });

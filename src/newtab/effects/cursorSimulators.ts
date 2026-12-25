@@ -2117,57 +2117,6 @@ function solveTwoBoneIK(
   return { knee, paw };
 }
 
-function traceSmoothTailPolygon(
-  ctx: CanvasRenderingContext2D,
-  spine: readonly IsoPoint[],
-  rBase: number,
-  rTip: number,
-): void {
-  if (spine.length < 2) return;
-  const geom = buildTaperedRibbonGeometry(spine, rBase);
-  if (!geom) return;
-
-  // Slightly plump up tail tip instead of fading to a needle point
-  const n = geom.left.length;
-  const leftPts: { x: number; y: number }[] = [];
-  const rightPts: { x: number; y: number }[] = [];
-  for (let i = 0; i < n; i++) {
-    const u = n > 1 ? i / (n - 1) : 1;
-    const midX = (geom.left[i].x + geom.right[i].x) * 0.5;
-    const midY = (geom.left[i].y + geom.right[i].y) * 0.5;
-    const dx = geom.left[i].x - midX;
-    const dy = geom.left[i].y - midY;
-    const len = Math.hypot(dx, dy);
-    const nx = len > 1e-4 ? dx / len : 0;
-    const ny = len > 1e-4 ? dy / len : -1;
-    const desiredR = rBase * (1 - u) + rTip * u;
-    leftPts.push({ x: midX + nx * desiredR, y: midY + ny * desiredR });
-    rightPts.push({ x: midX - nx * desiredR, y: midY - ny * desiredR });
-  }
-
-  ctx.beginPath();
-  ctx.moveTo(leftPts[0].x, leftPts[0].y);
-  for (let i = 1; i < n; i++) {
-    ctx.lineTo(leftPts[i].x, leftPts[i].y);
-  }
-  const tipL = leftPts[n - 1];
-  const tipR = rightPts[n - 1];
-  const tipCx = (tipL.x + tipR.x) * 0.5;
-  const tipCy = (tipL.y + tipR.y) * 0.5;
-  const tipAng = Math.atan2(tipL.y - tipCy, tipL.x - tipCx);
-  ctx.arc(tipCx, tipCy, rTip, tipAng, tipAng - Math.PI, true);
-  for (let i = n - 2; i >= 0; i--) {
-    ctx.lineTo(rightPts[i].x, rightPts[i].y);
-  }
-  const baseL = leftPts[0];
-  const baseR = rightPts[0];
-  const baseCx = (baseL.x + baseR.x) * 0.5;
-  const baseCy = (baseL.y + baseR.y) * 0.5;
-  const baseAng = Math.atan2(baseR.y - baseCy, baseR.x - baseCx);
-  ctx.arc(baseCx, baseCy, rBase, baseAng, baseAng - Math.PI, true);
-  ctx.closePath();
-}
-
 function traceEarTriangle(
   ctx: CanvasRenderingContext2D,
   pBaseInner: IsoPoint,
@@ -2800,9 +2749,10 @@ export class CatCompanionEngine {
       }
     }
 
-    // Articulated smooth tapered tail in local space -> rotated to world
+    // Articulated smooth tapered tail rooted deeply inside pelvis with flared transition (zero base bulb/seam!)
     const tailPts: IsoPoint[] = [];
-    const tailN = 9;
+    const tailRadii: number[] = [];
+    const tailN = 12;
     const tailWaveA = Math.sin(rc.now * (isMoving ? 0.011 : 0.0036));
     const tailWaveB = Math.cos(rc.now * (isMoving ? 0.011 : 0.0036) - 0.7);
     for (let i = 0; i < tailN; i++) {
@@ -2811,11 +2761,11 @@ export class CatCompanionEngine {
       if (this.sleepBlend > 0.45) {
         const coilAngle = t * Math.PI * 1.08;
         lp = lerp3(
-          v3(pelvisLocal.x, pelvisLocal.y, pelvisLocal.z - t * 14),
+          v3(pelvisLocal.x, pelvisLocal.y - 0.5, pelvisLocal.z - 1.2 - t * 16),
           v3(
-            pelvisLocal.x + Math.sin(coilAngle) * 14.5,
-            Math.max(2, pelvisLocal.y - t * 4),
-            pelvisLocal.z - Math.cos(coilAngle) * 8 + t * 17,
+            pelvisLocal.x + Math.sin(coilAngle) * 14.0 * Math.min(1, t * 2.4),
+            Math.max(2, pelvisLocal.y - 0.4 - t * 3.8),
+            pelvisLocal.z - 1.2 - Math.sin(coilAngle * 0.85) * 6.5 + t * 16.5,
           ),
           this.sleepBlend,
         );
@@ -2825,12 +2775,26 @@ export class CatCompanionEngine {
         const groundWrap = this.sitBlend;
         lp = v3(
           pelvisLocal.x + sideWag + groundWrap * 10.5 * t,
-          pelvisLocal.y + (t * 21 - t * t * 4.5) * liftH - groundWrap * (pelvisLocal.y - 2.5) * t,
-          pelvisLocal.z - 4 - t * (15 + runBlend * 11) + groundWrap * 15 * t * t,
+          pelvisLocal.y - 0.5 + (t * 21.5 - t * t * 4.5) * liftH - groundWrap * (pelvisLocal.y - 2.5) * t,
+          pelvisLocal.z - 1.0 - t * (17.5 + runBlend * 11) + groundWrap * 15 * t * t,
         );
       }
       tailPts.push(projectIso(toBodyWorld(lp), this.cx, this.cy, px));
+      // Smooth flared fillet at pelvis root (4.4) tapering gently along tail to 1.65 at tip
+      const rootFlare = 1.65 * Math.pow(1 - t, 3.0);
+      tailRadii.push((2.8 * (1 - t) + 1.65 * t + rootFlare) * px);
     }
+    const tailSideWorld = add3(pelvisW, rotateYPR(v3(1, 0, 0), this.yaw, 0, 0));
+    const pelvisScreen = projectIso(pelvisW, this.cx, this.cy, px);
+    const tailSideScreen = projectIso(tailSideWorld, this.cx, this.cy, px);
+    const tailFallbackN = norm3(
+      v3(tailSideScreen.x - pelvisScreen.x, tailSideScreen.y - pelvisScreen.y, 0),
+      { x: 1, y: 0, z: 0 },
+    );
+    const tailTube = buildSmoothTubeGeom(tailPts, tailRadii, {
+      x: tailFallbackN.x,
+      y: tailFallbackN.y,
+    });
     const tailDepth = tailPts.reduce((acc, p) => acc + p.depth, 0) / tailPts.length;
 
     // Continuous sculpted spine + neck tube connecting pelvis -> mid -> chest -> neck -> head center seamlessly
@@ -2951,36 +2915,46 @@ export class CatCompanionEngine {
         kind: 'tail',
         depth: tailDepth,
         draw: (outlineColor, outlineWidth) => {
-          traceSmoothTailPolygon(ctx, tailPts, px * 2.9, px * 1.5);
+          if (!tailTube) return;
           if (outlineColor) {
             ctx.strokeStyle = outlineColor;
             ctx.fillStyle = outlineColor;
             ctx.lineWidth = outlineWidth;
             ctx.lineJoin = 'round';
             ctx.lineCap = 'round';
+            traceSmoothTubeClosed(ctx, tailTube);
             ctx.fill();
             ctx.stroke();
           } else {
-            ctx.strokeStyle = palette.rim;
-            ctx.lineWidth = Math.max(0.9, px * 1.25);
-            ctx.stroke();
+            traceSmoothTubeClosed(ctx, tailTube);
             ctx.fillStyle = rgba(palette.fur, 1);
             ctx.fill();
             if (palette.stripe && typeof ctx.setLineDash === 'function') {
               ctx.save();
+              if (typeof ctx.clip === 'function') {
+                traceSmoothTubeClosed(ctx, tailTube);
+                ctx.clip();
+              }
               ctx.beginPath();
-              ctx.moveTo(tailPts[0].x, tailPts[0].y);
-              for (let i = 1; i < tailPts.length; i++) {
+              ctx.moveTo(tailPts[3].x, tailPts[3].y);
+              for (let i = 4; i < tailPts.length; i++) {
                 ctx.lineTo(tailPts[i].x, tailPts[i].y);
               }
               ctx.strokeStyle = rgba(palette.stripe, 0.85);
-              ctx.lineWidth = px * 3.4;
+              ctx.lineWidth = px * 3.1;
               ctx.lineCap = 'round';
-              ctx.setLineDash([px * 2.4, px * 2.6]);
+              ctx.setLineDash([px * 2.2, px * 2.5]);
               ctx.stroke();
               ctx.setLineDash([]);
               ctx.restore();
             }
+            // Leave tail root (idx 0..2 inside pelvis) open so zero circular rim seam appears!
+            traceOpenLimbRim(ctx, tailTube, 3);
+            ctx.strokeStyle = palette.rim;
+            ctx.lineWidth = Math.max(0.85, px * 1.25);
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+            ctx.stroke();
           }
         },
       },
