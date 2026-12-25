@@ -730,7 +730,12 @@ export function CursorEffectsLayer({
       } else if (cur.style === 'shockwave') {
         shockwave.impulse(x, y, width, height, 1.75, scale);
       } else if (cur.style === 'cat-companion') {
-        catCompanion.onClick(x, y, performance.now(), scale);
+        const clickKind = e.button === 2 || (e.button === 0 && e.ctrlKey)
+          ? 'right'
+          : e.button === 1
+            ? 'both'
+            : 'left';
+        catCompanion.onClick(x, y, performance.now(), scale, clickKind);
       }
       if (cur.style === 'ripple' || (cur.clickRipple && cur.style !== 'click-burst')) {
         if (ripples.length >= 16) ripples.shift();
@@ -764,6 +769,66 @@ export function CursorEffectsLayer({
       clearCanvas();
     };
 
+    let lastWheelAt = 0;
+    let lastScrollX = window.scrollX;
+    let lastScrollY = window.scrollY;
+
+    const handleWheel = (e: WheelEvent) => {
+      if (e.ctrlKey) return;
+      const cur = cfgRef.current;
+      if (cur.style !== 'cat-companion') return;
+
+      const lineScale = e.deltaMode === 1
+        ? 16
+        : e.deltaMode === 2
+          ? Math.max(400, window.innerHeight * 0.85)
+          : 1;
+      const dx = e.deltaX * lineScale;
+      const dy = e.deltaY * lineScale;
+      if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) return;
+
+      const now = performance.now();
+      lastWheelAt = now;
+      if (!pointerInside && (e.clientX !== 0 || e.clientY !== 0)) {
+        syncCanvasGeometry();
+        const { x, y } = toCanvasCoords(e.clientX, e.clientY);
+        pointerInside = true;
+        dotX = x;
+        dotY = y;
+        springX = x;
+        springY = y;
+        pointerX = x;
+        pointerY = y;
+        lastEmitX = x;
+        lastEmitY = y;
+        ensureRibbonInitialized(x, y);
+      }
+      ensureActiveStyle(cur.style);
+      const scale = clampNumber(cur.size / 100, 0.6, 2);
+      catCompanion.onScroll(dx, dy, now, scale);
+      scheduleFrame();
+    };
+
+    const handleWindowScroll = () => {
+      const sx = window.scrollX;
+      const sy = window.scrollY;
+      const dx = sx - lastScrollX;
+      const dy = sy - lastScrollY;
+      lastScrollX = sx;
+      lastScrollY = sy;
+
+      const now = performance.now();
+      if (now - lastWheelAt < 180) return;
+      if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) return;
+
+      const cur = cfgRef.current;
+      if (cur.style !== 'cat-companion' || !pointerInside) return;
+      ensureActiveStyle(cur.style);
+      const scale = clampNumber(cur.size / 100, 0.6, 2);
+      catCompanion.onScroll(dx, dy, now, scale);
+      scheduleFrame();
+    };
+
     const handleViewportResize = () => {
       resize();
       if (pointerInside && rafId === null) {
@@ -781,6 +846,8 @@ export function CursorEffectsLayer({
     window.addEventListener('pointermove', handlePointerMove, { passive: true, capture: true });
     window.addEventListener('pointerdown', handlePointerDown, { passive: true, capture: true });
     window.addEventListener('pointerup', handlePointerUp, { passive: true, capture: true });
+    window.addEventListener('wheel', handleWheel, { passive: true, capture: true });
+    window.addEventListener('scroll', handleWindowScroll, { passive: true, capture: true });
     window.addEventListener('blur', handleLeave);
     window.addEventListener('resize', handleViewportResize, { passive: true });
     window.visualViewport?.addEventListener('resize', handleViewportResize, { passive: true });
@@ -792,6 +859,8 @@ export function CursorEffectsLayer({
       window.removeEventListener('pointermove', handlePointerMove, { capture: true });
       window.removeEventListener('pointerdown', handlePointerDown, { capture: true });
       window.removeEventListener('pointerup', handlePointerUp, { capture: true });
+      window.removeEventListener('wheel', handleWheel, { capture: true });
+      window.removeEventListener('scroll', handleWindowScroll, { capture: true });
       window.removeEventListener('blur', handleLeave);
       window.removeEventListener('resize', handleViewportResize);
       window.visualViewport?.removeEventListener('resize', handleViewportResize);

@@ -853,11 +853,50 @@ describe('Cursor Effects Engine, Settings Controls, SVG Pointers, and Website To
     expect(fillAlphas.every((a) => a === 1)).toBe(true);
 
     // Click triggers paw swat & sparkles
-    cat.onClick(520, 280, 1040, 1);
+    cat.onClick(520, 280, 1040, 1, 'left');
     expect(cat.render(makeRc({ now: 1100, pointerX: 520, pointerY: 280 }), 'black')).toBe(true);
 
+    // Right click & Middle click trigger distinct paw swats + floor impact shock burst
+    const ellipseSpy = ctxStub.ellipse as ReturnType<typeof vi.fn>;
+    ellipseSpy.mockClear();
+    cat.onClick(520, 280, 1120, 1, 'right');
+    // Peak impact phase (~50% of 440ms = +220ms) draws 5 floor impact spikes around right paw
+    expect(cat.render(makeRc({ now: 1340, pointerX: 520, pointerY: 280 }), 'black')).toBe(true);
+
+    ellipseSpy.mockClear();
+    cat.onClick(520, 280, 1400, 1, 'both');
+    // Wind-up rear-up phase
+    expect(cat.render(makeRc({ now: 1500, pointerX: 520, pointerY: 280 }), 'black')).toBe(true);
+    // Double-paw floor slam + expanding shock ellipse at ~52% of 500ms (+260ms)
+    expect(cat.render(makeRc({ now: 1660, pointerX: 520, pointerY: 280 }), 'black')).toBe(true);
+    const hasShockEllipse = ellipseSpy.mock.calls.some(
+      ([_cx, _cy, rx, ry]) => rx > 10 && Math.abs(ry / rx - Math.sin((22 * Math.PI) / 180)) < 0.05,
+    );
+    expect(hasShockEllipse).toBe(true);
+
+    // Scroll triggers 3D somersault roll and finishes upright cleanly when scrolling stops
+    arcSpy.mockClear();
+    cat.onScroll(0, 140, 1750, 1);
+    let rollNow = 1750;
+    for (let s = 0; s < 14; s++) {
+      rollNow += 16;
+      expect(cat.render(makeRc({ now: rollNow, dtMs: 16, dt: 1, pointerX: 520, pointerY: 280 }), 'black')).toBe(true);
+    }
+    const hasSpinArc = arcSpy.mock.calls.some(([, , r]) => r > 18);
+    expect(hasSpinArc).toBe(true);
+    for (let s = 0; s < 40; s++) {
+      rollNow += 16;
+      expect(cat.render(makeRc({ now: rollNow, dtMs: 16, dt: 1, pointerX: 520, pointerY: 280 }), 'black')).toBe(true);
+    }
+    // Reverse scroll triggers backward flip without non-finite transforms
+    cat.onScroll(0, -140, rollNow + 16, 1);
+    for (let s = 0; s < 12; s++) {
+      rollNow += 16;
+      expect(cat.render(makeRc({ now: rollNow + 16, dtMs: 16, dt: 1, pointerX: 520, pointerY: 280 }), 'black')).toBe(true);
+    }
+
     // Rapid back-and-forth reversals trigger dizzy stars
-    let t = 1200;
+    let t = 3200;
     for (let i = 0; i < 8; i++) {
       t += 32;
       cat.onMove(i % 2 === 0 ? 400 : 560, 280, t, 1);
@@ -916,5 +955,138 @@ describe('Cursor Effects Engine, Settings Controls, SVG Pointers, and Website To
     expect(fillStylesSeen.some((s) => s.includes('12, 34, 56'))).toBe(false);
     // Open limb/tail rims + eye arcs remain balanced without extra base-cap circle strokes on Pass 2
     expect(strokeStylesWhenAway.length).toBeGreaterThan(0);
+  });
+
+  it('routes left/right/middle clicks and non-zoom wheel scroll to cat-companion passively without blocking defaults', () => {
+    const moveToSpy = vi.fn();
+    const lineToSpy = vi.fn();
+    const arcSpy = vi.fn();
+    const ellipseSpy = vi.fn();
+    const ctxStub: Record<string, unknown> = {
+      setTransform: vi.fn(),
+      clearRect: vi.fn(),
+      save: vi.fn(),
+      restore: vi.fn(),
+      beginPath: vi.fn(),
+      closePath: vi.fn(),
+      moveTo: moveToSpy,
+      lineTo: lineToSpy,
+      quadraticCurveTo: vi.fn(),
+      bezierCurveTo: vi.fn(),
+      arc: arcSpy,
+      ellipse: ellipseSpy,
+      fill: vi.fn(),
+      stroke: vi.fn(),
+      clip: vi.fn(),
+      setLineDash: vi.fn(),
+      fillText: vi.fn(),
+      translate: vi.fn(),
+      rotate: vi.fn(),
+      scale: vi.fn(),
+      fillStyle: '',
+      strokeStyle: '',
+      lineWidth: 1,
+      lineCap: 'round',
+      lineJoin: 'round',
+      font: '',
+      textAlign: 'center',
+      textBaseline: 'middle',
+      globalAlpha: 1,
+      globalCompositeOperation: 'source-over',
+    };
+
+    const origGetContext = HTMLCanvasElement.prototype.getContext;
+    const origGetRect = HTMLCanvasElement.prototype.getBoundingClientRect;
+    const origRaf = window.requestAnimationFrame;
+    const origCancelRaf = window.cancelAnimationFrame;
+    const rafQueue: FrameRequestCallback[] = [];
+
+    HTMLCanvasElement.prototype.getContext = vi.fn(
+      () => ctxStub,
+    ) as unknown as typeof HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getBoundingClientRect = vi.fn(
+      () =>
+        ({
+          left: 0,
+          top: 0,
+          width: 1000,
+          height: 700,
+          right: 1000,
+          bottom: 700,
+          x: 0,
+          y: 0,
+          toJSON: () => ({}),
+        }) as DOMRect,
+    );
+    window.requestAnimationFrame = vi.fn((cb: FrameRequestCallback) => {
+      rafQueue.push(cb);
+      return rafQueue.length;
+    });
+    window.cancelAnimationFrame = vi.fn(() => {
+      rafQueue.length = 0;
+    });
+
+    let fakeNow = 10000;
+    const perfSpy = vi.spyOn(performance, 'now').mockImplementation(() => fakeNow);
+
+    try {
+      const { unmount } = render(
+        <CursorEffectsLayer
+          cursor={{ ...DEFAULT_CURSOR_SETTINGS, style: 'cat-companion', petCoat: 'black', applyOnWebsites: true }}
+          accentColor="#f59e0b"
+          effectiveTheme="dark"
+          scope="web"
+        />,
+      );
+
+      // Move first so cat initializes cleanly
+      window.dispatchEvent(new MouseEvent('pointermove', { clientX: 300, clientY: 260 }));
+      fakeNow += 16;
+      rafQueue.shift()?.(fakeNow);
+
+      // Right-click (button 2) and middle-click (button 1) must NOT call preventDefault
+      fakeNow += 30;
+      const rightEvt = new MouseEvent('pointerdown', { clientX: 340, clientY: 280, button: 2, cancelable: true });
+      const middleEvt = new MouseEvent('pointerdown', { clientX: 340, clientY: 280, button: 1, cancelable: true });
+      window.dispatchEvent(rightEvt);
+      expect(rightEvt.defaultPrevented).toBe(false);
+      fakeNow += 220;
+      rafQueue.shift()?.(fakeNow);
+
+      ellipseSpy.mockClear();
+      fakeNow += 100;
+      window.dispatchEvent(middleEvt);
+      expect(middleEvt.defaultPrevented).toBe(false);
+      // Advance into impact hold phase of middle-click double slam (+260ms)
+      fakeNow += 260;
+      rafQueue.shift()?.(fakeNow);
+      expect(ellipseSpy).toHaveBeenCalled();
+
+      // Wheel scroll schedules somersault spin passively without blocking page scroll
+      arcSpy.mockClear();
+      fakeNow += 200;
+      const wheelEvt = new WheelEvent('wheel', { clientX: 340, clientY: 280, deltaY: 140, cancelable: true });
+      window.dispatchEvent(wheelEvt);
+      expect(wheelEvt.defaultPrevented).toBe(false);
+      expect(rafQueue.length).toBeGreaterThan(0);
+      for (let i = 1; i <= 8; i++) {
+        fakeNow += 16;
+        rafQueue.shift()?.(fakeNow);
+      }
+      expect(arcSpy.mock.calls.some(([, , r]) => r > 18)).toBe(true);
+
+      // Pinch-zoom wheel (ctrlKey) must also remain non-blocking
+      const zoomWheel = new WheelEvent('wheel', { clientX: 340, clientY: 280, deltaY: -80, ctrlKey: true, cancelable: true });
+      window.dispatchEvent(zoomWheel);
+      expect(zoomWheel.defaultPrevented).toBe(false);
+
+      unmount();
+    } finally {
+      perfSpy.mockRestore();
+      HTMLCanvasElement.prototype.getContext = origGetContext;
+      HTMLCanvasElement.prototype.getBoundingClientRect = origGetRect;
+      window.requestAnimationFrame = origRaf;
+      window.cancelAnimationFrame = origCancelRaf;
+    }
   });
 });
