@@ -965,6 +965,27 @@ describe('Cursor Effects Engine, Settings Controls, SVG Pointers, and Website To
     expect(fillStylesSeen.some((s) => s.includes('12, 34, 56'))).toBe(false);
     // Open limb/tail rims + eye arcs remain balanced without extra base-cap circle strokes on Pass 2
     expect(strokeStylesWhenAway.length).toBeGreaterThan(0);
+
+    // Side-profile horizontal walk (yaw ~ PI/2): rump, waist, chest, neck, skull, and ears fuse seamlessly
+    const sideCat = new CatCompanionEngine();
+    sideCat.onMove(120, 340, 100, 1);
+    sideCat.render(makeRc({ now: 116, pointerX: 120, pointerY: 340 }), 'black');
+    const curveSpy = ctxStub.quadraticCurveTo as ReturnType<typeof vi.fn>;
+    curveSpy.mockClear();
+    for (let f = 1; f <= 20; f++) {
+      const now = 116 + f * 20;
+      sideCat.onMove(760, 340, now, 1);
+      expect(
+        sideCat.render(makeRc({ now, dtMs: 20, dt: 20 / 16.667, pointerX: 760, pointerY: 340 }), 'black'),
+      ).toBe(true);
+    }
+    expect(curveSpy.mock.calls.length).toBeGreaterThan(40);
+    for (const [cx, cy, x, y] of curveSpy.mock.calls) {
+      expect(Number.isFinite(cx)).toBe(true);
+      expect(Number.isFinite(cy)).toBe(true);
+      expect(Number.isFinite(x)).toBe(true);
+      expect(Number.isFinite(y)).toBe(true);
+    }
   });
 
   it('routes left/right/middle clicks and non-zoom wheel scroll to cat-companion passively without blocking defaults', () => {
