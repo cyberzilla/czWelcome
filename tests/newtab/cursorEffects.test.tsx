@@ -986,6 +986,30 @@ describe('Cursor Effects Engine, Settings Controls, SVG Pointers, and Website To
       expect(Number.isFinite(x)).toBe(true);
       expect(Number.isFinite(y)).toBe(true);
     }
+
+    // Slow mouse stroll vs fast feline gallop must stay distinct cleanly
+    const gaitCat = new CatCompanionEngine();
+    gaitCat.onMove(100, 320, 100, 1);
+    gaitCat.render(makeRc({ now: 116, pointerX: 100, pointerY: 320 }), 'black');
+    for (let f = 1; f <= 12; f++) {
+      const now = 116 + f * 32;
+      gaitCat.onMove(100 + f * 2.5, 320, now, 1);
+      gaitCat.render(makeRc({ now, dtMs: 32, dt: 2, pointerX: 100 + f * 2.5, pointerY: 320 }), 'black');
+    }
+    const slowSpeed = Math.hypot((gaitCat as unknown as { vx: number; vy: number }).vx, (gaitCat as unknown as { vx: number; vy: number }).vy);
+    const slowRunBlend = (gaitCat as unknown as { runBlend: number }).runBlend;
+
+    for (let f = 1; f <= 14; f++) {
+      const now = 520 + f * 16;
+      const targetX = 130 + f * 48;
+      gaitCat.onMove(targetX, 320, now, 1);
+      gaitCat.render(makeRc({ now, dtMs: 16, dt: 1, pointerX: targetX, pointerY: 320 }), 'black');
+    }
+    const fastSpeed = Math.hypot((gaitCat as unknown as { vx: number; vy: number }).vx, (gaitCat as unknown as { vx: number; vy: number }).vy);
+    const fastRunBlend = (gaitCat as unknown as { runBlend: number }).runBlend;
+    expect(slowRunBlend).toBeLessThan(0.25);
+    expect(fastRunBlend).toBeGreaterThan(0.5);
+    expect(fastSpeed).toBeGreaterThan(slowSpeed * 2);
   });
 
   it('routes left/right/middle clicks and non-zoom wheel scroll to cat-companion passively without blocking defaults', () => {
