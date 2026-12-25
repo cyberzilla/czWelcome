@@ -963,8 +963,8 @@ describe('Cursor Effects Engine, Settings Controls, SVG Pointers, and Website To
     }
     expect(fillStylesSeen.length).toBeGreaterThan(0);
     expect(fillStylesSeen.some((s) => s.includes('12, 34, 56'))).toBe(false);
-    // Open limb/tail rims + eye arcs remain balanced without extra base-cap circle strokes on Pass 2
-    expect(strokeStylesWhenAway.length).toBeGreaterThan(0);
+    // SDF black coat & white sticker contour remain solid without accent collar/chest paint
+    expect(fillStylesSeen.some((s) => s === '#0b0c10')).toBe(true);
 
     // Side-profile horizontal walk (yaw ~ PI/2): rump, waist, chest, neck, skull, and ears fuse seamlessly
     const sideCat = new CatCompanionEngine();
