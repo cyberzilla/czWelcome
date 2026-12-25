@@ -329,6 +329,7 @@ describe('Cursor Effects Engine, Settings Controls, SVG Pointers, and Website To
       arc: vi.fn(),
       ellipse: vi.fn(),
       setLineDash: vi.fn(),
+      clip: vi.fn(),
       fill: vi.fn(),
       stroke: vi.fn(),
       save: vi.fn(),
@@ -671,6 +672,7 @@ describe('Cursor Effects Engine, Settings Controls, SVG Pointers, and Website To
       arc: vi.fn(),
       ellipse: vi.fn(),
       setLineDash: vi.fn(),
+      clip: vi.fn(),
       fill: vi.fn(),
       stroke: vi.fn(),
       save: vi.fn(),
@@ -782,8 +784,10 @@ describe('Cursor Effects Engine, Settings Controls, SVG Pointers, and Website To
     const scaleSpy = vi.fn();
     const arcSpy = vi.fn();
     const fillAlphas: number[] = [];
+    const fillStylesSeen: string[] = [];
     const fillSpy = vi.fn(() => {
       fillAlphas.push(Number(ctxStub.globalAlpha));
+      fillStylesSeen.push(String(ctxStub.fillStyle));
     });
     const ctxStub = {
       clearRect: vi.fn(),
@@ -799,6 +803,7 @@ describe('Cursor Effects Engine, Settings Controls, SVG Pointers, and Website To
       arc: arcSpy,
       ellipse: vi.fn(),
       setLineDash: vi.fn(),
+      clip: vi.fn(),
       fill: fillSpy,
       stroke: vi.fn(),
       save: vi.fn(),
@@ -874,5 +879,28 @@ describe('Cursor Effects Engine, Settings Controls, SVG Pointers, and Website To
       expect(Number.isFinite(sx)).toBe(true);
       expect(Number.isFinite(sy)).toBe(true);
     }
+
+    // Walking straight away from camera (moving up, yaw ~ PI) must NOT draw chest bib or bell on the cat's back
+    const awayCat = new CatCompanionEngine();
+    awayCat.onMove(400, 520, 100, 1);
+    awayCat.render(makeRc({ now: 116, pointerX: 400, pointerY: 520, rgb: [12, 34, 56] }), 'black');
+    for (let f = 1; f <= 30; f++) {
+      const now = 116 + f * 24;
+      awayCat.onMove(400, 40, now, 1);
+      if (f === 18) fillStylesSeen.length = 0;
+      awayCat.render(
+        makeRc({
+          now,
+          dtMs: 24,
+          dt: 24 / 16.667,
+          pointerX: 400,
+          pointerY: 40,
+          rgb: [12, 34, 56],
+        }),
+        'black',
+      );
+    }
+    expect(fillStylesSeen.length).toBeGreaterThan(0);
+    expect(fillStylesSeen.some((s) => s.includes('12, 34, 56'))).toBe(false);
   });
 });

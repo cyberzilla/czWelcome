@@ -1850,14 +1850,6 @@ function norm3(v: Vec3, fallback: Vec3): Vec3 {
   return d > 1e-5 ? { x: v.x / d, y: v.y / d, z: v.z / d } : fallback;
 }
 
-function cross3(a: Vec3, b: Vec3): Vec3 {
-  return {
-    x: a.y * b.z - a.z * b.y,
-    y: a.z * b.x - a.x * b.z,
-    z: a.x * b.y - a.y * b.x,
-  };
-}
-
 function lerp3(a: Vec3, b: Vec3, t: number): Vec3 {
   return {
     x: a.x + (b.x - a.x) * t,
@@ -1946,18 +1938,126 @@ function buildProjectedEllipsoid(
   return { cx: c2.x, cy: c2.y, depth: c2.depth, pts, sup };
 }
 
-function buildLimbAxes(a: Vec3, b: Vec3, sideHint: Vec3): { axX: Vec3; axY: Vec3; axZ: Vec3 } {
-  const axY = norm3(sub3(b, a), v3(0, -1, 0));
-  const axX = norm3(cross3(axY, sideHint), v3(1, 0, 0));
-  const axZ = norm3(cross3(axX, axY), v3(0, 0, 1));
-  return { axX, axY, axZ };
+interface TubeGeom {
+  pts: IsoPoint[];
+  radii: number[];
+  left: { x: number; y: number }[];
+  right: { x: number; y: number }[];
+}
+
+function sampleQuad3(a: Vec3, b: Vec3, c: Vec3, t: number): Vec3 {
+  const inv = 1 - t;
+  return {
+    x: inv * inv * a.x + 2 * inv * t * b.x + t * t * c.x,
+    y: inv * inv * a.y + 2 * inv * t * b.y + t * t * c.y,
+    z: inv * inv * a.z + 2 * inv * t * b.z + t * t * c.z,
+  };
+}
+
+function buildSmoothTubeGeom(
+  pts: readonly IsoPoint[],
+  radii: readonly number[],
+  fallbackNormal: { x: number; y: number } = { x: 1, y: 0 },
+): TubeGeom | null {
+  const n = pts.length;
+  if (n < 2) return null;
+
+  const left: { x: number; y: number }[] = new Array(n);
+  const right: { x: number; y: number }[] = new Array(n);
+  let lastNx = fallbackNormal.x;
+  let lastNy = fallbackNormal.y;
+
+  for (let i = 0; i < n; i++) {
+    const prev = pts[Math.max(0, i - 1)];
+    const next = pts[Math.min(n - 1, i + 1)];
+    const dx = next.x - prev.x;
+    const dy = next.y - prev.y;
+    const d = Math.hypot(dx, dy);
+    let nx = lastNx;
+    let ny = lastNy;
+    if (d > 0.25) {
+      nx = -dy / d;
+      ny = dx / d;
+      lastNx = nx;
+      lastNy = ny;
+    }
+    const r = Math.max(0.5, radii[i]);
+    left[i] = { x: pts[i].x + nx * r, y: pts[i].y + ny * r };
+    right[i] = { x: pts[i].x - nx * r, y: pts[i].y - ny * r };
+  }
+
+  return { pts: pts.slice(), radii: radii.slice(), left, right };
+}
+
+function traceSmoothTubeClosed(ctx: CanvasRenderingContext2D, geom: TubeGeom): void {
+  const { pts, radii, left, right } = geom;
+  const n = pts.length;
+  ctx.beginPath();
+  ctx.moveTo(left[0].x, left[0].y);
+  for (let i = 1; i < n; i++) {
+    const p0 = left[i - 1];
+    const p1 = left[i];
+    ctx.quadraticCurveTo(p0.x, p0.y, (p0.x + p1.x) * 0.5, (p0.y + p1.y) * 0.5);
+  }
+  ctx.lineTo(left[n - 1].x, left[n - 1].y);
+
+  const tipC = pts[n - 1];
+  const tipAng = Math.atan2(left[n - 1].y - tipC.y, left[n - 1].x - tipC.x);
+  ctx.arc(tipC.x, tipC.y, Math.max(0.5, radii[n - 1]), tipAng, tipAng - Math.PI, true);
+
+  for (let i = n - 2; i >= 0; i--) {
+    const p0 = right[i + 1];
+    const p1 = right[i];
+    ctx.quadraticCurveTo(p0.x, p0.y, (p0.x + p1.x) * 0.5, (p0.y + p1.y) * 0.5);
+  }
+  ctx.lineTo(right[0].x, right[0].y);
+
+  const baseC = pts[0];
+  const baseAng = Math.atan2(right[0].y - baseC.y, right[0].x - baseC.x);
+  ctx.arc(baseC.x, baseC.y, Math.max(0.5, radii[0]), baseAng, baseAng - Math.PI, true);
+  ctx.closePath();
+}
+
+/**
+ * Strokes only the visible limb sides and paw cap while leaving the inner shoulder/hip root open
+ * so the leg blends seamlessly out of the torso without an artificial circular hip seam.
+ */
+function traceOpenLimbRim(ctx: CanvasRenderingContext2D, geom: TubeGeom, startIdx = 2): void {
+  const { pts, radii, left, right } = geom;
+  const n = pts.length;
+  const sIdx = Math.min(Math.max(0, startIdx), n - 2);
+  ctx.beginPath();
+  ctx.moveTo(left[sIdx].x, left[sIdx].y);
+  for (let i = sIdx + 1; i < n; i++) {
+    const p0 = left[i - 1];
+    const p1 = left[i];
+    ctx.quadraticCurveTo(p0.x, p0.y, (p0.x + p1.x) * 0.5, (p0.y + p1.y) * 0.5);
+  }
+  ctx.lineTo(left[n - 1].x, left[n - 1].y);
+
+  const tipC = pts[n - 1];
+  const tipAng = Math.atan2(left[n - 1].y - tipC.y, left[n - 1].x - tipC.x);
+  ctx.arc(tipC.x, tipC.y, Math.max(0.5, radii[n - 1]), tipAng, tipAng - Math.PI, true);
+
+  for (let i = n - 2; i >= sIdx; i--) {
+    const p0 = right[i + 1];
+    const p1 = right[i];
+    ctx.quadraticCurveTo(p0.x, p0.y, (p0.x + p1.x) * 0.5, (p0.y + p1.y) * 0.5);
+  }
+  ctx.lineTo(right[sIdx].x, right[sIdx].y);
 }
 
 function traceEllipsoid(ctx: CanvasRenderingContext2D, e: ProjectedEllipsoid): void {
+  const n = HULL_N;
   ctx.beginPath();
-  ctx.moveTo(e.pts[0].x, e.pts[0].y);
-  for (let i = 1; i < HULL_N; i++) {
-    ctx.lineTo(e.pts[i].x, e.pts[i].y);
+  ctx.moveTo(
+    (e.pts[n - 1].x + e.pts[0].x) * 0.5,
+    (e.pts[n - 1].y + e.pts[0].y) * 0.5,
+  );
+  for (let i = 0; i < n; i++) {
+    const p0 = e.pts[i];
+    const p1 = e.pts[(i + 1) % n];
+    ctx.quadraticCurveTo(p0.x, p0.y, (p0.x + p1.x) * 0.5, (p0.y + p1.y) * 0.5);
   }
   ctx.closePath();
 }
@@ -1967,11 +2067,19 @@ function traceBridgedEllipsoids(
   a: ProjectedEllipsoid,
   b: ProjectedEllipsoid,
 ): void {
-  ctx.beginPath();
+  const hullPts: { x: number; y: number }[] = new Array(HULL_N);
   for (let i = 0; i < HULL_N; i++) {
-    const pt = a.sup[i] >= b.sup[i] ? a.pts[i] : b.pts[i];
-    if (i === 0) ctx.moveTo(pt.x, pt.y);
-    else ctx.lineTo(pt.x, pt.y);
+    hullPts[i] = a.sup[i] >= b.sup[i] ? a.pts[i] : b.pts[i];
+  }
+  ctx.beginPath();
+  ctx.moveTo(
+    (hullPts[HULL_N - 1].x + hullPts[0].x) * 0.5,
+    (hullPts[HULL_N - 1].y + hullPts[0].y) * 0.5,
+  );
+  for (let i = 0; i < HULL_N; i++) {
+    const p0 = hullPts[i];
+    const p1 = hullPts[(i + 1) % HULL_N];
+    ctx.quadraticCurveTo(p0.x, p0.y, (p0.x + p1.x) * 0.5, (p0.y + p1.y) * 0.5);
   }
   ctx.closePath();
 }
@@ -2495,86 +2603,93 @@ export class CatCompanionEngine {
     this.gazeX += (targetGazeX - this.gazeX) * headEase;
     this.gazeY += (targetGazeY - this.gazeY) * headEase;
 
-    // Skeletal spine centers in cat-local 3D space (rotated around Y by body yaw)
+    // Skeletal spine centers in cat-local 3D space (natural feline proportions & arch)
     const breathe = Math.sin(rc.now * (this.sleepBlend > 0.5 ? 0.0025 : 0.0042));
-    const curlTwist = this.sleepBlend * 0.55;
-    const walkBobY = isMoving ? Math.sin(this.stridePhase * 2) * (1.2 + runBlend * 2.2) : 0;
-    const swayX = isMoving ? Math.sin(this.stridePhase) * 1.3 * (1 - runBlend * 0.5) : 0;
+    const curlTwist = this.sleepBlend * 0.65;
+    const walkSin2 = Math.sin(this.stridePhase * 2);
+    const gallopFlex = isMoving ? runBlend * Math.cos(this.stridePhase - 0.36) * 2.8 : 0;
+    const walkBobY = isMoving ? walkSin2 * (0.9 + runBlend * 2.1) : 0;
+    const swayX = isMoving ? Math.sin(this.stridePhase) * 1.15 * (1 - runBlend * 0.5) : 0;
 
     const pelvisLocal = v3(
       swayX * 0.8 + curlTwist * 2.5,
-      14 - this.sitBlend * 5.2 - this.sleepBlend * 5.8 + this.bodyLift + walkBobY * 0.6,
-      -10.5 - runBlend * 2 + this.sitBlend * 4 + curlTwist * 1.8,
-    );
-    const waistLocal = v3(
-      swayX + curlTwist * 1.2,
-      15.2 - this.sitBlend * 2.2 - this.sleepBlend * 6.8 + this.bodyLift + walkBobY * 0.8 + breathe * 0.5,
-      0 + this.sitBlend * 1.2,
+      14.8 - this.sitBlend * 7.2 - this.sleepBlend * 8.2 + this.bodyLift + walkBobY * 0.6,
+      -9.8 - gallopFlex + this.sitBlend * 5.2 + curlTwist * 1.2,
     );
     const chestLocal = v3(
-      swayX * 0.6 + swatReach * this.swatSide * 2.4,
-      16 + this.sitBlend * 6.8 - this.sleepBlend * 7 + this.bodyLift + walkBobY * 0.8 + breathe * 0.7,
-      10 + runBlend * 2.5 - this.sitBlend * 4 + swatReach * 2.5,
+      swayX * 0.6 + swatReach * this.swatSide * 2.0,
+      15.6 + this.sitBlend * 2.6 - this.sleepBlend * 8.8 + this.bodyLift + walkBobY * 0.8 + breathe * 0.45,
+      8.6 + gallopFlex - this.sitBlend * 5.4 + swatReach * 1.8,
     );
+    const midArchLift = 1.6 + (isMoving ? runBlend * Math.sin(this.stridePhase * 2) * 1.8 : 0) + this.sitBlend * 0.8;
+    const midBackLocal = add3(lerp3(pelvisLocal, chestLocal, 0.5), v3(swayX * 0.2, midArchLift, 0));
     const neckLocal = v3(
       chestLocal.x * 0.75 + curlTwist * 3.8,
-      chestLocal.y + 4.8 + this.sitBlend * 4.5 - this.sleepBlend * 4.5,
-      chestLocal.z + 3.2 - this.sitBlend * 2.2,
+      chestLocal.y + 5.6 + this.sitBlend * 5.4 - this.sleepBlend * 4.2,
+      chestLocal.z + 2.6 - this.sitBlend * 2.2,
     );
     const headLocal = v3(
-      neckLocal.x + curlTwist * 5.2 + swatReach * this.swatSide * 1.6,
-      neckLocal.y + 6.5 + this.sitBlend * 4.5 - this.sleepBlend * 4.2 + breathe * 0.4,
-      neckLocal.z + 4.5 - this.sitBlend * 1.4,
+      neckLocal.x + curlTwist * 5.4 + swatReach * this.swatSide * 1.4,
+      neckLocal.y + 6.2 + this.sitBlend * 4.8 - this.sleepBlend * 3.4 + breathe * 0.35,
+      neckLocal.z + 3.6 - this.sitBlend * 1.2,
     );
 
-    const toBodyWorld = (lp: Vec3): Vec3 => rotateYPR(lp, this.yaw, isDizzy ? Math.sin(rc.now * 0.015) * 0.2 : 0, 0);
+    const bodyPitch = isDizzy ? Math.sin(rc.now * 0.015) * 0.2 : 0;
+    const bodyRoll = isMoving ? Math.sin(this.stridePhase) * 0.085 * (1 - runBlend * 0.4) : 0;
+    const toBodyWorld = (lp: Vec3): Vec3 => rotateYPR(lp, this.yaw, bodyPitch, bodyRoll);
 
     const pelvisW = toBodyWorld(pelvisLocal);
-    const waistW = toBodyWorld(waistLocal);
     const chestW = toBodyWorld(chestLocal);
     const neckW = toBodyWorld(neckLocal);
     const headW = toBodyWorld(headLocal);
 
-    // 4-leg socket bases + planted stepping IK target updates
+    // 4-leg organic Bezier + Two-Bone IK with smooth gait curl & elongated paws
     const runSwingSin = Math.cos(this.stridePhase);
-    const strideLen = isMoving ? (11 + runBlend * 12) : 0;
+    const strideLen = isMoving ? (10.5 + runBlend * 11.5) : 0;
     const isGallop = runBlend > 0.45;
     const phaseOffsets: Record<PawTrackState['id'], number> = isGallop
       ? { legBL: 0, legBR: 0.12, legFR: 0.46, legFL: 0.56 }
       : { legBL: 0, legFL: 0.25, legBR: 0.5, legFR: 0.75 };
 
-    const legGeo: {
+    interface LegRenderInfo {
       id: PawTrackState['id'];
-      hip: Vec3;
-      knee: Vec3;
-      paw: Vec3;
+      isFront: boolean;
+      tube: TubeGeom;
+      footMid: IsoPoint;
+      footTip: IsoPoint;
       depth: number;
-    }[] = [];
+    }
+    const legGeo: LegRenderInfo[] = [];
 
     for (const pawState of this.paws) {
-      const hipBase = pawState.isFront
-        ? v3(pawState.side * 5.8, chestLocal.y - 3.2, chestLocal.z + 0.5)
-        : v3(pawState.side * 6.4, pelvisLocal.y - 2.4, pelvisLocal.z - 0.5);
+      // Anchor shoulder/hip cleanly inward inside the torso contour
+      const torsoSocket = pawState.isFront ? chestLocal : pelvisLocal;
+      const hipOuter = pawState.isFront
+        ? v3(pawState.side * 4.8, chestLocal.y - 2.2, chestLocal.z + 0.5)
+        : v3(pawState.side * 5.2, pelvisLocal.y - 1.5, pelvisLocal.z);
+      const hipLocal = lerp3(hipOuter, torsoSocket, 0.3);
 
-      const restX = pawState.side * (pawState.isFront ? 5.6 - this.sitBlend * 1.2 : 6.2 + this.sitBlend * 2.8);
+      const restX = pawState.side * (pawState.isFront ? 4.6 - this.sitBlend * 0.8 : 5.4 + this.sitBlend * 2.2);
       const restZ = pawState.isFront
-        ? 10.2 - this.sitBlend * 1.8 - this.sleepBlend * 2
-        : -10 + this.sitBlend * 11 - this.sleepBlend * 2.5;
+        ? 8.8 - this.sitBlend * 1.4 - this.sleepBlend * 1.8
+        : -9.4 + this.sitBlend * 10.6 - this.sleepBlend * 2.0;
       const idealWorld = toBodyWorld(v3(restX, 0, restZ));
 
       let footWorld: Vec3;
+      let pawCurl = this.sleepBlend * 0.65;
       if (isSwatting && pawState.isFront && pawState.side === this.swatSide && swatReach > 0.02) {
         const localClickX = (this.swatTargetX - this.cx) / Math.max(0.45, px);
         const localClickZ = (this.swatTargetY - this.cy) / Math.max(0.45, px * CAT_SIN_EL);
         const swatTargetW = v3(
           clampNumber(localClickX, -28, 28),
-          14 + swatReach * 16,
+          14 + swatReach * 15,
           clampNumber(localClickZ, -22, 28),
         );
         footWorld = lerp3(idealWorld, swatTargetW, swatReach);
         pawState.wx = footWorld.x;
         pawState.wz = footWorld.z;
         pawState.stepping = false;
+        pawCurl = swatReach * 0.25;
       } else if (isMoving) {
         const ph = (this.stridePhase / (Math.PI * 2) - phaseOffsets[pawState.id]) % 1;
         const pWrap = ph < 0 ? ph + 1 : ph;
@@ -2585,21 +2700,22 @@ export class CatCompanionEngine {
           zOff = strideLen * (0.5 - pWrap / duty);
         } else {
           const swingU = (pWrap - duty) / (1 - duty);
-          zOff = strideLen * (-0.5 + swingU);
-          yLift = (pawState.isFront ? 7.2 : 6.4) * Math.sin(Math.PI * swingU) * (0.7 + runBlend * 0.55);
+          const swingSq = (2 * swingU * swingU * (1.5 - swingU));
+          zOff = strideLen * (-0.5 + swingSq);
+          yLift = (pawState.isFront ? 6.6 : 5.8) * Math.pow(Math.sin(Math.PI * Math.pow(swingU, 0.85)), 1.25) * (0.72 + runBlend * 0.52);
+          pawCurl = Math.pow(Math.sin(Math.PI * Math.pow(swingU, 0.7)), 2) * 0.85;
         }
-        footWorld = toBodyWorld(v3(restX * (1 - 0.14 * Math.abs(runSwingSin)), yLift, restZ + zOff));
+        footWorld = toBodyWorld(v3(restX * (1 - 0.12 * Math.abs(runSwingSin)), yLift, restZ + zOff));
         pawState.wx = footWorld.x;
         pawState.wz = footWorld.z;
         pawState.stepping = false;
       } else {
-        // World-grounded paw placement with realistic weight-shift stepping!
         const dErr = Math.hypot(idealWorld.x - pawState.wx, idealWorld.z - pawState.wz);
         if (dErr > 22 || this.sleepBlend > 0.6) {
           pawState.wx = idealWorld.x;
           pawState.wz = idealWorld.z;
           pawState.stepping = false;
-        } else if (!pawState.stepping && dErr > 5.5) {
+        } else if (!pawState.stepping && dErr > 5.0) {
           pawState.stepping = true;
           pawState.stepStartX = pawState.wx;
           pawState.stepStartZ = pawState.wz;
@@ -2614,7 +2730,8 @@ export class CatCompanionEngine {
           const su = pawState.stepU * pawState.stepU * (3 - 2 * pawState.stepU);
           pawState.wx = pawState.stepStartX + (pawState.stepTargetX - pawState.stepStartX) * su;
           pawState.wz = pawState.stepStartZ + (pawState.stepTargetZ - pawState.stepStartZ) * su;
-          footY = Math.sin(Math.PI * pawState.stepU) * 4.5;
+          footY = Math.sin(Math.PI * pawState.stepU) * 4.2;
+          pawCurl = Math.sin(Math.PI * pawState.stepU) * 0.5;
           if (pawState.stepU >= 1) {
             pawState.stepping = false;
           }
@@ -2622,27 +2739,68 @@ export class CatCompanionEngine {
         footWorld = v3(pawState.wx, footY + this.sleepBlend * 1.4, pawState.wz);
       }
 
-      const hipW = toBodyWorld(hipBase);
-      const poleDir = toBodyWorld(v3(pawState.side * 0.15, 0.25, pawState.isFront ? -1 : 1));
+      const hipW = toBodyWorld(hipLocal);
+      const ankleTarget = add3(footWorld, v3(0, 1.9, 0));
+      const poleDir = toBodyWorld(v3(pawState.side * 0.14, 0.25, pawState.isFront ? -1 : 1));
       const solved = solveTwoBoneIK(
         hipW,
-        footWorld,
-        pawState.isFront ? 8.2 : 9.0,
-        pawState.isFront ? 8.2 : 8.6,
+        ankleTarget,
+        pawState.isFront ? 6.9 : 7.5,
+        pawState.isFront ? 6.8 : 7.2,
         poleDir,
       );
-      const midDepth = projectIso(solved.knee, this.cx, this.cy, px).depth * 0.55 +
-        projectIso(solved.paw, this.cx, this.cy, px).depth * 0.45;
-      legGeo.push({
-        id: pawState.id,
-        hip: hipW,
-        knee: solved.knee,
-        paw: solved.paw,
-        depth: midDepth,
-      });
+
+      // Build ONE continuous smooth quadratic Bezier centerline from inner hip -> knee -> ankle -> extended paw toe!
+      const kneeCtrl = v3(
+        solved.knee.x * 1.45 - (hipW.x + solved.paw.x) * 0.225,
+        solved.knee.y * 1.45 - (hipW.y + solved.paw.y) * 0.225,
+        solved.knee.z * 1.45 - (hipW.z + solved.paw.z) * 0.225,
+      );
+      const bodyFwdFlat = norm3(rotateYPR(v3(0, 0, 1), this.yaw, 0, 0), v3(0, 0, 1));
+      const shinDown = norm3(sub3(solved.paw, solved.knee), v3(0, -1, 0));
+      let toeDir = norm3(lerp3(bodyFwdFlat, add3(shinDown, bodyFwdFlat, -0.35), clampNumber(pawCurl, 0, 1) * 0.72), bodyFwdFlat);
+      const toeEnd = add3(solved.paw, toeDir, 2.8);
+      const footMidW = lerp3(solved.paw, toeEnd, 0.52);
+
+      const legCenters3D: Vec3[] = [];
+      const legRadii: number[] = [];
+      const rTop = pawState.isFront ? 4.0 : 4.5 + this.sitBlend * 0.8;
+      const rMid = pawState.isFront ? 3.1 : 3.4;
+      const rAnkle = 2.45;
+      const SEG = 6;
+      for (let i = 0; i <= SEG; i++) {
+        const u = i / SEG;
+        legCenters3D.push(sampleQuad3(hipW, kneeCtrl, solved.paw, u));
+        const rUnits = (1 - u) * (1 - u) * rTop + 2 * u * (1 - u) * rMid + u * u * rAnkle;
+        legRadii.push(rUnits * px);
+      }
+      // Smoothly extend onto elongated furry paw without a pinching joint!
+      legCenters3D.push(footMidW, toeEnd);
+      legRadii.push(2.55 * px, 1.85 * px);
+
+      const legScreenPts = legCenters3D.map((p) => projectIso(p, this.cx, this.cy, px));
+      const sideNorm2D = projectIso(add3(hipW, rotateYPR(v3(1, 0, 0), this.yaw, 0, 0)), this.cx, this.cy, px);
+      const hipScreen = legScreenPts[0];
+      const fallbackN = norm3(v3(sideNorm2D.x - hipScreen.x, sideNorm2D.y - hipScreen.y, 0), v3(1, 0, 0));
+      const tube = buildSmoothTubeGeom(legScreenPts, legRadii, { x: fallbackN.x, y: fallbackN.y });
+      if (tube) {
+        const torsoAnchorDepth = projectIso(toBodyWorld(torsoSocket), this.cx, this.cy, px).depth;
+        const limbMidDepth = (legScreenPts[3].depth + legScreenPts[legScreenPts.length - 1].depth) * 0.5;
+        // Side limbs sort accurately in front/behind torso based on left vs right isometric depth
+        const sideDeltaDepth = projectIso(hipW, this.cx, this.cy, px).depth - torsoAnchorDepth;
+        const sortDepth = Math.abs(sideDeltaDepth) > 1.2 ? torsoAnchorDepth + sideDeltaDepth : limbMidDepth;
+        legGeo.push({
+          id: pawState.id,
+          isFront: pawState.isFront,
+          tube,
+          footMid: legScreenPts[legScreenPts.length - 2],
+          footTip: legScreenPts[legScreenPts.length - 1],
+          depth: sortDepth,
+        });
+      }
     }
 
-    // Articulated 8-segment smooth tapered tail in local space -> rotated to world
+    // Articulated smooth tapered tail in local space -> rotated to world
     const tailPts: IsoPoint[] = [];
     const tailN = 9;
     const tailWaveA = Math.sin(rc.now * (isMoving ? 0.011 : 0.0036));
@@ -2655,35 +2813,49 @@ export class CatCompanionEngine {
         lp = lerp3(
           v3(pelvisLocal.x, pelvisLocal.y, pelvisLocal.z - t * 14),
           v3(
-            pelvisLocal.x + Math.sin(coilAngle) * 14.8,
+            pelvisLocal.x + Math.sin(coilAngle) * 14.5,
             Math.max(2, pelvisLocal.y - t * 4),
-            pelvisLocal.z - Math.cos(coilAngle) * 8 + t * 18,
+            pelvisLocal.z - Math.cos(coilAngle) * 8 + t * 17,
           ),
           this.sleepBlend,
         );
       } else {
         const liftH = (1 - runBlend * 0.55) * (1 - this.sitBlend * 0.75);
-        const sideWag = (tailWaveA * 7.8 * t + tailWaveB * 5.2 * t * t) * (1 - runBlend * 0.35);
+        const sideWag = (tailWaveA * 7.6 * t + tailWaveB * 5.0 * t * t) * (1 - runBlend * 0.35);
         const groundWrap = this.sitBlend;
         lp = v3(
-          pelvisLocal.x + sideWag + groundWrap * 11 * t,
-          pelvisLocal.y + (t * 22 - t * t * 4.5) * liftH - groundWrap * (pelvisLocal.y - 2.5) * t,
-          pelvisLocal.z - 4 - t * (16 + runBlend * 12) + groundWrap * 16 * t * t,
+          pelvisLocal.x + sideWag + groundWrap * 10.5 * t,
+          pelvisLocal.y + (t * 21 - t * t * 4.5) * liftH - groundWrap * (pelvisLocal.y - 2.5) * t,
+          pelvisLocal.z - 4 - t * (15 + runBlend * 11) + groundWrap * 15 * t * t,
         );
       }
       tailPts.push(projectIso(toBodyWorld(lp), this.cx, this.cy, px));
     }
     const tailDepth = tailPts.reduce((acc, p) => acc + p.depth, 0) / tailPts.length;
 
-    // Project sculpted 3D ellipsoids for spine (pelvis -> waist -> chest -> neck)
-    const bodyX = toBodyWorld(v3(1, 0, 0));
-    const bodyY = toBodyWorld(v3(0, 1, 0));
-    const bodyZ = toBodyWorld(v3(0, 0, 1));
-    const ellPelvis = buildProjectedEllipsoid(pelvisW, bodyX, bodyY, bodyZ, 7.6, 6.8, 8.6, this.cx, this.cy, px);
-    const ellWaist = buildProjectedEllipsoid(waistW, bodyX, bodyY, bodyZ, 7.0, 6.4, 8.0, this.cx, this.cy, px);
-    const ellChest = buildProjectedEllipsoid(chestW, bodyX, bodyY, bodyZ, 7.8, 7.0, 8.2, this.cx, this.cy, px);
-    const ellNeck = buildProjectedEllipsoid(neckW, bodyX, bodyY, bodyZ, 5.4, 5.4, 6.0, this.cx, this.cy, px);
-    const spineDepth = (ellPelvis.depth + ellChest.depth) * 0.5;
+    // Continuous sculpted spine + neck tube connecting pelvis -> mid -> chest -> neck -> head center seamlessly
+    const midBackW = toBodyWorld(midBackLocal);
+    const neckCtlW = add3(toBodyWorld(chestLocal), sub3(toBodyWorld(neckLocal), toBodyWorld(chestLocal)), 0.8);
+    const spine3D: Vec3[] = [];
+    const spineRadii: number[] = [];
+    const rPelvis = 7.7;
+    const rMid = 7.3;
+    const rChest = 7.8;
+    const rNeck = 5.8;
+    for (let i = 0; i <= 6; i++) {
+      const u = i / 6;
+      spine3D.push(sampleQuad3(pelvisW, midBackW, chestW, u));
+      spineRadii.push(((1 - u) * (1 - u) * rPelvis + 2 * u * (1 - u) * rMid + u * u * rChest) * px);
+    }
+    for (let i = 1; i <= 4; i++) {
+      const u = i / 4;
+      spine3D.push(sampleQuad3(chestW, neckCtlW, headW, u));
+      spineRadii.push((rChest + (rNeck - rChest) * u) * px);
+    }
+    const spineScreen = spine3D.map((p) => projectIso(p, this.cx, this.cy, px));
+    const spineTube = buildSmoothTubeGeom(spineScreen, spineRadii, { x: 0, y: -1 });
+    const waistW = midBackW;
+    const spineDepth = (projectIso(pelvisW, this.cx, this.cy, px).depth + projectIso(chestW, this.cx, this.cy, px).depth) * 0.5;
 
     // Project 3D sculpted feline skull ellipsoid (+ slightly fuller snout & cheeks)
     const headTotalYaw = this.yaw + this.headYaw;
@@ -2692,40 +2864,41 @@ export class CatCompanionEngine {
     const headX = rotateYPR(v3(1, 0, 0), headTotalYaw, this.headPitch, this.headRoll);
     const headY = rotateYPR(v3(0, 1, 0), headTotalYaw, this.headPitch, this.headRoll);
     const headZ = rotateYPR(v3(0, 0, 1), headTotalYaw, this.headPitch, this.headRoll);
-    const ellSkull = buildProjectedEllipsoid(headW, headX, headY, headZ, 11.4, 9.2, 9.6, this.cx, this.cy, px);
+    const ellSkull = buildProjectedEllipsoid(headW, headX, headY, headZ, 12.2, 9.6, 10.2, this.cx, this.cy, px);
     const ellMuzzle = buildProjectedEllipsoid(
       toHeadWorld(v3(0, -2.5, 4.6)),
       headX,
       headY,
       headZ,
-      7.4,
-      5.2,
-      5.8,
+      7.8,
+      5.4,
+      6.0,
       this.cx,
       this.cy,
       px,
     );
-    const crownPt = projectIso(toHeadWorld(v3(0, 9.2, 0)), this.cx, this.cy, px);
+    const crownPt = projectIso(toHeadWorld(v3(0, 9.4, 0)), this.cx, this.cy, px);
 
     const earTwitchOffset = rc.now < this.earTwitchUntil ? -0.22 : 0;
     const earSweep = runBlend * 0.35 + (isDizzy ? 0.3 : 0);
     const makeEarTri = (side: 1 | -1, extraTilt: number) => {
-      const bIn = projectIso(toHeadWorld(v3(side * 2.4, 7.6, 0.8)), this.cx, this.cy, px);
-      const bOut = projectIso(toHeadWorld(v3(side * 9.6, 3.2, -0.4)), this.cx, this.cy, px);
+      const bIn = projectIso(toHeadWorld(v3(side * 2.5, 7.8, 0.8)), this.cx, this.cy, px);
+      const bOut = projectIso(toHeadWorld(v3(side * 9.8, 3.2, -0.4)), this.cx, this.cy, px);
       const tip = projectIso(
-        toHeadWorld(v3(side * (9.8 + extraTilt * 4), 15.2 - earSweep * 4.5, -1.6 - earSweep * 4)),
+        toHeadWorld(v3(side * (10.0 + extraTilt * 4), 15.6 - earSweep * 4.5, -1.6 - earSweep * 4)),
         this.cx,
         this.cy,
         px,
       );
-      const inB = projectIso(toHeadWorld(v3(side * 3.8, 7.1, 1.3)), this.cx, this.cy, px);
-      const inO = projectIso(toHeadWorld(v3(side * 8.1, 4.5, 0.4)), this.cx, this.cy, px);
+      const inB = projectIso(toHeadWorld(v3(side * 3.9, 7.2, 1.3)), this.cx, this.cy, px);
+      const inO = projectIso(toHeadWorld(v3(side * 8.3, 4.6, 0.4)), this.cx, this.cy, px);
       const inT = projectIso(
-        toHeadWorld(v3(side * (8.5 + extraTilt * 3), 12.8 - earSweep * 3.5, -0.6 - earSweep * 3.5)),
+        toHeadWorld(v3(side * (8.8 + extraTilt * 3), 13.1 - earSweep * 3.5, -0.6 - earSweep * 3.5)),
         this.cx,
         this.cy,
         px,
       );
+      const anchorDepth = projectIso(toHeadWorld(v3(side * 5.2, 4.8, -1.2)), this.cx, this.cy, px).depth;
       return {
         bIn,
         bOut,
@@ -2733,7 +2906,7 @@ export class CatCompanionEngine {
         inB,
         inO,
         inT,
-        depth: (bIn.depth + tip.depth + bOut.depth) / 3 - 0.5,
+        depth: anchorDepth - 0.3,
       };
     };
     const earL = makeEarTri(1, earTwitchOffset);
@@ -2769,12 +2942,16 @@ export class CatCompanionEngine {
       draw: (outlineColor: string | null, outlineWidth: number) => void;
     };
 
+    // World camera-facing test for chest bib & collar bell (strictly hidden when viewing cat's back!)
+    const chestWorldFwd = rotateYPR(v3(0, 0, 1), this.yaw, 0, 0);
+    const chestViewFacing = chestWorldFwd.z * CAT_COS_EL + chestWorldFwd.y * CAT_SIN_EL;
+
     const parts: DrawPart[] = [
       {
         kind: 'tail',
         depth: tailDepth,
         draw: (outlineColor, outlineWidth) => {
-          traceSmoothTailPolygon(ctx, tailPts, px * 2.9, px * 1.45);
+          traceSmoothTailPolygon(ctx, tailPts, px * 2.9, px * 1.5);
           if (outlineColor) {
             ctx.strokeStyle = outlineColor;
             ctx.fillStyle = outlineColor;
@@ -2785,7 +2962,7 @@ export class CatCompanionEngine {
             ctx.stroke();
           } else {
             ctx.strokeStyle = palette.rim;
-            ctx.lineWidth = Math.max(0.9, px * 1.3);
+            ctx.lineWidth = Math.max(0.9, px * 1.25);
             ctx.stroke();
             ctx.fillStyle = rgba(palette.fur, 1);
             ctx.fill();
@@ -2811,44 +2988,57 @@ export class CatCompanionEngine {
         kind: 'spine',
         depth: spineDepth,
         draw: (outlineColor, outlineWidth) => {
-          const spinePairs: [ProjectedEllipsoid, ProjectedEllipsoid][] = [
-            [ellPelvis, ellWaist],
-            [ellWaist, ellChest],
-            [ellChest, ellNeck],
-          ];
+          if (!spineTube) return;
           if (outlineColor) {
             ctx.strokeStyle = outlineColor;
             ctx.fillStyle = outlineColor;
             ctx.lineWidth = outlineWidth;
             ctx.lineJoin = 'round';
             ctx.lineCap = 'round';
-            for (const [e0, e1] of spinePairs) {
-              traceBridgedEllipsoids(ctx, e0, e1);
-              ctx.fill();
-              ctx.stroke();
-            }
+            traceSmoothTubeClosed(ctx, spineTube);
+            ctx.fill();
+            ctx.stroke();
           } else {
+            traceSmoothTubeClosed(ctx, spineTube);
             ctx.fillStyle = rgba(palette.fur, 1);
-            for (const [e0, e1] of spinePairs) {
-              traceBridgedEllipsoids(ctx, e0, e1);
-              ctx.fill();
-            }
+            ctx.fill();
 
-            // Soft contrasting chest tuft + accent collar bell badge
-            const fwdBias = Math.cos(this.headYaw) * 0.5 + 0.5;
-            if (fwdBias > 0.2) {
-              ctx.fillStyle = rgba(palette.belly, 0.92 * fwdBias);
-              ctx.beginPath();
-              ctx.ellipse(
-                (ellChest.cx + ellNeck.cx) * 0.5 + Math.sin(this.yaw) * px * 2.2,
-                (ellChest.cy + ellNeck.cy) * 0.5 + px * 2.2,
-                px * 3.0,
-                px * 3.8,
-                0,
-                0,
-                Math.PI * 2,
-              );
-              ctx.fill();
+            // Chest tuft & collar bell ONLY visible from front / front-3/4 views, never through the back!
+            if (chestViewFacing > 0.28) {
+              const bibAlpha = clampNumber((chestViewFacing - 0.28) / 0.35, 0, 1);
+              const chestFront3D = add3(lerp3(chestW, neckW, 0.38), chestWorldFwd, 4.8);
+              const chestFront2D = projectIso(chestFront3D, this.cx, this.cy, px);
+              if (typeof ctx.clip === 'function') {
+                ctx.save();
+                traceSmoothTubeClosed(ctx, spineTube);
+                ctx.clip();
+                ctx.fillStyle = rgba(palette.belly, 0.94 * bibAlpha);
+                ctx.beginPath();
+                ctx.ellipse(
+                  chestFront2D.x,
+                  chestFront2D.y + px * 1.4,
+                  px * 3.3,
+                  px * 4.2,
+                  0,
+                  0,
+                  Math.PI * 2,
+                );
+                ctx.fill();
+                ctx.restore();
+              }
+
+              if (chestViewFacing > 0.38) {
+                const bell3D = add3(lerp3(chestW, neckW, 0.72), chestWorldFwd, 5.2);
+                const bellPt = projectIso(bell3D, this.cx, this.cy, px);
+                ctx.fillStyle = rgba(rc.rgb, 0.96 * bibAlpha);
+                ctx.beginPath();
+                ctx.arc(bellPt.x, bellPt.y, px * 1.55, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = rgba(rc.hiRgb, 0.9 * bibAlpha);
+                ctx.beginPath();
+                ctx.arc(bellPt.x - px * 0.35, bellPt.y - px * 0.45, px * 0.6, 0, Math.PI * 2);
+                ctx.fill();
+              }
             }
 
             if (palette.stripe) {
@@ -2856,9 +3046,9 @@ export class CatCompanionEngine {
               ctx.lineWidth = px * 1.9;
               ctx.lineCap = 'round';
               for (const frac of [0.22, 0.48, 0.72]) {
-                const sp = lerp3(pelvisW, chestW, frac);
-                const sA = projectIso(add3(sp, rotateYPR(v3(-4.2, 3.8, 0), this.yaw, 0, 0)), this.cx, this.cy, px);
-                const sB = projectIso(add3(sp, rotateYPR(v3(4.2, 3.8, 0), this.yaw, 0, 0)), this.cx, this.cy, px);
+                const sp = sampleQuad3(pelvisW, midBackW, chestW, frac);
+                const sA = projectIso(add3(sp, rotateYPR(v3(-4.2, 4.0, 0), this.yaw, 0, 0)), this.cx, this.cy, px);
+                const sB = projectIso(add3(sp, rotateYPR(v3(4.2, 4.0, 0), this.yaw, 0, 0)), this.cx, this.cy, px);
                 ctx.beginPath();
                 ctx.moveTo(sA.x, sA.y);
                 ctx.quadraticCurveTo(
@@ -2870,16 +3060,6 @@ export class CatCompanionEngine {
                 ctx.stroke();
               }
             }
-
-            const bellPt = projectIso(add3(neckW, rotateYPR(v3(0, -1.5, 4.8), this.yaw, 0, 0)), this.cx, this.cy, px);
-            ctx.fillStyle = rgba(rc.rgb, 0.96);
-            ctx.beginPath();
-            ctx.arc(bellPt.x, bellPt.y, px * 1.8, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.fillStyle = rgba(rc.hiRgb, 0.9);
-            ctx.beginPath();
-            ctx.arc(bellPt.x - px * 0.4, bellPt.y - px * 0.5, px * 0.7, 0, Math.PI * 2);
-            ctx.fill();
           }
         },
       },
@@ -2888,39 +3068,41 @@ export class CatCompanionEngine {
           kind: 'leg',
           depth: lg.depth,
           draw: (outlineColor, outlineWidth) => {
-            const sideHint = rotateYPR(v3(1, 0, 0), this.yaw, 0, 0);
-            const upperAxes = buildLimbAxes(lg.hip, lg.knee, sideHint);
-            const lowerAxes = buildLimbAxes(lg.knee, lg.paw, sideHint);
-            const hipE = buildProjectedEllipsoid(lg.hip, upperAxes.axX, upperAxes.axY, upperAxes.axZ, 4.0, 4.0, 4.2, this.cx, this.cy, px);
-            const kneeE = buildProjectedEllipsoid(lg.knee, lowerAxes.axX, lowerAxes.axY, lowerAxes.axZ, 3.0, 3.1, 3.2, this.cx, this.cy, px);
-            const pawE = buildProjectedEllipsoid(lg.paw, lowerAxes.axX, lowerAxes.axY, lowerAxes.axZ, 2.7, 2.3, 3.2, this.cx, this.cy, px);
-
             if (outlineColor) {
               ctx.strokeStyle = outlineColor;
               ctx.fillStyle = outlineColor;
               ctx.lineWidth = outlineWidth;
               ctx.lineJoin = 'round';
               ctx.lineCap = 'round';
-              for (const [e0, e1] of [[hipE, kneeE], [kneeE, pawE]] as const) {
-                traceBridgedEllipsoids(ctx, e0, e1);
-                ctx.fill();
-                ctx.stroke();
-              }
+              traceSmoothTubeClosed(ctx, lg.tube);
+              ctx.fill();
+              ctx.stroke();
             } else {
-              for (const [e0, e1] of [[hipE, kneeE], [kneeE, pawE]] as const) {
-                traceBridgedEllipsoids(ctx, e0, e1);
-                ctx.strokeStyle = palette.rim;
-                ctx.lineWidth = Math.max(0.9, px * 1.4);
-                ctx.stroke();
-                ctx.fillStyle = rgba(palette.fur, 1);
+              // 1. Solid smooth curved fur leg (zero ball seams!)
+              traceSmoothTubeClosed(ctx, lg.tube);
+              ctx.fillStyle = rgba(palette.fur, 1);
+              ctx.fill();
+
+              // 2. Clipped sleek mitten coloration strictly inside the tapered paw contour
+              if (typeof ctx.clip === 'function') {
+                ctx.save();
+                traceSmoothTubeClosed(ctx, lg.tube);
+                ctx.clip();
+                const toeAngle = Math.atan2(lg.footTip.y - lg.footMid.y, lg.footTip.x - lg.footMid.x);
+                ctx.fillStyle = rgba(palette.belly, 0.94);
+                ctx.beginPath();
+                ctx.ellipse(lg.footTip.x, lg.footTip.y, px * 3.1, px * 2.4, toeAngle, 0, Math.PI * 2);
                 ctx.fill();
+                ctx.restore();
               }
 
-              // Crisp soft mitten tip
-              ctx.fillStyle = rgba(palette.belly, 0.92);
-              ctx.beginPath();
-              ctx.ellipse(pawE.cx, pawE.cy + px * 0.2, px * 2.1, px * 1.45, 0, 0, Math.PI * 2);
-              ctx.fill();
+              // 3. Subtle depth rim leaving shoulder/hip buried inside body open (no circular seam!)
+              traceOpenLimbRim(ctx, lg.tube, 2);
+              ctx.strokeStyle = palette.rim;
+              ctx.lineWidth = Math.max(0.85, px * 1.25);
+              ctx.lineCap = 'round';
+              ctx.lineJoin = 'round';
+              ctx.stroke();
             }
           },
         }),
