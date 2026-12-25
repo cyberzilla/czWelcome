@@ -31,6 +31,7 @@ import type {
   AppSettings,
   BackgroundRotation,
   CursorEffectStyle,
+  CursorPetCoat,
   CursorSettings,
   CursorSvgPreset,
   FontPresetId,
@@ -39,6 +40,7 @@ import type {
   UnsplashCollection,
 } from '../../core/types';
 import {
+  CURSOR_PET_COATS,
   CURSOR_STYLE_OPTIONS,
   CURSOR_SVG_PRESETS,
   buildCursorSvgAsset,
@@ -693,6 +695,27 @@ export function SettingsDrawer({
                           </select>
                         </div>
                       </div>
+                    )}
+
+                    {effectiveCursor.style === 'cat-companion' && (
+                      <label className="cz-setting-row">
+                        <span>{t(loc, 'settings.cursorPetCoat')}</span>
+                        <select
+                          value={effectiveCursor.petCoat ?? 'black'}
+                          onChange={(e) =>
+                            patchCursor((c) => ({
+                              ...c,
+                              petCoat: e.target.value as CursorPetCoat,
+                            }))
+                          }
+                        >
+                          {CURSOR_PET_COATS.map((coatId) => (
+                            <option key={coatId} value={coatId}>
+                              {t(loc, `settings.cursorCoat.${coatId}`)}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
                     )}
 
                     <label className="cz-setting-row">

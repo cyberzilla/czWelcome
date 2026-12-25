@@ -77,13 +77,17 @@ export type CursorEffectStyle =
   | 'ghost-arrows'
   | 'paper-plane'
   | 'ink-fluid'
-  | 'shockwave';
+  | 'shockwave'
+  | 'cat-companion';
 
 export type CursorSvgPreset = 'aurora-arrow' | 'neo-reticle' | 'spark-cross' | 'ink-nib';
+
+export type CursorPetCoat = 'black' | 'orange' | 'accent';
 
 export interface CursorSettings {
   style: CursorEffectStyle;
   svgPreset: CursorSvgPreset;
+  petCoat?: CursorPetCoat;
   flagText?: string;
   colorMode: 'accent' | 'custom';
   customColor: string;

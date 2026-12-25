@@ -13,6 +13,7 @@ import {
   resolveCursorColor,
 } from './cursorStyles';
 import {
+  CatCompanionEngine,
   CompassFieldEngine,
   DotChainEngine,
   GhostArrowsEngine,
@@ -26,6 +27,7 @@ import {
   TextFlagEngine,
   TextHeatEngine,
   VelocitySquishEngine,
+  drawFourPointStar,
   renderClickBursts,
 } from './cursorSimulators';
 import type { ClickBurstItem, EffectRenderContext } from './cursorSimulators';
@@ -95,26 +97,6 @@ function mixWithWhite(rgb: [number, number, number], amount: number): [number, n
     Math.round(rgb[1] + (255 - rgb[1]) * amount),
     Math.round(rgb[2] + (255 - rgb[2]) * amount),
   ];
-}
-
-function drawFourPointStar(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  outerRadius: number,
-) {
-  const inner = outerRadius * 0.36;
-  ctx.beginPath();
-  for (let i = 0; i < 8; i++) {
-    const r = i % 2 === 0 ? outerRadius : inner;
-    const angle = (i * Math.PI) / 4;
-    const px = x + Math.cos(angle) * r;
-    const py = y + Math.sin(angle) * r;
-    if (i === 0) ctx.moveTo(px, py);
-    else ctx.lineTo(px, py);
-  }
-  ctx.closePath();
-  ctx.fill();
 }
 
 export function CursorEffectsLayer({
@@ -298,6 +280,7 @@ export function CursorEffectsLayer({
     const paperPlane = new PaperPlaneEngine();
     const inkFluid = new InkFluidEngine();
     const shockwave = new ShockwaveEngine();
+    const catCompanion = new CatCompanionEngine();
     let activeStyleTracker = cfgRef.current.style;
 
     const resetEngines = () => {
@@ -318,6 +301,7 @@ export function CursorEffectsLayer({
       paperPlane.reset();
       inkFluid.reset();
       shockwave.reset();
+      catCompanion.reset();
     };
 
     const ensureActiveStyle = (style: CursorSettings['style']) => {
@@ -572,6 +556,8 @@ export function CursorEffectsLayer({
         if (inkFluid.render(rc)) keepRunning = true;
       } else if (cur.style === 'shockwave') {
         if (shockwave.render(rc)) keepRunning = true;
+      } else if (cur.style === 'cat-companion') {
+        if (catCompanion.render(rc, cur.petCoat ?? 'black') || pointerInside) keepRunning = true;
       }
 
       if (clickBursts.length > 0 && renderClickBursts(clickBursts, rc)) {
@@ -702,6 +688,8 @@ export function CursorEffectsLayer({
           lastEmitX = x;
           lastEmitY = y;
         }
+      } else if (cur.style === 'cat-companion') {
+        catCompanion.onMove(x, y, moveNow, moveScale);
       }
 
       scheduleFrame();
@@ -741,6 +729,8 @@ export function CursorEffectsLayer({
         });
       } else if (cur.style === 'shockwave') {
         shockwave.impulse(x, y, width, height, 1.75, scale);
+      } else if (cur.style === 'cat-companion') {
+        catCompanion.onClick(x, y, performance.now(), scale);
       }
       if (cur.style === 'ripple' || (cur.clickRipple && cur.style !== 'click-burst')) {
         if (ripples.length >= 16) ripples.shift();

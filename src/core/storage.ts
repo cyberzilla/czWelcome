@@ -9,6 +9,7 @@ import type { AppSettings, ChromeStorageArea, CursorSettings, StorageAdapter } f
 export const DEFAULT_CURSOR_SETTINGS: CursorSettings = {
   style: 'default',
   svgPreset: 'aurora-arrow',
+  petCoat: 'black',
   flagText: 'czWelcome',
   colorMode: 'accent',
   customColor: '#38bdf8',
@@ -193,6 +194,7 @@ const VALID_CURSOR_STYLES = new Set<string>([
   'paper-plane',
   'ink-fluid',
   'shockwave',
+  'cat-companion',
 ]);
 
 export function isValidCursorSettings(value: unknown): value is CursorSettings {
@@ -205,6 +207,14 @@ export function isValidCursorSettings(value: unknown): value is CursorSettings {
     value.svgPreset !== 'neo-reticle' &&
     value.svgPreset !== 'spark-cross' &&
     value.svgPreset !== 'ink-nib'
+  ) {
+    return false;
+  }
+  if (
+    value.petCoat !== undefined &&
+    value.petCoat !== 'black' &&
+    value.petCoat !== 'orange' &&
+    value.petCoat !== 'accent'
   ) {
     return false;
   }
@@ -233,6 +243,10 @@ export function normalizeCursorSettings(raw: unknown): CursorSettings {
       raw.svgPreset === 'ink-nib'
         ? raw.svgPreset
         : DEFAULT_CURSOR_SETTINGS.svgPreset,
+    petCoat:
+      raw.petCoat === 'black' || raw.petCoat === 'orange' || raw.petCoat === 'accent'
+        ? raw.petCoat
+        : DEFAULT_CURSOR_SETTINGS.petCoat,
     flagText:
       typeof raw.flagText === 'string'
         ? raw.flagText.slice(0, 40)

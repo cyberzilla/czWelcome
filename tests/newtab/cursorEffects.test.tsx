@@ -20,6 +20,7 @@ import {
   resolveCursorColor,
 } from '../../src/newtab/effects/cursorStyles';
 import {
+  CatCompanionEngine,
   InkFluidEngine,
   ShockwaveEngine,
   type EffectRenderContext,
@@ -42,6 +43,7 @@ describe('Cursor Effects Engine, Settings Controls, SVG Pointers, and Website To
 
     const normalized = normalizeCursorSettings({
       style: 'invalid-style',
+      petCoat: 'invalid-coat',
       colorMode: 'custom',
       customColor: 'not-hex',
       size: 999,
@@ -50,6 +52,7 @@ describe('Cursor Effects Engine, Settings Controls, SVG Pointers, and Website To
       applyOnWebsites: true,
     });
     expect(normalized.style).toBe('default');
+    expect(normalized.petCoat).toBe('black');
     expect(normalized.customColor).toBe(DEFAULT_CURSOR_SETTINGS.customColor);
     expect(normalized.size).toBe(DEFAULT_CURSOR_SETTINGS.size);
     expect(normalized.intensity).toBe(DEFAULT_CURSOR_SETTINGS.intensity);
@@ -241,6 +244,25 @@ describe('Cursor Effects Engine, Settings Controls, SVG Pointers, and Website To
     const flagInput = screen.getByLabelText(/ticker flag text/i);
     fireEvent.change(flagInput, { target: { value: 'HORIZONX' } });
     expect(onUpdateSettings.mock.calls.at(-1)?.[0].cursor.flagText).toBe('HORIZONX');
+
+    // Switching to Cat Companion exposes Cat Coat Style selector
+    fireEvent.change(screen.getByLabelText(/^cursor effect$/i), {
+      target: { value: 'cat-companion' },
+    });
+    const afterCat = onUpdateSettings.mock.calls.at(-1)?.[0];
+    rerender(
+      <SettingsDrawer
+        open
+        settings={afterCat}
+        links={DEFAULT_QUICK_LINKS}
+        onUpdateSettings={onUpdateSettings}
+        onImportBackup={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    const coatSelect = screen.getByLabelText(/cat coat style/i) as HTMLSelectElement;
+    fireEvent.change(coatSelect, { target: { value: 'orange' } });
+    expect(onUpdateSettings.mock.calls.at(-1)?.[0].cursor.petCoat).toBe('orange');
   });
 
   it('activates WebNotesOverlay cursor layer only when applyOnWebsites is enabled', () => {
@@ -272,7 +294,7 @@ describe('Cursor Effects Engine, Settings Controls, SVG Pointers, and Website To
     );
   });
 
-  it('draws all 19 canvas cursor styles cleanly on pointer events without errors', () => {
+  it('draws all 20 canvas cursor styles cleanly on pointer events without errors', () => {
     const geom = buildTaperedRibbonGeometry(
       [
         { x: 100, y: 100 },
@@ -305,6 +327,7 @@ describe('Cursor Effects Engine, Settings Controls, SVG Pointers, and Website To
       bezierCurveTo: vi.fn(),
       arc: vi.fn(),
       ellipse: vi.fn(),
+      setLineDash: vi.fn(),
       fill: vi.fn(),
       stroke: vi.fn(),
       save: vi.fn(),
@@ -360,7 +383,7 @@ describe('Cursor Effects Engine, Settings Controls, SVG Pointers, and Website To
       const canvasStyles = CURSOR_STYLE_OPTIONS.filter(
         (s) => s !== 'default' && s !== 'svg-pointer',
       );
-      expect(canvasStyles.length).toBe(19);
+      expect(canvasStyles.length).toBe(20);
 
       for (const styleId of canvasStyles) {
         rafQueue.length = 0;
@@ -646,6 +669,7 @@ describe('Cursor Effects Engine, Settings Controls, SVG Pointers, and Website To
       bezierCurveTo: vi.fn(),
       arc: vi.fn(),
       ellipse: vi.fn(),
+      setLineDash: vi.fn(),
       fill: vi.fn(),
       stroke: vi.fn(),
       save: vi.fn(),
@@ -749,6 +773,96 @@ describe('Cursor Effects Engine, Settings Controls, SVG Pointers, and Website To
       window.requestAnimationFrame = origRaf;
       window.cancelAnimationFrame = origCancelRaf;
       Object.defineProperty(window, 'devicePixelRatio', { value: origDpr, configurable: true });
+    }
+  });
+
+  it('animates CatCompanionEngine through chase, swat click, dizzy shake, and idle sleep without stretching', () => {
+    const fillTextSpy = vi.fn();
+    const scaleSpy = vi.fn();
+    const arcSpy = vi.fn();
+    const ctxStub = {
+      clearRect: vi.fn(),
+      fillRect: vi.fn(),
+      strokeRect: vi.fn(),
+      fillText: fillTextSpy,
+      beginPath: vi.fn(),
+      closePath: vi.fn(),
+      moveTo: vi.fn(),
+      lineTo: vi.fn(),
+      bezierCurveTo: vi.fn(),
+      arc: arcSpy,
+      ellipse: vi.fn(),
+      setLineDash: vi.fn(),
+      fill: vi.fn(),
+      stroke: vi.fn(),
+      save: vi.fn(),
+      restore: vi.fn(),
+      translate: vi.fn(),
+      rotate: vi.fn(),
+      scale: scaleSpy,
+      fillStyle: '',
+      strokeStyle: '',
+      lineWidth: 1,
+      lineCap: 'round',
+      lineJoin: 'round',
+      font: '',
+      textAlign: 'center',
+      textBaseline: 'middle',
+      globalAlpha: 1,
+    } as unknown as CanvasRenderingContext2D;
+
+    const cat = new CatCompanionEngine();
+    const makeRc = (overrides: Partial<EffectRenderContext>): EffectRenderContext => ({
+      ctx: ctxStub,
+      width: 1280,
+      height: 720,
+      now: 1000,
+      dtMs: 16,
+      dt: 1,
+      pointerX: 300,
+      pointerY: 220,
+      pointerInside: true,
+      pointerDown: false,
+      hoveringInteractive: false,
+      scale: 1,
+      alphaFactor: 1,
+      rgb: [245, 158, 11],
+      hiRgb: [255, 224, 178],
+      effectiveTheme: 'dark',
+      ...overrides,
+    });
+
+    // Spawn and chase cursor across frames
+    cat.onMove(300, 220, 1000, 1);
+    expect(cat.render(makeRc({ now: 1016, pointerX: 520, pointerY: 280 }), 'orange')).toBe(true);
+    expect(arcSpy).toHaveBeenCalled();
+
+    // Click triggers paw swat & sparkles
+    cat.onClick(520, 280, 1040, 1);
+    expect(cat.render(makeRc({ now: 1100, pointerX: 520, pointerY: 280 }), 'black')).toBe(true);
+
+    // Rapid back-and-forth reversals trigger dizzy stars
+    let t = 1200;
+    for (let i = 0; i < 8; i++) {
+      t += 32;
+      cat.onMove(i % 2 === 0 ? 400 : 560, 280, t, 1);
+    }
+    expect(cat.render(makeRc({ now: t + 16, pointerX: 560, pointerY: 280 }), 'accent')).toBe(true);
+
+    // Settling idle at cursor for > 4s transitions into curled sleep and emits Z / z glyphs
+    let simNow = t + 32;
+    for (let step = 0; step < 60; step++) {
+      simNow += 120;
+      cat.render(makeRc({ now: simNow, dtMs: 120, dt: 2, pointerX: 560, pointerY: 280 }), 'black');
+    }
+    const zDrawn = fillTextSpy.mock.calls.some(([txt]) => txt === 'z' || txt === 'Z');
+    expect(zDrawn).toBe(true);
+
+    // Viewport shrink clamps cat safely without NaN/non-positive scaling
+    expect(cat.render(makeRc({ width: 320, height: 240, now: t + 8000, pointerX: 160, pointerY: 120 }), 'black')).toBe(true);
+    for (const [sx, sy] of scaleSpy.mock.calls) {
+      expect(Number.isFinite(sx)).toBe(true);
+      expect(Number.isFinite(sy)).toBe(true);
     }
   });
 });

@@ -1,3 +1,4 @@
+import type { CursorPetCoat } from '../../core/types';
 import { buildTaperedRibbonGeometry, clampNumber } from './cursorStyles';
 
 export type Rgb = [number, number, number];
@@ -32,6 +33,26 @@ function mixRgb(a: Rgb, b: Rgb, t: number): Rgb {
     Math.round(a[1] + (b[1] - a[1]) * k),
     Math.round(a[2] + (b[2] - a[2]) * k),
   ];
+}
+
+export function drawFourPointStar(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  outerRadius: number,
+) {
+  const inner = outerRadius * 0.36;
+  ctx.beginPath();
+  for (let i = 0; i < 8; i++) {
+    const r = i % 2 === 0 ? outerRadius : inner;
+    const angle = (i * Math.PI) / 4;
+    const px = x + Math.cos(angle) * r;
+    const py = y + Math.sin(angle) * r;
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+  ctx.fill();
 }
 
 function complementaryCoolRgb(rgb: Rgb): Rgb {
@@ -1726,5 +1747,776 @@ export class ShockwaveEngine {
     this.hasEnergy = peak > 0.008;
     if (!this.hasEnergy) this.reset();
     return this.hasEnergy;
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+/* 15. INTERACTIVE CAT COMPANION (PROCEDURAL 2D PET RIG)                      */
+/* -------------------------------------------------------------------------- */
+
+interface CatFloatFx {
+  kind: 'z' | 'heart' | 'spark';
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  life: number;
+  maxLife: number;
+  size: number;
+}
+
+interface CatCoatColors {
+  fur: Rgb;
+  furShadow: Rgb;
+  belly: Rgb;
+  stripe: Rgb | null;
+  earInner: Rgb;
+  eye: Rgb;
+  pupil: Rgb;
+  nose: Rgb;
+  rim: string;
+}
+
+function resolveCatCoatPalette(
+  coat: CursorPetCoat,
+  rc: EffectRenderContext,
+): CatCoatColors {
+  if (coat === 'orange') {
+    return {
+      fur: [237, 137, 54],
+      furShadow: [194, 91, 24],
+      belly: [254, 243, 199],
+      stripe: [168, 72, 16],
+      earInner: [253, 164, 175],
+      eye: [252, 211, 77],
+      pupil: [28, 16, 8],
+      nose: [251, 113, 133],
+      rim: rc.effectiveTheme === 'light' ? 'rgba(124, 45, 18, 0.34)' : 'rgba(255, 247, 237, 0.38)',
+    };
+  }
+  if (coat === 'accent') {
+    return {
+      fur: mixRgb(rc.rgb, [18, 24, 38], 0.16),
+      furShadow: mixRgb(rc.rgb, [15, 23, 42], 0.42),
+      belly: mixRgb(rc.hiRgb, [255, 255, 255], 0.68),
+      stripe: mixRgb(rc.rgb, [15, 23, 42], 0.46),
+      earInner: [244, 168, 184],
+      eye: rc.hiRgb,
+      pupil: [15, 23, 42],
+      nose: [251, 113, 133],
+      rim: rc.effectiveTheme === 'light' ? 'rgba(15, 23, 42, 0.3)' : 'rgba(255, 255, 255, 0.38)',
+    };
+  }
+  // Black Tuxedo default
+  return {
+    fur: [20, 24, 33],
+    furShadow: [10, 12, 18],
+    belly: [241, 245, 249],
+    stripe: null,
+    earInner: [244, 168, 184],
+    eye: [245, 179, 36],
+    pupil: [11, 13, 18],
+    nose: [251, 113, 133],
+    rim: rc.effectiveTheme === 'light' ? 'rgba(15, 23, 42, 0.25)' : 'rgba(255, 255, 255, 0.36)',
+  };
+}
+
+export class CatCompanionEngine {
+  private cx = -999;
+  private cy = -999;
+  private vx = 0;
+  private vy = 0;
+  private dir = 1;
+  private stridePhase = 0;
+  private sitBlend = 0;
+  private sleepBlend = 0;
+  private lastActivityAt = 0;
+  private wakeHopUntil = 0;
+  private swatStart = 0;
+  private swatUntil = 0;
+  private swatTargetX = 0;
+  private swatTargetY = 0;
+  private dizzyUntil = 0;
+  private happyUntil = 0;
+  private nextBlinkAt = 0;
+  private blinkUntil = 0;
+  private lastSleepZAt = 0;
+  private lastHappyFxAt = 0;
+  private earTwitchUntil = 0;
+  private nextEarTwitchAt = 0;
+
+  private lastMoveX: number | null = null;
+  private lastMoveY: number | null = null;
+  private prevStepDx = 0;
+  private prevStepDy = 0;
+  private lastMoveAt = 0;
+  private shakeEnergy = 0;
+
+  private floatFx: CatFloatFx[] = [];
+
+  reset() {
+    this.cx = -999;
+    this.cy = -999;
+    this.vx = 0;
+    this.vy = 0;
+    this.dir = 1;
+    this.stridePhase = 0;
+    this.sitBlend = 0;
+    this.sleepBlend = 0;
+    this.lastActivityAt = 0;
+    this.wakeHopUntil = 0;
+    this.swatStart = 0;
+    this.swatUntil = 0;
+    this.dizzyUntil = 0;
+    this.happyUntil = 0;
+    this.nextBlinkAt = 0;
+    this.blinkUntil = 0;
+    this.lastSleepZAt = 0;
+    this.lastHappyFxAt = 0;
+    this.earTwitchUntil = 0;
+    this.nextEarTwitchAt = 0;
+    this.lastMoveX = null;
+    this.lastMoveY = null;
+    this.prevStepDx = 0;
+    this.prevStepDy = 0;
+    this.lastMoveAt = 0;
+    this.shakeEnergy = 0;
+    this.floatFx.length = 0;
+  }
+
+  private spawnFx(kind: CatFloatFx['kind'], x: number, y: number, vx: number, vy: number, maxLife: number, size: number) {
+    if (this.floatFx.length >= 28) this.floatFx.shift();
+    this.floatFx.push({ kind, x, y, vx, vy, life: 0, maxLife, size });
+  }
+
+  onMove(x: number, y: number, now: number, scale: number) {
+    const prevWasSleeping = this.sleepBlend > 0.35;
+    this.lastActivityAt = now;
+    if (prevWasSleeping && now >= this.wakeHopUntil) {
+      this.wakeHopUntil = now + 260;
+      this.sleepBlend = 0;
+    }
+
+    if (this.lastMoveX !== null && this.lastMoveY !== null) {
+      const dx = x - this.lastMoveX;
+      const dy = y - this.lastMoveY;
+      const dist = Math.hypot(dx, dy);
+      const elapsed = Math.max(1, now - this.lastMoveAt);
+
+      if (dist > 14 && elapsed < 140 && (this.prevStepDx !== 0 || this.prevStepDy !== 0)) {
+        const prevMag = Math.hypot(this.prevStepDx, this.prevStepDy);
+        if (prevMag > 10) {
+          const cosTheta = (dx * this.prevStepDx + dy * this.prevStepDy) / (dist * prevMag);
+          if (cosTheta < -0.35) {
+            this.shakeEnergy += clampNumber(dist / 36, 0.7, 1.6);
+            if (this.shakeEnergy >= 3.8 && now >= this.dizzyUntil) {
+              this.dizzyUntil = now + 950;
+              this.shakeEnergy = 0;
+              this.spawnFx('spark', this.cx > -500 ? this.cx : x, (this.cy > -500 ? this.cy : y) - 22 * scale, -18, -32, 520, 4 * scale);
+              this.spawnFx('spark', this.cx > -500 ? this.cx : x, (this.cy > -500 ? this.cy : y) - 22 * scale, 18, -34, 520, 4 * scale);
+            }
+          }
+        }
+      }
+
+      // Gentle petting near resting cat triggers purr / happy crescent eyes
+      if (this.cx > -500 && dist > 1.5 && dist < 24 && now > this.dizzyUntil) {
+        const dCat = Math.hypot(x - this.cx, y - (this.cy - 12 * scale));
+        if (dCat < 26 * scale) {
+          this.happyUntil = now + 850;
+          if (now - this.lastHappyFxAt > 420) {
+            this.lastHappyFxAt = now;
+            this.spawnFx('heart', this.cx + (Math.random() - 0.5) * 10 * scale, this.cy - 26 * scale, (Math.random() - 0.5) * 10, -24 * scale, 900, 6.5 * scale);
+          }
+        }
+      }
+
+      if (dist > 4) {
+        this.prevStepDx = dx;
+        this.prevStepDy = dy;
+      }
+    }
+
+    this.lastMoveX = x;
+    this.lastMoveY = y;
+    this.lastMoveAt = now;
+  }
+
+  onClick(x: number, y: number, now: number, scale: number) {
+    this.lastActivityAt = now;
+    if (this.sleepBlend > 0.35) {
+      this.wakeHopUntil = now + 260;
+      this.sleepBlend = 0;
+    }
+    this.swatStart = now;
+    this.swatUntil = now + 340;
+    this.swatTargetX = x;
+    this.swatTargetY = y;
+    if (this.cx > -500 && Math.abs(x - this.cx) > 3) {
+      this.dir = x >= this.cx ? 1 : -1;
+    }
+    for (let i = 0; i < 3; i++) {
+      const a = (-0.8 + i * 0.8) + (Math.random() - 0.5) * 0.3;
+      this.spawnFx(
+        'spark',
+        x,
+        y,
+        Math.cos(a) * 42 * scale,
+        Math.sin(a) * 42 * scale - 18 * scale,
+        420,
+        4.2 * scale,
+      );
+    }
+  }
+
+  private drawLeg(
+    ctx: CanvasRenderingContext2D,
+    hipX: number,
+    hipY: number,
+    footX: number,
+    footY: number,
+    thick: number,
+    coat: CatCoatColors,
+    isDarkTone: boolean,
+  ) {
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = isDarkTone ? rgba(coat.furShadow, 1) : rgba(coat.fur, 1);
+    ctx.lineWidth = thick;
+    ctx.beginPath();
+    ctx.moveTo(hipX, hipY);
+    const midX = (hipX + footX) * 0.5;
+    const midY = (hipY + footY) * 0.5 - Math.abs(footX - hipX) * 0.14;
+    ctx.bezierCurveTo(midX, midY, midX, footY - 1, footX, footY);
+    ctx.stroke();
+
+    // Soft contrasting mitten / paw tip
+    ctx.fillStyle = rgba(coat.belly, 0.96);
+    ctx.beginPath();
+    ctx.ellipse(footX + thick * 0.12, footY, thick * 0.62, thick * 0.44, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  private drawFloatFx(ctx: CanvasRenderingContext2D, alphaFactor: number, rgb: Rgb, hiRgb: Rgb) {
+    if (this.floatFx.length === 0) return;
+    ctx.save();
+    for (const fx of this.floatFx) {
+      const p = clampNumber(fx.life / fx.maxLife, 0, 1);
+      const a = Math.sin((1 - p) * Math.PI * 0.85) * alphaFactor;
+      if (fx.kind === 'z') {
+        const fontSize = Math.round(fx.size * (0.85 + p * 0.45));
+        ctx.font = `700 ${fontSize}px ui-sans-serif, system-ui, sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = rgba(hiRgb, a * 0.92);
+        ctx.fillText(p > 0.45 ? 'Z' : 'z', fx.x, fx.y);
+      } else if (fx.kind === 'heart') {
+        const r = fx.size * (0.7 + p * 0.3);
+        ctx.fillStyle = rgba([251, 113, 133], a * 0.95);
+        ctx.beginPath();
+        ctx.moveTo(fx.x, fx.y + r * 0.35);
+        ctx.bezierCurveTo(fx.x - r, fx.y - r * 0.25, fx.x - r * 0.5, fx.y - r, fx.x, fx.y - r * 0.35);
+        ctx.bezierCurveTo(fx.x + r * 0.5, fx.y - r, fx.x + r, fx.y - r * 0.25, fx.x, fx.y + r * 0.35);
+        ctx.fill();
+      } else {
+        ctx.fillStyle = rgba(rgb, a * 0.95);
+        drawFourPointStar(ctx, fx.x, fx.y, fx.size * (1 - p * 0.45));
+      }
+    }
+    ctx.restore();
+  }
+
+  render(rc: EffectRenderContext, coatId: CursorPetCoat): boolean {
+    if (!rc.pointerInside && this.floatFx.length === 0) {
+      return false;
+    }
+
+    const sec = rc.dtMs / 1000;
+    const s = 13.5 * rc.scale;
+    const minX = 18 * rc.scale;
+    const maxX = Math.max(minX + 1, rc.width - 18 * rc.scale);
+    const minY = 26 * rc.scale;
+    const maxY = Math.max(minY + 1, rc.height - 10 * rc.scale);
+
+    if (rc.pointerInside && this.cx < -500) {
+      this.cx = clampNumber(rc.pointerX - 24 * rc.scale, minX, maxX);
+      this.cy = clampNumber(rc.pointerY + 14 * rc.scale, minY, maxY);
+      this.lastActivityAt = rc.now;
+      this.nextBlinkAt = rc.now + 2400;
+      this.nextEarTwitchAt = rc.now + 1800;
+    } else if (this.cx > -500) {
+      this.cx = clampNumber(this.cx, minX, maxX);
+      this.cy = clampNumber(this.cy, minY, maxY);
+    }
+
+    // Update floating particles ('z', hearts, sparks)
+    for (let i = this.floatFx.length - 1; i >= 0; i--) {
+      const fx = this.floatFx[i];
+      fx.life += rc.dtMs;
+      if (fx.life >= fx.maxLife) {
+        this.floatFx.splice(i, 1);
+        continue;
+      }
+      fx.x += fx.vx * sec;
+      fx.y += fx.vy * sec;
+    }
+
+    if (!rc.pointerInside || this.cx < -500) {
+      this.drawFloatFx(rc.ctx, rc.alphaFactor, rc.rgb, rc.hiRgb);
+      return this.floatFx.length > 0;
+    }
+
+    this.shakeEnergy *= Math.pow(0.9, rc.dt);
+
+    // Blink & idle ear twitch timers
+    if (rc.now >= this.nextBlinkAt) {
+      this.blinkUntil = rc.now + 140;
+      this.nextBlinkAt = rc.now + 2600 + Math.random() * 2400;
+    }
+    if (rc.now >= this.nextEarTwitchAt) {
+      this.earTwitchUntil = rc.now + 220;
+      this.nextEarTwitchAt = rc.now + 2200 + Math.random() * 2800;
+    }
+
+    const isDizzy = rc.now < this.dizzyUntil;
+    const isSwatting = rc.now < this.swatUntil;
+    const isHappy = rc.now < this.happyUntil;
+    const idleMs = rc.now - this.lastActivityAt;
+
+    const perchX = clampNumber(rc.pointerX - this.dir * 20 * rc.scale, minX, maxX);
+    const perchY = clampNumber(rc.pointerY + 14 * rc.scale, minY, maxY);
+    const directDist = Math.hypot(rc.pointerX - this.cx, rc.pointerY - (this.cy - 10 * rc.scale));
+    const targetDx = perchX - this.cx;
+    const targetDy = perchY - this.cy;
+    const distToTarget = Math.hypot(targetDx, targetDy);
+
+    const stopDist = 11 * rc.scale;
+    const runDist = 92 * rc.scale;
+
+    if (!isDizzy && distToTarget > stopDist) {
+      const speedCap = (directDist > runDist ? 360 : 185) * rc.scale;
+      const pull = clampNumber((distToTarget - stopDist) * 5.8, 45 * rc.scale, speedCap);
+      const inv = 1 / distToTarget;
+      const desiredVx = targetDx * inv * pull;
+      const desiredVy = targetDy * inv * pull;
+      const steer = 1 - Math.pow(0.68, rc.dt);
+      this.vx += (desiredVx - this.vx) * steer;
+      this.vy += (desiredVy - this.vy) * steer;
+      if (Math.abs(targetDx) > 6 * rc.scale) {
+        this.dir = targetDx >= 0 ? 1 : -1;
+      }
+      this.lastActivityAt = rc.now;
+    } else {
+      const brake = Math.pow(0.65, rc.dt);
+      this.vx *= brake;
+      this.vy *= brake;
+    }
+
+    this.cx = clampNumber(this.cx + this.vx * sec, minX, maxX);
+    this.cy = clampNumber(this.cy + this.vy * sec, minY, maxY);
+
+    const speed = Math.hypot(this.vx, this.vy);
+    const isMoving = speed > 18 * rc.scale && !isDizzy;
+    const runBlend = clampNumber((speed - 110 * rc.scale) / Math.max(1, 160 * rc.scale), 0, 1);
+
+    if (isMoving) {
+      this.stridePhase += speed * sec * 0.16;
+    }
+
+    const wantSit = !isMoving && !isDizzy && !isSwatting && idleMs > 650 && idleMs <= 3600 ? 1 : 0;
+    const wantSleep = !isMoving && !isDizzy && !isSwatting && idleMs > 3600 ? 1 : 0;
+    this.sitBlend += (wantSit - this.sitBlend) * (1 - Math.pow(0.84, rc.dt));
+    this.sleepBlend += (wantSleep - this.sleepBlend) * (1 - Math.pow(0.86, rc.dt));
+
+    if (this.sleepBlend > 0.65 && rc.now - this.lastSleepZAt > 860) {
+      this.lastSleepZAt = rc.now;
+      this.spawnFx(
+        'z',
+        this.cx + this.dir * 8 * rc.scale,
+        this.cy - 18 * rc.scale,
+        this.dir * 7 * rc.scale,
+        -18 * rc.scale,
+        1400,
+        9.5 * rc.scale,
+      );
+    }
+
+    const wakeHopP = rc.now < this.wakeHopUntil ? 1 - (this.wakeHopUntil - rc.now) / 260 : 0;
+    const hopLift = wakeHopP > 0 ? Math.sin(wakeHopP * Math.PI) * 5.5 * rc.scale : 0;
+    const gaitLift = isMoving ? Math.abs(Math.sin(this.stridePhase)) * (2.2 + runBlend * 3.8) * rc.scale : 0;
+    const purrVibX = isHappy ? Math.sin(rc.now * 0.08) * 0.75 * rc.scale : 0;
+    const dizzySpin = isDizzy ? Math.sin((1 - (this.dizzyUntil - rc.now) / 950) * Math.PI * 2.2) * 0.35 : 0;
+    const swatP = isSwatting ? clampNumber((rc.now - this.swatStart) / 340, 0, 1) : 0;
+    const swatReach = isSwatting ? Math.sin(swatP * Math.PI) : 0;
+    const lungeX = swatReach * 4.5 * rc.scale;
+
+    const palette = resolveCatCoatPalette(coatId, rc);
+    const breath = Math.sin(rc.now * (this.sleepBlend > 0.5 ? 0.0024 : 0.0042)) * 0.045;
+    const tailWave = Math.sin(rc.now * (isMoving ? 0.011 : 0.0036));
+    const isBlinking = rc.now < this.blinkUntil;
+    const isEarTwitching = rc.now < this.earTwitchUntil;
+
+    const renderX = this.cx + purrVibX + this.dir * lungeX;
+    const renderY = this.cy - hopLift - gaitLift;
+
+    const ctx = rc.ctx;
+    ctx.save();
+    ctx.globalAlpha = rc.alphaFactor;
+
+    // 1. Ground Shadow under cat
+    ctx.save();
+    const shadowW = s * (1.02 + this.sleepBlend * 0.25 - gaitLift * 0.02);
+    const shadowH = s * (0.28 + this.sleepBlend * 0.08);
+    ctx.fillStyle = rc.effectiveTheme === 'light' ? 'rgba(15, 23, 42, 0.16)' : 'rgba(0, 0, 0, 0.34)';
+    ctx.beginPath();
+    ctx.ellipse(this.cx, this.cy + 2 * rc.scale, shadowW, shadowH, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // Local body-space transform (flipped horizontally along facing direction)
+    ctx.translate(renderX, renderY);
+    const stretchX = 1 + runBlend * 0.14 + this.sleepBlend * 0.16 - this.sitBlend * 0.08;
+    const stretchY = (1 - runBlend * 0.08 - this.sleepBlend * 0.34 + this.sitBlend * 0.12) * (1 + breath);
+    ctx.rotate(this.dir * (dizzySpin - runBlend * 0.08));
+    ctx.scale(this.dir * stretchX, stretchY);
+
+    // 2. Articulated Tail
+    ctx.save();
+    const rumpX = -s * 0.72;
+    const rumpY = -s * (0.48 - this.sleepBlend * 0.12);
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = rgba(palette.fur, 1);
+    ctx.lineWidth = s * 0.24;
+    ctx.beginPath();
+    ctx.moveTo(rumpX, rumpY);
+    if (this.sleepBlend > 0.5) {
+      // Tail curled cozily in front of curled body
+      ctx.bezierCurveTo(
+        -s * 1.15,
+        -s * 0.15,
+        -s * 0.55,
+        s * 0.22,
+        s * 0.22,
+        s * 0.08,
+      );
+    } else {
+      const tipX = -s * (1.28 - runBlend * 0.15) + tailWave * s * 0.24;
+      const tipY = -s * (1.25 - runBlend * 0.32) + Math.cos(rc.now * 0.004) * s * 0.14;
+      ctx.bezierCurveTo(
+        -s * 1.18,
+        -s * 0.42,
+        -s * 1.38 + tailWave * s * 0.12,
+        -s * 0.95,
+        tipX,
+        tipY,
+      );
+    }
+    ctx.stroke();
+    if (palette.stripe && typeof ctx.setLineDash === 'function') {
+      ctx.strokeStyle = rgba(palette.stripe, 0.72);
+      ctx.lineWidth = s * 0.24;
+      ctx.setLineDash([s * 0.16, s * 0.18]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    ctx.restore();
+
+    // Stride leg offsets
+    const strideA = isMoving ? Math.sin(this.stridePhase) * s * (0.36 + runBlend * 0.24) : 0;
+    const strideB = isMoving ? Math.sin(this.stridePhase + Math.PI) * s * (0.36 + runBlend * 0.24) : 0;
+    const liftA = isMoving ? Math.max(0, -Math.cos(this.stridePhase)) * s * (0.24 + runBlend * 0.16) : 0;
+    const liftB = isMoving ? Math.max(0, -Math.cos(this.stridePhase + Math.PI)) * s * (0.24 + runBlend * 0.16) : 0;
+    const curlFade = 1 - this.sleepBlend;
+
+    // 3. Far-side Legs
+    if (curlFade > 0.15) {
+      this.drawLeg(
+        ctx,
+        -s * 0.44,
+        -s * 0.4,
+        -s * 0.56 + strideB * curlFade,
+        s * 0.02 - liftB * curlFade,
+        s * 0.23,
+        palette,
+        true,
+      );
+      this.drawLeg(
+        ctx,
+        s * 0.34,
+        -s * 0.42,
+        s * 0.38 + strideA * curlFade,
+        s * 0.02 - liftA * curlFade,
+        s * 0.22,
+        palette,
+        true,
+      );
+    }
+
+    // 4. Rounded Torso & Chest Bib
+    ctx.save();
+    const bodyY = -s * (0.56 + this.sitBlend * 0.08 - this.sleepBlend * 0.12);
+    ctx.fillStyle = rgba(palette.fur, 1);
+    ctx.strokeStyle = palette.rim;
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.ellipse(-s * 0.08, bodyY, s * (0.74 + this.sleepBlend * 0.12), s * (0.48 + this.sitBlend * 0.08), -0.06, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Cute Tabby back stripes (if striped coat)
+    if (palette.stripe) {
+      ctx.strokeStyle = rgba(palette.stripe, 0.72);
+      ctx.lineWidth = s * 0.11;
+      ctx.lineCap = 'round';
+      for (const bx of [-0.36, -0.14, 0.06]) {
+        ctx.beginPath();
+        ctx.moveTo(s * bx, bodyY - s * 0.42);
+        ctx.bezierCurveTo(s * (bx - 0.06), bodyY - s * 0.2, s * (bx - 0.03), bodyY - s * 0.05, s * bx, bodyY);
+        ctx.stroke();
+      }
+    }
+
+    // Contrasting Chest Tuft
+    ctx.fillStyle = rgba(palette.belly, 0.94);
+    ctx.beginPath();
+    ctx.ellipse(s * 0.42, bodyY + s * 0.04, s * 0.22, s * 0.28, 0.18, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Accent Collar + Golden Bell Charm
+    ctx.strokeStyle = rgba(rc.rgb, 0.95);
+    ctx.lineWidth = Math.max(1.8, s * 0.13);
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(s * 0.24, bodyY - s * 0.28);
+    ctx.bezierCurveTo(s * 0.42, bodyY - s * 0.16, s * 0.56, bodyY - s * 0.06, s * 0.58, bodyY - s * 0.02);
+    ctx.stroke();
+    ctx.fillStyle = rgba(rc.hiRgb, 1);
+    ctx.beginPath();
+    ctx.arc(s * 0.58, bodyY + s * 0.05, s * 0.11, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // 5. Near-side Legs (+ Extended Click Swat Paw!)
+    if (curlFade > 0.15) {
+      this.drawLeg(
+        ctx,
+        -s * 0.34,
+        -s * 0.38,
+        -s * 0.42 + strideA * curlFade,
+        s * 0.05 - liftA * curlFade,
+        s * 0.25,
+        palette,
+        false,
+      );
+
+      if (swatReach > 0.05) {
+        const localSwatX = (this.swatTargetX - renderX) * this.dir;
+        const localSwatY = this.swatTargetY - renderY;
+        const swatAngle = clampNumber(
+          Math.atan2(localSwatY + s * 0.42, Math.max(s * 0.3, localSwatX - s * 0.36)),
+          -0.95,
+          0.55,
+        );
+        const reachDist = s * (0.45 + swatReach * 0.92);
+        const pawReachX = s * 0.36 + Math.cos(swatAngle) * reachDist;
+        const pawReachY = -s * 0.42 + Math.sin(swatAngle) * reachDist;
+        this.drawLeg(ctx, s * 0.36, -s * 0.42, pawReachX, pawReachY, s * 0.24, palette, false);
+        // Playful curved swipe trail arc aimed at click point
+        ctx.save();
+        ctx.strokeStyle = rgba(rc.hiRgb, swatReach * 0.85);
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(pawReachX + s * 0.1, pawReachY, s * 0.44, swatAngle - 0.85, swatAngle + 0.75);
+        ctx.stroke();
+        ctx.restore();
+      } else {
+        this.drawLeg(
+          ctx,
+          s * 0.4,
+          -s * 0.4,
+          s * 0.48 + strideB * curlFade,
+          s * 0.05 - liftB * curlFade,
+          s * 0.24,
+          palette,
+          false,
+        );
+      }
+    }
+
+    // 6. Articulated Head, Ears, Face & Tracking Eyes
+    const headX = s * (0.42 + this.sleepBlend * 0.06 - this.sitBlend * 0.04);
+    const headY = -s * (1.06 + this.sitBlend * 0.14 - this.sleepBlend * 0.42) + Math.sin(this.stridePhase) * s * 0.04 * (isMoving ? 1 : 0);
+    const headTilt = this.sleepBlend * 0.22 + (isHappy ? -0.1 : 0) - runBlend * 0.08;
+
+    ctx.save();
+    ctx.translate(headX, headY);
+    ctx.rotate(headTilt);
+
+    // Pointed Ears (Back Ear + Front Ear)
+    const earSweep = runBlend * 0.24 + (isDizzy ? 0.22 : 0);
+    const earSpecs = [
+      { bx: 0.26, by: -0.34, tipX: 0.36 - earSweep, tipY: -0.94, outerX: 0.52, outerY: -0.26, twitch: 0 },
+      { bx: -0.28, by: -0.36, tipX: -0.34 - earSweep, tipY: -0.96, outerX: 0.02, outerY: -0.44, twitch: isEarTwitching ? -0.14 : 0 },
+    ];
+    for (const ear of earSpecs) {
+      ctx.save();
+      if (ear.twitch !== 0) ctx.rotate(ear.twitch);
+      ctx.fillStyle = rgba(palette.fur, 1);
+      ctx.strokeStyle = palette.rim;
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.moveTo(s * ear.bx, s * ear.by);
+      ctx.lineTo(s * ear.tipX, s * ear.tipY);
+      ctx.lineTo(s * ear.outerX, s * ear.outerY);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Warm pink inner ear triangle
+      ctx.fillStyle = rgba(palette.earInner, 0.85);
+      ctx.beginPath();
+      ctx.moveTo(s * (ear.bx + (ear.tipX - ear.bx) * 0.22), s * (ear.by + (ear.tipY - ear.by) * 0.2));
+      ctx.lineTo(s * (ear.tipX * 0.92), s * (ear.tipY * 0.84));
+      ctx.lineTo(s * (ear.outerX - (ear.outerX - ear.bx) * 0.24), s * (ear.outerY - (ear.outerY - ear.by) * 0.16));
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Plump Rounded Head
+    ctx.fillStyle = rgba(palette.fur, 1);
+    ctx.strokeStyle = palette.rim;
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, s * 0.62, s * 0.54, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Tabby forehead 'M' markings
+    if (palette.stripe) {
+      ctx.strokeStyle = rgba(palette.stripe, 0.85);
+      ctx.lineWidth = Math.max(1.2, s * 0.08);
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(s * 0.02, -s * 0.42);
+      ctx.lineTo(s * 0.08, -s * 0.24);
+      ctx.moveTo(s * 0.18, -s * 0.4);
+      ctx.lineTo(s * 0.18, -s * 0.22);
+      ctx.stroke();
+    }
+
+    // Soft Cream Muzzle Patch + Pink Nose
+    ctx.fillStyle = rgba(palette.belly, 0.92);
+    ctx.beginPath();
+    ctx.ellipse(s * 0.28, s * 0.17, s * 0.26, s * 0.18, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = rgba(palette.nose, 0.95);
+    ctx.beginPath();
+    ctx.moveTo(s * 0.34, s * 0.08);
+    ctx.lineTo(s * 0.42, s * 0.14);
+    ctx.lineTo(s * 0.31, s * 0.18);
+    ctx.closePath();
+    ctx.fill();
+
+    // Delicate Whiskers
+    ctx.strokeStyle = rc.effectiveTheme === 'light' ? 'rgba(71, 85, 105, 0.55)' : 'rgba(248, 250, 252, 0.62)';
+    ctx.lineWidth = 0.9;
+    ctx.beginPath();
+    ctx.moveTo(s * 0.44, s * 0.13);
+    ctx.lineTo(s * 0.82, s * 0.07);
+    ctx.moveTo(s * 0.44, s * 0.19);
+    ctx.lineTo(s * 0.84, s * 0.21);
+    ctx.moveTo(s * 0.08, s * 0.16);
+    ctx.lineTo(s * -0.26, s * 0.12);
+    ctx.stroke();
+
+    // Dynamic Eyes (Sleep / Blink / Happy ^ ^ / Dizzy X / Gaze-Tracking)
+    const lookDx = (rc.pointerX - renderX) * this.dir;
+    const lookDy = rc.pointerY - (renderY + headY);
+    const lookLen = Math.max(1, Math.hypot(lookDx, lookDy));
+    const pupilOffX = clampNumber((lookDx / lookLen) * s * 0.055, -s * 0.06, s * 0.06);
+    const pupilOffY = clampNumber((lookDy / lookLen) * s * 0.045, -s * 0.05, s * 0.05);
+
+    const eyePositions = [
+      { ex: s * 0.06, ey: -s * 0.04, scaleX: 1 },
+      { ex: s * 0.39, ey: -s * 0.05, scaleX: 0.86 },
+    ];
+    for (const ep of eyePositions) {
+      if (this.sleepBlend > 0.55 || isBlinking) {
+        ctx.strokeStyle = rgba(palette.eye, 0.95);
+        ctx.lineWidth = Math.max(1.3, s * 0.1);
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.arc(ep.ex, ep.ey + s * 0.02, s * 0.11 * ep.scaleX, 0.15, Math.PI - 0.15, false);
+        ctx.stroke();
+      } else if (isHappy) {
+        ctx.strokeStyle = rgba(palette.eye, 0.98);
+        ctx.lineWidth = Math.max(1.4, s * 0.11);
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.arc(ep.ex, ep.ey + s * 0.05, s * 0.11 * ep.scaleX, Math.PI + 0.2, Math.PI * 2 - 0.2, false);
+        ctx.stroke();
+      } else if (isDizzy) {
+        const er = s * 0.08 * ep.scaleX;
+        ctx.strokeStyle = rgba(palette.eye, 0.95);
+        ctx.lineWidth = Math.max(1.4, s * 0.1);
+        ctx.beginPath();
+        ctx.moveTo(ep.ex - er, ep.ey - er);
+        ctx.lineTo(ep.ex + er, ep.ey + er);
+        ctx.moveTo(ep.ex + er, ep.ey - er);
+        ctx.lineTo(ep.ex - er, ep.ey + er);
+        ctx.stroke();
+      } else {
+        // Luminous Eye + Tracking Pupil + Specular Glint
+        ctx.fillStyle = rgba(palette.eye, 1);
+        ctx.beginPath();
+        ctx.ellipse(ep.ex, ep.ey, s * 0.13 * ep.scaleX, s * 0.14, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        const pWidth = isSwatting ? s * 0.095 : s * 0.068;
+        ctx.fillStyle = rgba(palette.pupil, 1);
+        ctx.beginPath();
+        ctx.ellipse(
+          ep.ex + pupilOffX,
+          ep.ey + pupilOffY,
+          pWidth * ep.scaleX,
+          s * 0.105,
+          0,
+          0,
+          Math.PI * 2,
+        );
+        ctx.fill();
+
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+        ctx.beginPath();
+        ctx.arc(ep.ex + pupilOffX - s * 0.03, ep.ey + pupilOffY - s * 0.04, s * 0.032, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // Dizzy orbiting stars above head
+    if (isDizzy) {
+      const spinT = rc.now * 0.008;
+      ctx.fillStyle = rgba(rc.hiRgb, 0.95);
+      for (let i = 0; i < 3; i++) {
+        const a = spinT + (i * Math.PI * 2) / 3;
+        drawFourPointStar(
+          ctx,
+          Math.cos(a) * s * 0.56,
+          -s * 0.78 + Math.sin(a) * s * 0.14,
+          s * 0.18,
+        );
+      }
+    }
+
+    ctx.restore(); // end head
+    ctx.restore(); // end cat local space
+
+    // 7. World-space Floating Particles (sleep Zzz, happy hearts, click sparks)
+    this.drawFloatFx(ctx, rc.alphaFactor, rc.rgb, rc.hiRgb);
+    return true;
   }
 }

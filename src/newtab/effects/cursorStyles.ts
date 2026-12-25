@@ -1,5 +1,5 @@
 import { isValidHexColor } from '../../core/storage';
-import type { CursorEffectStyle, CursorSettings, CursorSvgPreset } from '../../core/types';
+import type { CursorEffectStyle, CursorPetCoat, CursorSettings, CursorSvgPreset } from '../../core/types';
 
 export const CURSOR_STYLE_OPTIONS: readonly CursorEffectStyle[] = [
   'default',
@@ -23,6 +23,13 @@ export const CURSOR_STYLE_OPTIONS: readonly CursorEffectStyle[] = [
   'paper-plane',
   'ink-fluid',
   'shockwave',
+  'cat-companion',
+] as const;
+
+export const CURSOR_PET_COATS: readonly CursorPetCoat[] = [
+  'black',
+  'orange',
+  'accent',
 ] as const;
 
 export const CURSOR_STYLES_HIDING_OS_CURSOR = new Set<CursorEffectStyle>([
