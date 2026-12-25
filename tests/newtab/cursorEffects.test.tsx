@@ -1010,6 +1010,49 @@ describe('Cursor Effects Engine, Settings Controls, SVG Pointers, and Website To
     expect(slowRunBlend).toBeLessThan(0.25);
     expect(fastRunBlend).toBeGreaterThan(0.5);
     expect(fastSpeed).toBeGreaterThan(slowSpeed * 2);
+
+    // Random spontaneous idle behaviors when stationary: chase-tail, meow, shake, stretch
+    const idleCat = new CatCompanionEngine();
+    idleCat.onMove(480, 320, 100, 1);
+    idleCat.render(makeRc({ now: 116, pointerX: 480, pointerY: 320 }), 'black');
+    const seenIdleActions = new Set<string>();
+    let idleClock = 116;
+    for (let step = 0; step < 300; step++) {
+      idleClock += 100;
+      idleCat.render(makeRc({ now: idleClock, dtMs: 100, dt: 6, pointerX: 480, pointerY: 320 }), 'black');
+      const curAction = (idleCat as unknown as { idleAction: string }).idleAction;
+      if (curAction !== 'none') {
+        seenIdleActions.add(curAction);
+      }
+    }
+    expect(seenIdleActions.size).toBeGreaterThanOrEqual(2);
+
+    // Explicitly verify 'meow' emits MEOW! bubble and 'chase-tail' rotates body yaw cleanly
+    fillTextSpy.mockClear();
+    const triggerFn = (idleCat as unknown as { triggerIdleAction: (now: number, action: string) => void }).triggerIdleAction.bind(idleCat);
+    triggerFn(idleClock + 20, 'meow');
+    idleCat.render(makeRc({ now: idleClock + 350, dtMs: 16, dt: 1, pointerX: 480, pointerY: 320 }), 'black');
+    expect(fillTextSpy.mock.calls.some(([txt]) => txt === 'MEOW!')).toBe(true);
+
+    const yawBeforeSpin = (idleCat as unknown as { yaw: number }).yaw;
+    triggerFn(idleClock + 500, 'chase-tail');
+    let spinDelta = 0;
+    let prevSpinYaw = yawBeforeSpin;
+    for (let s = 1; s <= 12; s++) {
+      idleCat.render(makeRc({ now: idleClock + 500 + s * 40, dtMs: 40, dt: 2.4, pointerX: 480, pointerY: 320 }), 'black');
+      const curYaw = (idleCat as unknown as { yaw: number }).yaw;
+      spinDelta += Math.abs(Math.atan2(Math.sin(curYaw - prevSpinYaw), Math.cos(curYaw - prevSpinYaw)));
+      prevSpinYaw = curYaw;
+    }
+    expect(spinDelta).toBeGreaterThan(0.8);
+
+    triggerFn(idleClock + 1500, 'shake');
+    idleCat.render(makeRc({ now: idleClock + 1850, dtMs: 16, dt: 1, pointerX: 480, pointerY: 320 }), 'black');
+    expect((idleCat as unknown as { happyBlend: number }).happyBlend).toBeGreaterThan(0.2);
+
+    triggerFn(idleClock + 2200, 'stretch');
+    idleCat.render(makeRc({ now: idleClock + 2600, dtMs: 16, dt: 1, pointerX: 480, pointerY: 320 }), 'black');
+    expect((idleCat as unknown as { dragBlend: number }).dragBlend).toBeGreaterThan(0.2);
   });
 
   it('routes left/right/middle clicks and non-zoom wheel scroll to cat-companion passively without blocking defaults', () => {

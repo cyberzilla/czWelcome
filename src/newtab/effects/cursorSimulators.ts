@@ -1789,7 +1789,7 @@ interface PawTrackState {
 }
 
 interface CatFloatFx {
-  kind: 'z' | 'heart' | 'spark';
+  kind: 'z' | 'heart' | 'spark' | 'dust';
   x: number;
   y: number;
   vx: number;
@@ -2183,6 +2183,7 @@ function resolveCatCoatPalette(
 }
 
 export type CatClickKind = 'left' | 'right' | 'both';
+export type CatIdleAction = 'none' | 'chase-tail' | 'meow' | 'shake' | 'stretch';
 
 export class CatCompanionEngine {
   private cx = -999;
@@ -2222,6 +2223,13 @@ export class CatCompanionEngine {
   private rollLandingTarget: number | null = null;
   private dizzyUntil = 0;
   private happyUntil = 0;
+  private idleAction: CatIdleAction = 'none';
+  private lastIdleAction: CatIdleAction = 'none';
+  private idleActionStart = 0;
+  private idleActionUntil = 0;
+  private nextIdleActionAt = 0;
+  private idleActionDir: 1 | -1 = 1;
+  private lastRunDustAt = 0;
   private nextBlinkAt = 0;
   private blinkUntil = 0;
   private lastSleepZAt = 0;
@@ -2279,6 +2287,13 @@ export class CatCompanionEngine {
     this.rollLandingTarget = null;
     this.dizzyUntil = 0;
     this.happyUntil = 0;
+    this.idleAction = 'none';
+    this.lastIdleAction = 'none';
+    this.idleActionStart = 0;
+    this.idleActionUntil = 0;
+    this.nextIdleActionAt = 0;
+    this.idleActionDir = 1;
+    this.lastRunDustAt = 0;
     this.nextBlinkAt = 0;
     this.blinkUntil = 0;
     this.lastSleepZAt = 0;
@@ -2303,6 +2318,42 @@ export class CatCompanionEngine {
     this.floatFx.push({ kind, x, y, vx, vy, life: 0, maxLife, size });
   }
 
+  private clearIdleAction(now: number, delayMs = 2200 + Math.random() * 1100) {
+    this.idleAction = 'none';
+    this.idleActionUntil = 0;
+    this.nextIdleActionAt = now + delayMs;
+  }
+
+  private triggerIdleAction(now: number, action?: Exclude<CatIdleAction, 'none'>) {
+    const candidates: ReadonlyArray<Exclude<CatIdleAction, 'none'>> = [
+      'chase-tail',
+      'meow',
+      'shake',
+      'stretch',
+    ];
+    let chosen: Exclude<CatIdleAction, 'none'>;
+    if (action) {
+      chosen = action;
+    } else {
+      const pool = candidates.filter((c) => c !== this.lastIdleAction);
+      chosen = pool[Math.floor(Math.random() * pool.length)] ?? 'meow';
+    }
+    if (this.sleepBlend > 0.35 && now >= this.wakeHopUntil) {
+      this.wakeHopUntil = now + 240;
+      this.sleepBlend = 0;
+    }
+    this.idleAction = chosen;
+    this.lastIdleAction = chosen;
+    this.idleActionStart = now;
+    const duration = chosen === 'chase-tail'
+      ? 1850
+      : chosen === 'stretch'
+        ? 1550
+        : 1450;
+    this.idleActionUntil = now + duration;
+    this.idleActionDir = Math.random() >= 0.5 ? 1 : -1;
+  }
+
   onMove(x: number, y: number, now: number, scale: number) {
     const prevWasSleeping = this.sleepBlend > 0.35;
     this.lastActivityAt = now;
@@ -2316,6 +2367,9 @@ export class CatCompanionEngine {
       const dy = y - this.lastMoveY;
       const dist = Math.hypot(dx, dy);
       const elapsed = Math.max(1, now - this.lastMoveAt);
+      if (dist > 4) {
+        this.clearIdleAction(now);
+      }
       if (elapsed < 350) {
         const instSpeed = (dist / Math.max(12, elapsed)) * 1000;
         this.pointerSpeed = this.pointerSpeed * 0.55 + Math.min(instSpeed, 1400 * scale) * 0.45;
@@ -2374,6 +2428,7 @@ export class CatCompanionEngine {
 
   onClick(x: number, y: number, now: number, scale: number, kind: CatClickKind = 'left') {
     this.lastActivityAt = now;
+    this.clearIdleAction(now, 2500 + Math.random() * 1200);
     if (this.sleepBlend > 0.35) {
       this.wakeHopUntil = now + 260;
       this.sleepBlend = 0;
@@ -2416,6 +2471,7 @@ export class CatCompanionEngine {
       return;
     }
     this.lastActivityAt = now;
+    this.clearIdleAction(now, 2500 + Math.random() * 1200);
     if (this.sleepBlend > 0.35 && now >= this.wakeHopUntil) {
       this.wakeHopUntil = now + 260;
       this.sleepBlend = 0;
@@ -2450,6 +2506,11 @@ export class CatCompanionEngine {
         ctx.bezierCurveTo(fx.x - r, fx.y - r * 0.25, fx.x - r * 0.5, fx.y - r, fx.x, fx.y - r * 0.35);
         ctx.bezierCurveTo(fx.x + r * 0.5, fx.y - r, fx.x + r, fx.y - r * 0.25, fx.x, fx.y + r * 0.35);
         ctx.fill();
+      } else if (fx.kind === 'dust') {
+        ctx.fillStyle = rgba(hiRgb, a * 0.42);
+        ctx.beginPath();
+        ctx.arc(fx.x, fx.y, fx.size * (0.65 + p * 0.9), 0, Math.PI * 2);
+        ctx.fill();
       } else {
         ctx.fillStyle = rgba(rgb, a * 0.95);
         drawFourPointStar(ctx, fx.x, fx.y, fx.size * (1 - p * 0.45));
@@ -2476,6 +2537,7 @@ export class CatCompanionEngine {
       this.yaw = Math.atan2(rc.pointerX - this.cx, rc.pointerY - this.cy);
       this.headYaw = this.yaw;
       this.lastActivityAt = rc.now;
+      this.nextIdleActionAt = rc.now + 2200 + Math.random() * 1000;
       this.nextBlinkAt = rc.now + 2200;
       this.nextEarTwitchAt = rc.now + 1700;
     } else if (this.cx > -500) {
@@ -2568,6 +2630,7 @@ export class CatCompanionEngine {
     const sprintIntent = Math.max(normPointerFast, distUrgency);
 
     if (!isDizzy && directDist > stopDist) {
+      this.clearIdleAction(rc.now);
       const chaseExcess = directDist - stopDist;
       const walkCap = (84 + 38 * clampNumber(directDist / (115 * rc.scale), 0, 1)) * rc.scale;
       const runCap = 395 * rc.scale;
@@ -2599,8 +2662,52 @@ export class CatCompanionEngine {
     this.runBlend += (targetRunBlend - this.runBlend) * runEase;
     const runBlend = this.runBlend;
 
-    // Continuous 360-degree 2.5D body yaw steering
-    if (isMoving) {
+    // Emit faint trailing dust puffs only when sprinting at high gallop speed
+    if (isMoving && runBlend > 0.55 && rc.now - this.lastRunDustAt > 95) {
+      this.lastRunDustAt = rc.now;
+      const invSpd = 1 / Math.max(1, speed);
+      this.spawnFx(
+        'dust',
+        this.cx - this.vx * invSpd * 10 * rc.scale + (Math.random() - 0.5) * 6 * rc.scale,
+        this.cy - this.vy * invSpd * 6 * rc.scale,
+        -this.vx * 0.14 + (Math.random() - 0.5) * 14 * rc.scale,
+        -12 * rc.scale - Math.random() * 10 * rc.scale,
+        360,
+        2.6 * rc.scale,
+      );
+    }
+
+    // Autonomous playful idle state machine when mouse sits still
+    const canPlayIdle = !isMoving && !isDizzy && !isSwatting && !isRolling && !isHappy && !rc.pointerDown;
+    if (canPlayIdle) {
+      if (this.nextIdleActionAt === 0) {
+        this.nextIdleActionAt = rc.now + 2200 + Math.random() * 1000;
+      }
+      if (this.idleAction !== 'none' && rc.now >= this.idleActionUntil) {
+        this.idleAction = 'none';
+        this.idleActionUntil = 0;
+        this.nextIdleActionAt = rc.now + 6500 + Math.random() * 4500;
+      } else if (this.idleAction === 'none' && rc.now >= this.nextIdleActionAt && idleMs >= 1800) {
+        this.triggerIdleAction(rc.now);
+      }
+    } else if (this.idleAction !== 'none' && (isDizzy || isSwatting || isRolling || rc.pointerDown)) {
+      this.clearIdleAction(rc.now, 2400 + Math.random() * 1000);
+    }
+
+    const activeIdle = this.idleAction;
+    const idleActionP = activeIdle !== 'none'
+      ? clampNumber((rc.now - this.idleActionStart) / Math.max(1, this.idleActionUntil - this.idleActionStart), 0, 1)
+      : 0;
+    const idleActionEnv = activeIdle !== 'none' ? Math.sin(idleActionP * Math.PI) : 0;
+    const chaseTailMix = activeIdle === 'chase-tail' ? Math.pow(idleActionEnv, 0.55) : 0;
+    const meowMix = activeIdle === 'meow' ? Math.pow(idleActionEnv, 0.6) : 0;
+    const shakeIdleMix = activeIdle === 'shake' ? Math.pow(idleActionEnv, 0.6) : 0;
+    const stretchIdleMix = activeIdle === 'stretch' ? Math.pow(idleActionEnv, 0.65) : 0;
+
+    // Continuous 360-degree 2.5D body yaw steering (+ circular spin during tail chase!)
+    if (chaseTailMix > 0.05) {
+      this.yaw = wrapAngle(this.yaw + this.idleActionDir * 5.8 * sec * chaseTailMix);
+    } else if (isMoving) {
       const desiredYaw = Math.atan2(this.vx, this.vy / Math.max(0.45, CAT_SIN_EL));
       this.yaw = wrapAngle(this.yaw + wrapAngle(desiredYaw - this.yaw) * (1 - Math.pow(0.7, rc.dt)));
     } else if (isSwatting) {
@@ -2608,19 +2715,24 @@ export class CatCompanionEngine {
       this.yaw = wrapAngle(this.yaw + wrapAngle(clickYaw - this.yaw) * (1 - Math.pow(0.62, rc.dt)));
     }
 
-    if (isMoving) {
+    if (chaseTailMix > 0.05) {
+      this.stridePhase += sec * 13.5 * chaseTailMix;
+    } else if (isMoving) {
       const cycleRate = 0.095 - runBlend * 0.025;
       this.stridePhase += (speed / Math.max(0.5, px)) * sec * cycleRate;
     }
 
-    const wantSit = !isMoving && !isDizzy && !isSwatting && !isRolling && idleMs > 750 && idleMs <= 3800 ? 1 : 0;
-    const wantSleep = !isMoving && !isDizzy && !isSwatting && !isRolling && idleMs > 3800 ? 1 : 0;
+    const wantSit = !isMoving && !isDizzy && !isSwatting && !isRolling
+      ? (activeIdle === 'meow' ? 0.72 : activeIdle === 'none' && idleMs > 750 && idleMs <= 3800 ? 1 : 0)
+      : 0;
+    const wantSleep = !isMoving && !isDizzy && !isSwatting && !isRolling && activeIdle === 'none' && idleMs > 3800 ? 1 : 0;
     this.sitBlend += (wantSit - this.sitBlend) * (1 - Math.pow(0.84, rc.dt));
     this.sleepBlend += (wantSleep - this.sleepBlend) * (1 - Math.pow(0.86, rc.dt));
     this.dizzyBlend += ((isDizzy ? 1 : 0) - this.dizzyBlend) * (1 - Math.pow(0.68, rc.dt));
-    const wantDrag = rc.pointerDown && isMoving && !isSwatting && !isRolling && !isDizzy ? 1 : 0;
-    this.dragBlend += (wantDrag - this.dragBlend) * (1 - Math.pow(0.72, rc.dt));
-    this.happyBlend += ((isHappy && !isMoving && !isSwatting && !isDizzy ? 1 : 0) - this.happyBlend) * (1 - Math.pow(0.74, rc.dt));
+    const wantDrag = ((rc.pointerDown && isMoving && !isSwatting && !isRolling && !isDizzy) || stretchIdleMix > 0.05) ? 1 : 0;
+    this.dragBlend += (Math.max(wantDrag, stretchIdleMix) - this.dragBlend) * (1 - Math.pow(0.72, rc.dt));
+    const wantHappy = ((isHappy && !isMoving && !isSwatting && !isDizzy) || shakeIdleMix > 0.05) ? 1 : 0;
+    this.happyBlend += (Math.max(wantHappy, shakeIdleMix) - this.happyBlend) * (1 - Math.pow(0.74, rc.dt));
 
     if (this.sleepBlend > 0.65 && rc.now - this.lastSleepZAt > 860) {
       this.lastSleepZAt = rc.now;
@@ -2667,42 +2779,56 @@ export class CatCompanionEngine {
     const happyRise = this.happyBlend;
     const dizzyTuck = this.dizzyBlend;
     const dragTuck = this.dragBlend;
-    // True feline gallop suspension arc vs gentle grounded walk
+    const effectiveMove = isMoving || chaseTailMix > 0.12;
+    const shakeHop = shakeIdleMix > 0.05 ? Math.abs(Math.sin(rc.now * 0.022)) * 2.2 * shakeIdleMix : 0;
+    // True feline gallop suspension arc vs gentle grounded walk / shake hop
     const runBounce = isMoving ? runBlend * (1.8 + 3.4 * Math.max(0, Math.sin(this.stridePhase - 0.35))) : 0;
     const leapLift = isDoubleSwat ? leapArc * 12.0 : 0;
-    this.bodyLift += (hopLift + runBounce + leapLift - this.bodyLift) * (1 - Math.pow(0.65, rc.dt));
+    this.bodyLift += (hopLift + runBounce + leapLift + shakeHop - this.bodyLift) * (1 - Math.pow(0.65, rc.dt));
 
-    // Smoothly orient head yaw/pitch/roll + eye gaze directly toward cursor in 3D!
+    // Smoothly orient head yaw/pitch/roll + eye gaze directly toward cursor (or back at chasing tail / up to meow!)
     const aimYaw = directDist > 8 ? Math.atan2(directDx, directDy / Math.max(0.45, CAT_SIN_EL)) : this.yaw;
     let relAimYaw = wrapAngle(aimYaw - this.yaw);
     relAimYaw = clampNumber(relAimYaw, -0.95, 0.95);
     const targetHeadYaw = dizzyTuck > 0.2
       ? Math.sin(rc.now * 0.012) * 0.22 * dizzyTuck
-      : this.sleepBlend > 0.4
-        ? 0.45 * (1 - this.sleepBlend)
-        : relAimYaw * (1 - runBlend * 0.55) * (1 - this.rollBlend) * (1 - rearBlend * 0.35);
+      : chaseTailMix > 0.05
+        ? this.idleActionDir * 1.15 * chaseTailMix
+        : this.sleepBlend > 0.4
+          ? 0.45 * (1 - this.sleepBlend)
+          : relAimYaw * (1 - runBlend * 0.55) * (1 - this.rollBlend) * (1 - rearBlend * 0.35);
     const targetHeadPitch = dizzyTuck > 0.1
       ? lerp3(v3(0, 0, 0), v3(0, -0.78, 0), dizzyTuck).y
-      : isMoving
-        ? 0.18 * runBlend - dragTuck * 0.25
-        : this.sleepBlend > 0.4
-          ? 0.32 * this.sleepBlend
-          : rearBlend > 0.05
-            ? -0.18 * rearBlend
-            : clampNumber(-directDy * 0.0022, -0.35, 0.28);
+      : chaseTailMix > 0.05
+        ? 0.20 * chaseTailMix
+        : meowMix > 0.05
+          ? -0.22 * meowMix
+          : isMoving
+            ? 0.18 * runBlend - dragTuck * 0.25
+            : this.sleepBlend > 0.4
+              ? 0.32 * this.sleepBlend
+              : rearBlend > 0.05
+                ? -0.18 * rearBlend
+                : clampNumber(-directDy * 0.0022, -0.35, 0.28);
     const targetHeadRoll = dizzyTuck > 0.1
       ? (Math.PI * 0.92 + Math.sin(rc.now * 0.018) * 0.14) * dizzyTuck
-      : isHappy
-        ? Math.sin(rc.now * 0.032) * 0.08 - 0.10
-        : isSingleRearSwat
-          ? this.swatSide * 0.16 * rearBlend
-          : -targetHeadYaw * 0.16 * (1 - this.rollBlend);
+      : shakeIdleMix > 0.05 || isHappy
+        ? Math.sin(rc.now * 0.042) * 0.14 * Math.max(0.6, shakeIdleMix) - 0.08
+        : meowMix > 0.05
+          ? this.idleActionDir * 0.16 * meowMix
+          : chaseTailMix > 0.05
+            ? -this.idleActionDir * 0.18 * chaseTailMix
+            : isSingleRearSwat
+              ? this.swatSide * 0.16 * rearBlend
+              : -targetHeadYaw * 0.16 * (1 - this.rollBlend);
 
     const headEase = 1 - Math.pow(0.75, rc.dt);
     this.headYaw += (targetHeadYaw - this.headYaw) * headEase;
     this.headPitch += (targetHeadPitch - this.headPitch) * headEase;
     this.headRoll += (targetHeadRoll - this.headRoll) * headEase;
-    const targetGazeX = clampNumber(wrapAngle(aimYaw - (this.yaw + this.headYaw)) * 1.4, -1, 1);
+    const targetGazeX = chaseTailMix > 0.05
+      ? clampNumber(this.idleActionDir * 0.9, -1, 1)
+      : clampNumber(wrapAngle(aimYaw - (this.yaw + this.headYaw)) * 1.4, -1, 1);
     const targetGazeY = clampNumber(-directDy * 0.003, -0.7, 0.7);
     this.gazeX += (targetGazeX - this.gazeX) * headEase;
     this.gazeY += (targetGazeY - this.gazeY) * headEase;
@@ -2716,18 +2842,19 @@ export class CatCompanionEngine {
     const gallopCollect = Math.max(0, -gallopWave);
     const chestFlexZ = gallopExtend * 3.6 - gallopCollect * 1.4;
     const pelvisFlexZ = -gallopExtend * 3.6 + gallopCollect * 2.4;
-    const walkBobY = isMoving ? walkSin2 * (0.45 + runBlend * 1.4) * (1 - dragTuck * 0.7) : 0;
-    const gentleWiggleX = happyRise * Math.sin(rc.now * 0.036) * 1.1;
-    const swayX = (isMoving ? Math.sin(this.stridePhase) * 0.95 * (1 - runBlend * 0.65) : 0) + gentleWiggleX;
+    const walkBobY = effectiveMove ? walkSin2 * (0.45 + runBlend * 1.4) * (1 - dragTuck * 0.7) : 0;
+    const gentleWiggleX = (happyRise * 1.1 + shakeIdleMix * 0.7) * Math.sin(rc.now * 0.042);
+    const tailChaseBendX = this.idleActionDir * chaseTailMix * 2.2;
+    const swayX = (effectiveMove ? Math.sin(this.stridePhase) * 0.95 * (1 - runBlend * 0.65) : 0) + gentleWiggleX;
 
     const rollTuck = this.rollBlend;
     const standingPelvis = v3(
-      swayX * 0.7 + curlTwist * 2.2,
+      swayX * 0.7 + curlTwist * 2.2 + tailChaseBendX,
       10.6 - this.sitBlend * 4.0 - this.sleepBlend * 4.4 + this.bodyLift + walkBobY * 0.5 + gallopCollect * 0.9 + dragTuck * 1.2,
-      -7.4 + pelvisFlexZ + this.sitBlend * 4.2 + curlTwist * 1.8,
+      -7.4 + pelvisFlexZ + this.sitBlend * 4.2 + curlTwist * 1.8 + chaseTailMix * 1.4,
     );
     const standingChest = v3(
-      swayX * 0.55 + curlTwist * 0.4,
+      swayX * 0.55 + curlTwist * 0.4 + tailChaseBendX * 0.45,
       11.6 + this.sitBlend * 3.6 - this.sleepBlend * 5.2 + this.bodyLift + walkBobY * 0.7 - gallopExtend * 0.7 + breathe * 0.35 - dragTuck * 5.0,
       6.6 + chestFlexZ - this.sitBlend * 4.2 + dragTuck * 2.0,
     );
@@ -2813,7 +2940,7 @@ export class CatCompanionEngine {
 
     // 4-leg organic Bezier + Two-Bone IK with distinct calm 4-beat walk vs feline rotary gallop
     const runSwingSin = Math.cos(this.stridePhase);
-    const strideLen = isMoving ? (7.2 + runBlend * 12.6) : 0;
+    const strideLen = effectiveMove ? (chaseTailMix > 0.12 ? 8.2 * chaseTailMix : 7.2 + runBlend * 12.6) : 0;
     const isGallop = runBlend > 0.35;
     const phaseOffsets: Record<PawTrackState['id'], number> = isGallop
       ? { legBL: 0, legBR: 0.11, legFR: 0.44, legFL: 0.55 }
@@ -2914,7 +3041,7 @@ export class CatCompanionEngine {
         pawState.wz = footWorld.z;
         pawState.stepping = false;
         pawCurl = 0.15;
-      } else if (isMoving) {
+      } else if (effectiveMove) {
         const ph = (this.stridePhase / (Math.PI * 2) - phaseOffsets[pawState.id]) % 1;
         const pWrap = ph < 0 ? ph + 1 : ph;
         const duty = 0.66 - runBlend * 0.36;
@@ -3039,8 +3166,9 @@ export class CatCompanionEngine {
     const tailPts: IsoPoint[] = [];
     const tailRadii: number[] = [];
     const tailN = 12;
-    const tailWaveA = Math.sin(rc.now * (isMoving ? 0.011 : 0.0036));
-    const tailWaveB = Math.cos(rc.now * (isMoving ? 0.011 : 0.0036) - 0.7);
+    const tailFreq = isMoving ? 0.0048 + runBlend * 0.0075 : chaseTailMix > 0.05 ? 0.015 : 0.0036;
+    const tailWaveA = Math.sin(rc.now * tailFreq);
+    const tailWaveB = Math.cos(rc.now * tailFreq - 0.7);
     const tailRootBase = v3(
       pelvisLocal.x,
       pelvisLocal.y + 1.8 - dizzyTuck * 2.2 - rollTuck * 1.4,
@@ -3061,17 +3189,24 @@ export class CatCompanionEngine {
           this.sleepBlend,
         );
       } else {
-        // Tall upright relaxed sway when walking slowly -> low trailing aerodynamic stream when sprinting!
-        const liftH = (1 - runBlend * 0.85) * (1 - this.sitBlend * 0.65) * (1 - rollTuck * 0.9) * (1 - dizzyTuck * 0.85) + dragTuck * 0.25;
-        const sideWag = (tailWaveA * (5.6 - runBlend * 2.4) * t + tailWaveB * (3.6 - runBlend * 1.4) * t * t) * (1 - rollTuck) * (1 - uprightStrength * 0.5);
-        const groundWrap = this.sitBlend * (1 - rollTuck) * (1 - uprightStrength);
+        // Distinct Walk vs Run vs Chase-Tail geometry:
+        // - Walk: tall graceful question-mark (?) upright hook gently swaying
+        // - Run: low stretched aerodynamic rudder whipping counter-phase with gallop
+        // - Chase-tail: swings playfully toward the chasing side within view
+        const liftH = (1 - runBlend * 0.90) * (1 - this.sitBlend * 0.65) * (1 - rollTuck * 0.9) * (1 - dizzyTuck * 0.85) + dragTuck * 0.25;
+        const walkHookZ = Math.sin(Math.max(0, t - 0.55) * Math.PI * 1.2) * 3.8 * (1 - runBlend) * (1 - this.sitBlend) * (1 - uprightStrength);
+        const runWhipY = isMoving ? runBlend * Math.sin(this.stridePhase - t * 2.5) * 2.8 * t : 0;
+        const chaseCurlX = this.idleActionDir * chaseTailMix * (Math.sin(t * Math.PI * 0.95) * 9.5);
+        const chaseCurlZ = chaseTailMix * (t * t * 12.5);
+        const sideWag = ((tailWaveA * (5.2 - runBlend * 2.6) * t + tailWaveB * (3.4 - runBlend * 1.5) * t * t) * (1 - rollTuck) * (1 - uprightStrength * 0.5)) + chaseCurlX;
+        const groundWrap = this.sitBlend * (1 - rollTuck) * (1 - uprightStrength) * (1 - chaseTailMix);
         const uprightCurveZ = uprightStrength * t * -6.0;
         const uprightCurveY = uprightStrength * (t * 8.0 - 3.0 * Math.sin(t * Math.PI));
         const tuckCurlAngle = t * Math.PI * 0.88;
         const baseTail = v3(
           tailRootBase.x + sideWag + groundWrap * 9.0 * t + dizzyTuck * (t * 10.0),
-          tailRootBase.y + (t * 19.5 - t * t * 3.5) * liftH + gallopExtend * Math.sin(t * Math.PI) * 1.4 - groundWrap * (tailRootBase.y - 2.5) * t + uprightCurveY - dizzyTuck * t * 2.5,
-          tailRootBase.z - t * (14.0 + runBlend * 9.5) * (1 - uprightStrength * 0.45) + groundWrap * 14 * t * t + uprightCurveZ,
+          tailRootBase.y + (t * 20.0 - t * t * 3.6) * liftH + runWhipY + gallopExtend * Math.sin(t * Math.PI) * 1.2 - groundWrap * (tailRootBase.y - 2.5) * t + uprightCurveY - dizzyTuck * t * 2.5,
+          tailRootBase.z - t * (13.5 + runBlend * 10.5) * (1 - uprightStrength * 0.45) + walkHookZ + chaseCurlZ + groundWrap * 14 * t * t + uprightCurveZ,
         );
         const rolledTail = v3(
           pelvisLocal.x,
@@ -3426,6 +3561,15 @@ export class CatCompanionEngine {
               }
             }
 
+            // Tiny pink meow mouth when vocalizing
+            if (meowMix > 0.12 && fwd.z > -0.1) {
+              const mouthP = projectIso(toHeadWorld(v3(0, -3.2, 9.6)), this.cx, this.cy, px);
+              ctx.fillStyle = palette.mouth;
+              ctx.beginPath();
+              ctx.ellipse(mouthP.x, mouthP.y, px * 1.55, px * (1.2 + 0.8 * meowMix), faceTilt, 0, Math.PI * 2);
+              ctx.fill();
+            }
+
             // Expressive 3D Spherical-Projected Ringed Cat Eyes (clean minimalist signature Void Cat style!)
             const eyeAz = 0.44;
             const eyeEl = 0.06;
@@ -3460,7 +3604,7 @@ export class CatCompanionEngine {
                 ctx.beginPath();
                 ctx.arc(0, px * 0.35, er * 0.85 * foreshorten, 0.15, Math.PI - 0.15, false);
                 ctx.stroke();
-              } else if (isHappy) {
+              } else if (isHappy || (meowMix > 0.25 && idleActionP < 0.7)) {
                 ctx.strokeStyle = rgba(palette.eye, 0.98);
                 ctx.lineWidth = Math.max(1.25, px * 1.45);
                 ctx.lineCap = 'round';
@@ -3583,6 +3727,69 @@ export class CatCompanionEngine {
       ctx.restore();
     }
 
+    // Running Tail Wind Streaks (differentiates sprint tail from calm stroll visually!)
+    if (isMoving && runBlend > 0.35 && tailPts.length >= 6) {
+      const invSpd = 1 / Math.max(1, speed);
+      const backDx = -this.vx * invSpd;
+      const backDy = -this.vy * invSpd;
+      ctx.save();
+      ctx.globalAlpha = clampNumber((runBlend - 0.35) / 0.55, 0, 1) * 0.58 * Math.max(0.75, rc.alphaFactor);
+      ctx.lineCap = 'round';
+      const streakAnchors = [tailPts.length - 1, tailPts.length - 3, Math.max(4, tailPts.length - 5)];
+      for (let i = 0; i < streakAnchors.length; i++) {
+        const pt = tailPts[streakAnchors[i]];
+        const len = (11.5 - i * 2.4) * px * (0.65 + 0.5 * runBlend);
+        const perpX = -backDy * (i === 1 ? -2.2 : i === 2 ? 2.2 : 0) * px;
+        const perpY = backDx * (i === 1 ? -2.2 : i === 2 ? 2.2 : 0) * px;
+        ctx.strokeStyle = i === 0 ? rgba(palette.eye, 0.9) : '#f6f6f3';
+        ctx.lineWidth = Math.max(0.9, px * (1.35 - i * 0.22));
+        ctx.beginPath();
+        ctx.moveTo(pt.x + perpX, pt.y + perpY);
+        ctx.lineTo(pt.x + perpX + backDx * len, pt.y + perpY + backDy * len);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // Playful "MEOW!" thought bubble during idle meow
+    if (meowMix > 0.12) {
+      const crown = projectIso(toHeadWorld(v3(0, 10.5, 0)), this.cx, this.cy, px);
+      const bx = crown.x - px * 6.5;
+      const by = crown.y - px * (14.5 + meowMix * 2.5);
+      const pop = 0.72 + 0.28 * meowMix;
+      ctx.save();
+      ctx.globalAlpha = clampNumber(meowMix * 1.15, 0, 1) * Math.max(0.85, rc.alphaFactor);
+      ctx.fillStyle = '#f6f6f3';
+      ctx.strokeStyle = '#18181b';
+      ctx.lineWidth = Math.max(1.0, px * 1.25);
+
+      // Two tiny trailing thought dots
+      ctx.beginPath();
+      ctx.arc(crown.x - px * 1.5, crown.y - px * 4.5, px * 1.4 * pop, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(crown.x - px * 3.8, crown.y - px * 8.2, px * 2.0 * pop, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Main pill speech bubble + crisp "MEOW!" label
+      const rx = px * 18.5 * pop;
+      const ry = px * 8.4 * pop;
+      ctx.beginPath();
+      ctx.ellipse(bx, by, rx, ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      const fontSize = Math.max(8, Math.round(9.5 * px * pop));
+      ctx.font = `800 ${fontSize}px ui-sans-serif, system-ui, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#18181b';
+      ctx.fillText('MEOW!', bx, by + px * 0.4);
+      ctx.restore();
+    }
+
     // Playful Motion Spin Arcs during scroll somersault
     if (rollTuck > 0.22) {
       const tumbleCenter = projectIso(v3(midBackW.x, midBackW.y, midBackW.z), this.cx, this.cy, px);
@@ -3601,7 +3808,7 @@ export class CatCompanionEngine {
       ctx.restore();
     }
 
-    // Subtle wiggle motion brackets beside torso during Shake gently (happy hover)
+    // Subtle wiggle motion brackets beside torso during Shake gently (happy hover or idle shake)
     if (this.happyBlend > 0.2) {
       const bodyMidScreen = projectIso(v3(midBackW.x, midBackW.y + 3, midBackW.z), this.cx, this.cy, px);
       ctx.save();
