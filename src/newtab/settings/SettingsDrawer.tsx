@@ -49,7 +49,7 @@ import {
 import { BACKGROUND_PRESETS } from '../backgrounds/presets';
 import type { QuickLink } from '../quickLinks';
 import { SEARCH_ENGINES } from '../searchEngines';
-import { searchCities } from '../weather/weatherService';
+import { clearWeatherCache, searchCities } from '../weather/weatherService';
 import type { GeoCityResult } from '../weather/weatherService';
 import {
   fetchQuotesFromUrl,
@@ -96,6 +96,7 @@ export interface SettingsDrawerProps {
   onDeleteDriveBackup?: () => void;
   onSaveDriveConfig?: (rawConfig: unknown, proxyUrl?: string) => Promise<DriveActionResult | void>;
   onClearDriveConfig?: () => Promise<DriveActionResult | void>;
+  onRefreshWeather?: () => void;
   onClose: () => void;
 }
 
@@ -128,6 +129,7 @@ export function SettingsDrawer({
   onDeleteDriveBackup,
   onSaveDriveConfig,
   onClearDriveConfig,
+  onRefreshWeather,
   onClose,
 }: SettingsDrawerProps) {
   const [tab, setTab] = useState<SettingsTab>(initialTab);
@@ -1752,7 +1754,25 @@ export function SettingsDrawer({
                     <button type="button" onClick={handleCitySearch}>
                       {t(loc, 'settings.weatherSearchBtn')}
                     </button>
+                    {settings.weather.lat !== null && settings.weather.lon !== null && (
+                      <button
+                        type="button"
+                        title={t(loc, 'settings.weatherRefresh')}
+                        aria-label={t(loc, 'settings.weatherRefresh')}
+                        onClick={() => {
+                          void clearWeatherCache(createStorageAdapter());
+                          onRefreshWeather?.();
+                        }}
+                      >
+                        <IconRefresh size={14} />
+                      </button>
+                    )}
                   </div>
+                  {settings.weather.city && settings.weather.lat !== null && settings.weather.lon !== null && (
+                    <small>
+                      {settings.weather.city} ({settings.weather.lat.toFixed(2)}, {settings.weather.lon.toFixed(2)})
+                    </small>
+                  )}
                   {cityStatus && <small role="status">{cityStatus}</small>}
                   {cityResults.length > 0 && (
                     <ul className="cz-city-results">
@@ -1761,6 +1781,7 @@ export function SettingsDrawer({
                           <button
                             type="button"
                             onClick={() => {
+                              void clearWeatherCache(createStorageAdapter());
                               patch((p) => ({
                                 ...p,
                                 weather: {
@@ -1770,10 +1791,14 @@ export function SettingsDrawer({
                                   lon: city.lon,
                                 },
                               }));
+                              setCityQuery(city.name);
+                              onRefreshWeather?.();
                               setCityResults([]);
                             }}
                           >
-                            {city.name}, {city.country}
+                            {city.name}
+                            {city.region ? ` - ${city.region}` : ''}
+                            {city.country ? `, ${city.country}` : ''}
                           </button>
                         </li>
                       ))}

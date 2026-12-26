@@ -94,6 +94,7 @@ export function App() {
   const [links, setLinks] = useState<QuickLink[]>(DEFAULT_QUICK_LINKS);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('appearance');
+  const [weatherRefreshNonce, setWeatherRefreshNonce] = useState(0);
   const [hubOpen, setHubOpen] = useState(false);
   const [activeGame, setActiveGame] = useState<EducationalGameManifest | null>(null);
   const [currentHour, setCurrentHour] = useState(() => new Date().getHours());
@@ -613,6 +614,7 @@ export function App() {
             weather={settings.weather}
             locale={loc}
             storage={storage}
+            refreshNonce={weatherRefreshNonce}
             onOpenSettingsCity={() => {
               setSettingsTab('quotesWidgets');
               setSettingsOpen(true);
@@ -948,6 +950,7 @@ export function App() {
         onDeleteDriveBackup={() => void handleDeleteDriveBackup()}
         onSaveDriveConfig={handleSaveDriveConfig}
         onClearDriveConfig={handleClearDriveConfig}
+        onRefreshWeather={() => setWeatherRefreshNonce((n) => n + 1)}
         onClose={() => setSettingsOpen(false)}
       />
 

@@ -13,6 +13,7 @@ export interface WeatherWidgetProps {
   weather: AppSettings['weather'];
   locale: Locale;
   storage: StorageAdapter;
+  refreshNonce?: number;
   onOpenSettingsCity: () => void;
 }
 
@@ -32,6 +33,7 @@ export function WeatherWidget({
   weather,
   locale,
   storage,
+  refreshNonce = 0,
   onOpenSettingsCity,
 }: WeatherWidgetProps) {
   const [data, setData] = useState<WeatherCache | null>(null);
@@ -44,11 +46,12 @@ export function WeatherWidget({
       return;
     }
 
-    const load = () => {
+    const load = (force = false) => {
       if (weather.lat === null || weather.lon === null) return;
       fetchWeatherWithCache(
         { city: weather.city, lat: weather.lat, lon: weather.lon },
         storage,
+        { force },
       ).then((res) => {
         if (!active) return;
         setData(res.data);
@@ -56,14 +59,24 @@ export function WeatherWidget({
       });
     };
 
-    load();
-    const timer = window.setInterval(load, 30 * 60 * 1000);
+    load(refreshNonce > 0);
+    const timer = window.setInterval(() => load(false), 10 * 60 * 1000);
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        load(false);
+      }
+    };
+    const handleFocus = () => load(false);
+    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('focus', handleFocus);
 
     return () => {
       active = false;
       window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('focus', handleFocus);
     };
-  }, [weather.enabled, weather.city, weather.lat, weather.lon, storage]);
+  }, [weather.enabled, weather.city, weather.lat, weather.lon, storage, refreshNonce]);
 
   if (!weather.enabled) return null;
 
@@ -86,13 +99,23 @@ export function WeatherWidget({
   }
 
   const wmo = getWmoSummaryKey(data.weatherCode);
+  const updatedTime = new Date(data.fetchedAt).toLocaleTimeString([], {
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+  const feelsPart =
+    typeof data.apparentTempC === 'number' &&
+    Math.abs(Math.round(data.apparentTempC) - Math.round(data.tempC)) >= 2
+      ? ` · ${t(locale, 'weather.feelsLike', { temp: formatTemp(data.apparentTempC, weather.unit) })}`
+      : '';
+  const pillTitle = `${data.cityName}${feelsPart} · ${updatedTime}`;
 
   return (
     <button
       type="button"
       className="cz-weather-pill"
       onClick={onOpenSettingsCity}
-      title={data.cityName}
+      title={pillTitle}
     >
       <span className="cz-weather-glyph" aria-hidden="true">
         <IconWeatherGlyph kind={wmo.kind} size={15} />

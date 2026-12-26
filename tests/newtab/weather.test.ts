@@ -2,8 +2,10 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { createStorageAdapter } from '../../src/core/storage';
 import {
   WEATHER_CACHE_KEY,
+  clearWeatherCache,
   fetchWeatherWithCache,
   formatTemp,
+  normalizeWeatherCode,
   searchCities,
 } from '../../src/newtab/weather/weatherService';
 
@@ -127,5 +129,114 @@ describe('Weather service', () => {
       { now, fetchImpl: mockFetch as unknown as typeof fetch },
     );
     expect(bad.data).toBeNull();
+  });
+
+  it('suppresses false trace drizzle (WMO 51 at <=0.15 mm), forces refresh, and prioritizes Nominatim regency matches like Soppeng', async () => {
+    expect(normalizeWeatherCode(51, 0.05, 95)).toBe(3);
+    expect(normalizeWeatherCode(51, 0.03, 45)).toBe(2);
+    expect(normalizeWeatherCode(61, 0, 10)).toBe(0);
+    expect(normalizeWeatherCode(61, 1.8, 90)).toBe(61);
+    expect(normalizeWeatherCode(95, 0, 90)).toBe(95);
+
+    const storage = createStorageAdapter(undefined);
+    const now = 5_000_000;
+    await storage.set(WEATHER_CACHE_KEY, {
+      cityName: 'Soppeng',
+      lat: -4.35,
+      lon: 119.88,
+      tempC: 27,
+      weatherCode: 51,
+      isDay: true,
+      fetchedAt: now - 30_000,
+    });
+
+    let requestedUrl = '';
+    const mockFetch = vi.fn().mockImplementation(async (input: string) => {
+      requestedUrl = input;
+      return {
+        ok: true,
+        json: async () => ({
+          current: {
+            temperature_2m: 31.4,
+            apparent_temperature: 36.8,
+            weather_code: 51,
+            precipitation: 0.04,
+            rain: 0.02,
+            showers: 0.02,
+            cloud_cover: 42,
+            is_day: 1,
+          },
+        }),
+      };
+    });
+
+    const refreshed = await fetchWeatherWithCache(
+      { city: 'Soppeng', lat: -4.3522, lon: 119.8841 },
+      storage,
+      { now, force: true, fetchImpl: mockFetch as unknown as typeof fetch },
+    );
+    expect(requestedUrl).toContain('models=icon_seamless');
+    expect(refreshed.data?.tempC).toBe(31.4);
+    expect(refreshed.data?.apparentTempC).toBe(36.8);
+    expect(refreshed.data?.weatherCode).toBe(2);
+
+    await clearWeatherCache(storage);
+    expect(await storage.get(WEATHER_CACHE_KEY, null, (v): v is null => v === null)).toBeNull();
+
+    // Open-Meteo misses Kabupaten Soppeng ("Soppeng" only hits Sinjai hamlet); Nominatim provides Soppeng, South Sulawesi
+    const geoFetch = vi.fn().mockImplementation(async (url: string) => {
+      if (url.includes('geocoding-api.open-meteo.com')) {
+        return {
+          ok: true,
+          json: async () => ({
+            results: [
+              {
+                name: 'Soppeng',
+                country: 'Indonesia',
+                admin1: 'South Sulawesi',
+                admin2: 'Kabupaten Sinjai',
+                feature_code: 'PPL',
+                latitude: -5.118,
+                longitude: 120.0624,
+              },
+            ],
+          }),
+        };
+      }
+      return {
+        ok: true,
+        json: async () => [
+          {
+            name: 'Soppeng',
+            lat: '-4.3188696',
+            lon: '119.9185062',
+            type: 'administrative',
+            addresstype: 'county',
+            importance: 0.45,
+            address: {
+              county: 'Soppeng',
+              state: 'South Sulawesi',
+              country: 'Indonesia',
+            },
+          },
+        ],
+      };
+    });
+
+    const soppengResults = await searchCities('Soppeng', geoFetch as unknown as typeof fetch);
+    expect(soppengResults[0]).toEqual({
+      name: 'Soppeng',
+      region: 'South Sulawesi',
+      country: 'Indonesia',
+      lat: -4.3188696,
+      lon: 119.9185062,
+    });
+    expect(soppengResults[1]).toEqual({
+      name: 'Soppeng',
+      region: 'Kabupaten Sinjai, South Sulawesi',
+      country: 'Indonesia',
+      lat: -5.118,
+      lon: 120.0624,
+    });
   });
 });
