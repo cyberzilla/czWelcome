@@ -533,7 +533,7 @@ export function CursorEffectsLayer({
       } else if (cur.style === 'pixel-trail') {
         if (pixelTrail.render(rc)) keepRunning = true;
       } else if (cur.style === 'text-flag') {
-        if (textFlag.render(rc, cur.flagText ?? 'czWelcome')) keepRunning = true;
+        if (textFlag.render(rc, cur.flagText ?? 'czGreeting')) keepRunning = true;
       } else if (cur.style === 'dot-chain') {
         if (dotChain.render(rc) || pointerInside) keepRunning = true;
       } else if (cur.style === 'text-heat') {

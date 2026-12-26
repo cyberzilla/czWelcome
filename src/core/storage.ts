@@ -11,7 +11,7 @@ export const DEFAULT_CURSOR_SETTINGS: CursorSettings = {
   style: 'default',
   svgPreset: 'aurora-arrow',
   petCoat: 'black',
-  flagText: 'czWelcome',
+  flagText: 'czGreeting',
   colorMode: 'accent',
   customColor: '#38bdf8',
   size: 100,
@@ -40,7 +40,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   locale: INITIAL_LOCALE,
   themeMode: 'auto',
   tab: {
-    title: 'New Tab · czWelcome',
+    title: 'New Tab · czGreeting',
     faviconKind: 'default',
     faviconEmoji: '🎨',
     faviconUrl: '',

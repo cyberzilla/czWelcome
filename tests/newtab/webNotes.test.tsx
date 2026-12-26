@@ -28,8 +28,8 @@ describe('Web page Notes injection, per-note site matching, Shadow DOM CSS, and 
   });
 
   it('normalizes and matches per-note domain, wildcard subdomain, and path patterns accurately', () => {
-    expect(normalizeSitePattern('https://GitHub.com/cyberzilla/czWelcome/')).toBe(
-      'github.com/cyberzilla/czWelcome',
+    expect(normalizeSitePattern('https://GitHub.com/cyberzilla/czGreeting/')).toBe(
+      'github.com/cyberzilla/czGreeting',
     );
     expect(normalizeSitePattern('*.wikipedia.org')).toBe('*.wikipedia.org');
     expect(normalizeSitePattern('javascript:alert(1)')).toBeNull();
@@ -143,7 +143,7 @@ describe('Web page Notes injection, per-note site matching, Shadow DOM CSS, and 
     let sendCmd: ((cmd: WebNotesCommandDetail) => void) | null = null;
     render(
       <WebNotesOverlay
-        pageUrl="https://github.com/cyberzilla/czWelcome"
+        pageUrl="https://github.com/cyberzilla/czGreeting"
         storage={storage}
         initialSettings={{
           ...DEFAULT_SETTINGS,
@@ -500,7 +500,7 @@ describe('Web page Notes injection, per-note site matching, Shadow DOM CSS, and 
 
     render(
       <WebNotesOverlay
-        pageUrl="https://github.com/cyberzilla/czWelcome"
+        pageUrl="https://github.com/cyberzilla/czGreeting"
         storage={storage}
         initialSettings={{
           ...DEFAULT_SETTINGS,

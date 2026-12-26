@@ -18,7 +18,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: czwelcome-release-pipeline
+  group: czgreeting-release-pipeline
   cancel-in-progress: false
 
 jobs:
@@ -132,7 +132,7 @@ jobs:
         if: ${{ steps.meta.outputs.skip != 'true' }}
         run: |
           mkdir -p release
-          ZIP_NAME="czWelcome-${{ steps.meta.outputs.tag }}-extension.zip"
+          ZIP_NAME="czGreeting-${{ steps.meta.outputs.tag }}-extension.zip"
           (cd dist && zip -r "../release/${ZIP_NAME}" .)
           echo "zip_path=release/${ZIP_NAME}" >> "$GITHUB_ENV"
 
@@ -146,6 +146,6 @@ jobs:
             gh release upload "$TAG" "${{ env.zip_path }}" --clobber
           else
             gh release create "$TAG" "${{ env.zip_path }}" \
-              --title "czWelcome ${TAG}" \
+              --title "czGreeting ${TAG}" \
               --generate-notes
           fi

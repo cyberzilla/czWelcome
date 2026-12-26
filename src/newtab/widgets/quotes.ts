@@ -37,9 +37,9 @@ const CURATED_QUOTES: QuoteEntry[] = [
       ar: 'الفضول يحوّل كل سؤال صغير إلى مغامرة ممتعة للتعلم والاكتشاف.',
     },
     author: {
-      en: 'czWelcome',
-      id: 'czWelcome',
-      ar: 'czWelcome',
+      en: 'czGreeting',
+      id: 'czGreeting',
+      ar: 'czGreeting',
     },
   },
   {
@@ -49,9 +49,9 @@ const CURATED_QUOTES: QuoteEntry[] = [
       ar: 'التقدم الصغير المستمر بالصبر خير من العجلة العابرة.',
     },
     author: {
-      en: 'czWelcome',
-      id: 'czWelcome',
-      ar: 'czWelcome',
+      en: 'czGreeting',
+      id: 'czGreeting',
+      ar: 'czGreeting',
     },
   },
   {
@@ -61,9 +61,9 @@ const CURATED_QUOTES: QuoteEntry[] = [
       ar: 'العقل الهادئ يدرك من الجمال والحكمة ما تغفل عنه الأعين المتعجلة.',
     },
     author: {
-      en: 'czWelcome',
-      id: 'czWelcome',
-      ar: 'czWelcome',
+      en: 'czGreeting',
+      id: 'czGreeting',
+      ar: 'czGreeting',
     },
   },
   {
@@ -73,9 +73,9 @@ const CURATED_QUOTES: QuoteEntry[] = [
       ar: 'تدرّب برفق، واسترح بطمأنينة، وواصل الاستكشاف بقلب شاكر.',
     },
     author: {
-      en: 'czWelcome',
-      id: 'czWelcome',
-      ar: 'czWelcome',
+      en: 'czGreeting',
+      id: 'czGreeting',
+      ar: 'czGreeting',
     },
   },
   {
@@ -85,9 +85,9 @@ const CURATED_QUOTES: QuoteEntry[] = [
       ar: 'تعلّم ما ينفع اليوم يغرس بذرة خير تثمر غدًا.',
     },
     author: {
-      en: 'czWelcome',
-      id: 'czWelcome',
-      ar: 'czWelcome',
+      en: 'czGreeting',
+      id: 'czGreeting',
+      ar: 'czGreeting',
     },
   },
   {
@@ -97,9 +97,9 @@ const CURATED_QUOTES: QuoteEntry[] = [
       ar: 'البساطة تترك مساحة صافية لأجمل أفكارك كي تنمو وتتنفس.',
     },
     author: {
-      en: 'czWelcome',
-      id: 'czWelcome',
-      ar: 'czWelcome',
+      en: 'czGreeting',
+      id: 'czGreeting',
+      ar: 'czGreeting',
     },
   },
   {
@@ -109,9 +109,9 @@ const CURATED_QUOTES: QuoteEntry[] = [
       ar: 'تتألق الألوان في أبهى صورها حين تمتزج بالصبر والتأمل.',
     },
     author: {
-      en: 'czWelcome',
-      id: 'czWelcome',
-      ar: 'czWelcome',
+      en: 'czGreeting',
+      id: 'czGreeting',
+      ar: 'czGreeting',
     },
   },
   {
@@ -121,9 +121,9 @@ const CURATED_QUOTES: QuoteEntry[] = [
       ar: 'تأمّل النور وتأمّل الظلال، فكلاهما يكمل لوحة الوجود.',
     },
     author: {
-      en: 'czWelcome',
-      id: 'czWelcome',
-      ar: 'czWelcome',
+      en: 'czGreeting',
+      id: 'czGreeting',
+      ar: 'czGreeting',
     },
   },
 ];

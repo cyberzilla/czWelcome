@@ -1,13 +1,13 @@
 <div align="center">
 
-<img src="public/icons/icon-128.png" width="84" height="84" alt="czWelcome icon" />
+<img src="public/icons/icon-128.png" width="84" height="84" alt="czGreeting icon" />
 
-# czWelcome
+# czGreeting
 
-**Minimalist, customizable New Tab startpage (Bonjourr-inspired) paired with an offline-ready Educational Game Hub for kids under 15.**
+**Minimalist, customizable New Tab startpage (Bonjourr-inspired) with trilingual EN/ID/AR support, Quranic Tafsir quotes, interactive cursors, and encrypted web notes.**
 
-[![Latest Release](https://img.shields.io/github/v/release/cyberzilla/czWelcome?style=flat-square&color=f59e0b)](https://github.com/cyberzilla/czWelcome/releases)
-[![CI](https://img.shields.io/github/actions/workflow/status/cyberzilla/czWelcome/ci.yml?style=flat-square&label=CI)](https://github.com/cyberzilla/czWelcome/actions/workflows/ci.yml)
+[![Latest Release](https://img.shields.io/github/v/release/cyberzilla/czGreeting?style=flat-square&color=f59e0b)](https://github.com/cyberzilla/czGreeting/releases)
+[![CI](https://img.shields.io/github/actions/workflow/status/cyberzilla/czGreeting/ci.yml?style=flat-square&label=CI)](https://github.com/cyberzilla/czGreeting/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-0f766e.svg?style=flat-square)](LICENSE)
 [![Manifest V3](https://img.shields.io/badge/Manifest-V3-3b82f6?style=flat-square)](public/manifest.json)
 [![Trilingual](https://img.shields.io/badge/i18n-EN%20%7C%20ID%20%7C%20AR%20RTL-10b981?style=flat-square)](src/core/i18n.ts)
@@ -18,9 +18,9 @@
 
 ## Overview
 
-**czWelcome** is a calm, responsive Chromium Manifest V3 browser extension (`chrome_url_overrides.newtab`) designed for everyday focus while offering a distraction-free, parent-friendly **Educational Game Hub** (`Edu Games`) for children aged 6-14.
+**czGreeting** is a calm, responsive Chromium Manifest V3 browser extension (`chrome_url_overrides.newtab`) designed for everyday focus and serene browsing.
 
-It combines a translucent, animated HUD startpage with deep real-time customization, trilingual support (**English**, **Bahasa Indonesia**, and **Arabic with full RTL layout + bundled Droid Arabic Kufi fonts**), localized **Quranic Tafsir quotes**, smart **Unsplash** wallpaper discovery, and a tactile **WebGL2 Kubelka-Munk Colormixing Lab**.
+It combines a translucent, animated HUD startpage with deep real-time customization, trilingual support (**English**, **Bahasa Indonesia**, and **Arabic with full RTL layout + bundled Droid Arabic Kufi fonts**), localized **Quranic Tafsir quotes**, smart **Unsplash** wallpaper discovery, encrypted sticky notes across New Tab & websites, Google Drive Sync (`appDataFolder`), and expressive cursor effects including an interactive SDF Cat Companion.
 
 ---
 
@@ -46,7 +46,7 @@ It combines a translucent, animated HUD startpage with deep real-time customizat
   - **Weather Widget**: Live weather pill powered by Open-Meteo geocoding search (`°C` / `°F`) with offline cache indicator.
   - **Focus Widgets**: Optional `Notes & To-Do` checklist and `Pomodoro` Focus Timer (`25:00` Focus / `05:00` Break).
 - **Look, Typography, Glass & Layout (`src/newtab/settings/SettingsDrawer.tsx`)**
-  - Floating translucent glass Settings drawer organized into 6 clean tabs (`General & Look`, `Background & Unsplash`, `Clock & Greeting`, `Search & Links`, `Quotes & Widgets`, `Games & System`) with floating transparent pill scrollbar and grouped sections.
+  - Floating translucent glass Settings drawer organized into clean tabs with floating transparent pill scrollbar and grouped sections.
   - **Theme & Typography**: `Auto` / `Light` / `Dark` mode, accent color picker, Expressive UI Animations toggle, 5 font presets (`Modern Sans`, `Editorial Serif`, `Playful Rounded`, `Tabular Mono`, `Custom Font`), text shadow slider (`0-80%`), and bundled offline **Droid Arabic Kufi** (`Regular` & `Bold` WOFF).
   - **Glass & Layout Live Controls**: Live `Glass Surface Opacity` (`0-90%`), `Glass Blur` (`0-32px`), `Content Width` (`520-1120px`), `Vertical Alignment` (`Top` / `Center` / `Bottom`), and `Section Spacing` (`8-44px`).
   - **Browser Tab & System**: Custom Browser Tab Title & Favicon (`Default`, `Emoji`, `Image URL`), `Hide Settings Gear` toggle, live sanitized Custom CSS editor (`adoptedStyleSheets`), JSON Backup Export/Import, Reset to Defaults, synchronized version badge (`vX.Y.Z`), and GitHub repository links.
@@ -55,15 +55,10 @@ It combines a translucent, animated HUD startpage with deep real-time customizat
 - Native localization for **English (`en`)**, **Bahasa Indonesia (`id`)**, and **Arabic (`ar`)** in `src/core/i18n.ts`.
 - Arabic (`ar`) automatically switches the document to `dir="rtl"`, activates the bundled **Droid Arabic Kufi** font (`src/styles/DroidKufi-*.woff`), and mirrors the UI so the Settings trigger and floating drawer align cleanly on the left side.
 
-### 3. Educational Game Hub (`Edu Games`, Ages 6-14)
-Opened via the bottom-left/right `Edu Games` pill or pressing `G`:
-- **Colormixing Lab (`Lab Campur Warna` / `مختبر مزج الألوان`)** (`src/games/colormixing/`)
-  - **Tactile Drag-to-Stir Paint Slab**: WebGL2 Multiple Render Target (MRT) fluid simulation (`paintWebglEngine.ts`) mixing 7 spectral reflectance bands (`440nm-645nm`) with automatic 2D grid CPU fallback (`paintGridFallback.ts`).
-  - **Physical Pigment Chemistry**: Kubelka-Munk pigment mixing (`pigmentEngine.ts`) across 8 authentic artist pigments (`Crimson Red`, `Cadmium Yellow`, `Cobalt Blue`, `Cerulean Cyan`, `Magenta Rose`, `Titanium White`, `Mars Black`, `Burnt Sienna`) and perceptual OKLab Delta-E matching (`colorSpace.ts`).
-  - **Discovery & Challenge Modes**: Named swatch book library, real-time color harmony insights, synthesized Web Audio feedback (`soundFx.ts`, with mute toggle), and **18 graded challenges** across 3 age tiers:
-    - **Explorer** (Ages 6-8)
-    - **Artist** (Ages 9-11)
-    - **Alchemist** (Ages 12-14)
+- **Encrypted Web Notes & Popup (`src/content/`, `src/popup/`)**
+  - Create persistent sticky notes on the New Tab or scoped to specific websites/patterns (`github.com`, `*.wikipedia.org`, or global), lock individual notes or protect everything with an AES-GCM Master Password, collapse notes into compact circular bubbles, and sync encrypted notes + settings via Google Drive (`appDataFolder`).
+- **Interactive Cursor Effects & Cat Companion (`src/newtab/effects/`)**
+  - Expressive canvas cursor trails, silk ribbon, stardust, Ink Fluid, Shockwave, custom SVG pointers, and an interactive SDF Cat Companion (`Black`, `Tuxedo`, `Calico`, `Orange Tabby`, or `Accent`) with optional website-wide activation.
 
 ---
 
@@ -73,39 +68,39 @@ Opened via the bottom-left/right `Edu Games` pill or pressing `G`:
 | --- | --- |
 | `/` or `Ctrl+K` / `Cmd+K` | Focus the search bar |
 | `S` | Toggle the Settings drawer (also works via right-click on empty canvas) |
-| `G` | Open the Educational Game Hub |
-| `Esc` | Close active modal/drawer or exit active game back to the Game Hub |
+| `Alt+Shift+N` | Create or focus a note on the active website |
+| `Esc` | Close active modal/drawer |
 
 ---
 
 ## Installation (Chrome / Edge / Brave / Chromium)
 
 ### Option 1: Install Pre-Built Release (Recommended)
-1. Download the latest `czWelcome-vX.Y.Z-extension.zip` from [GitHub Releases](https://github.com/cyberzilla/czWelcome/releases).
-2. Extract the archive to a permanent local folder (for example `C:\Extensions\czWelcome`).
+1. Download the latest `czGreeting-vX.Y.Z-extension.zip` from [GitHub Releases](https://github.com/cyberzilla/czGreeting/releases).
+2. Extract the archive to a permanent local folder (for example `C:\Extensions\czGreeting`).
 3. Open `chrome://extensions` (or `edge://extensions`) in your browser.
 4. Enable **Developer mode**.
 5. Click **Load unpacked** and select the extracted folder.
-6. Open a new browser tab to start using czWelcome.
+6. Open a new browser tab to start using czGreeting.
 
 ### Option 2: Build From Source
 ```bash
-git clone https://github.com/cyberzilla/czWelcome.git
-cd czWelcome
+git clone https://github.com/cyberzilla/czGreeting.git
+cd czGreeting
 npm install
 npm run build
 ```
 Then load the generated `dist/` folder via **Load unpacked** in `chrome://extensions` or `edge://extensions`.
 
 ### Option 3: Enable Google Drive Sync (Optional)
-`dist/secret/secret.json` is intentionally gitignored so OAuth credentials are never committed to Git. All local features work without it, and users on a fork or release ZIP can also import their OAuth config directly from **Settings -> Games & System -> Google Drive Sync** without editing `dist/`.
+`dist/secret/secret.json` is intentionally gitignored so OAuth credentials are never committed to Git. All local features work without it, and users on a fork or release ZIP can also import their OAuth config directly from **Settings -> System -> Google Drive Sync** without editing `dist/`.
 
 1. Open [Google Cloud Console](https://console.cloud.google.com/), create or select a project, and enable **Google Drive API**.
 2. Configure **Google Auth Platform / OAuth Consent Screen** with scopes `https://www.googleapis.com/auth/drive.appdata`, `userinfo.email`, and `userinfo.profile` (if still in **Testing**, add your Gmail account under **Test users**).
-3. Load the extension once, open **Settings -> Games & System -> Google Drive Sync**, and copy the shown **Authorized Redirect URI** (`https://<YOUR_EXTENSION_ID>.chromiumapp.org/`).
+3. Load the extension once, open **Settings -> System -> Google Drive Sync**, and copy the shown **Authorized Redirect URI** (`https://<YOUR_EXTENSION_ID>.chromiumapp.org/`).
 4. In Google Cloud Console, create an **OAuth Client ID** (`Web application`) with that Redirect URI, then either:
    - **Local / Dev build:** Save the downloaded JSON at `dist/secret/secret.json` (`npm run build` preserves `dist/secret/` automatically), **or**
-   - **Release ZIP / Fork without modifying `dist/`:** Click **Import secret.json** (or paste JSON) directly in **Settings -> Games & System -> Google Drive Sync**.
+   - **Release ZIP / Fork without modifying `dist/`:** Click **Import secret.json** (or paste JSON) directly in **Settings -> System -> Google Drive Sync**.
 5. Click **Connect** in the Notes drawer footer or Settings.
 
 #### Store Publishing Options (Chrome Web Store / Edge Add-ons / Brave)
@@ -133,14 +128,14 @@ Version synchronization and GitHub Releases are automated cleanly via `.github/w
 
 1. **Single Version Source**: `package.json`, `package-lock.json`, and `public/manifest.json` are kept in lockstep by `scripts/sync-version.mjs`. At build time, `vite.config.ts` injects `__APP_VERSION__` (`src/core/appInfo.ts`) directly into the app UI so Settings always matches the published GitHub Release tag.
 2. **CI (`ci.yml`)**: Every push to `main` or `feat/**` and every pull request runs `version:check`, `typecheck`, `npm test`, and `npm run build`.
-3. **Auto-Release (`release.yml`)**: Pushing a new commit to `main` automatically bumps the patch version (unless already bumped or tagged, or unless `[skip release]` is included in the commit message), syncs all manifests, verifies typecheck/tests/build, commits & pushes tag `vX.Y.Z`, and publishes `czWelcome-vX.Y.Z-extension.zip` to [GitHub Releases](https://github.com/cyberzilla/czWelcome/releases). Manual version bumps can also be dispatched from the **Actions -> Release** tab.
+3. **Auto-Release (`release.yml`)**: Pushing a new commit to `main` automatically bumps the patch version (unless already bumped or tagged, or unless `[skip release]` is included in the commit message), syncs all manifests, verifies typecheck/tests/build, commits & pushes tag `vX.Y.Z`, and publishes `czGreeting-vX.Y.Z-extension.zip` to [GitHub Releases](https://github.com/cyberzilla/czGreeting/releases). Manual version bumps can also be dispatched from the **Actions -> Release** tab.
 
 ---
 
 ## Project Structure
 
 ```text
-czWelcome/
+czGreeting/
 ├── .github/workflows/       # CI and automated SemVer Release workflows
 ├── docs/superpowers/        # Design specifications and implementation plans
 ├── public/
@@ -151,10 +146,10 @@ czWelcome/
 │   └── sync-version.mjs     # Version sync, SemVer next-patch resolver, and check CLI
 ├── src/
 │   ├── components/          # Minimalist stroke SVG icon set
+│   ├── content/             # Website notes overlay, cursor layer & Shadow DOM injection
 │   ├── core/                # App metadata, i18n dictionary, IndexedDB helper, storage & v2 schema
-│   ├── games/               # Game registry & WebGL2/Kubelka-Munk Colormixing Lab
-│   ├── hub/                 # Edu Games floating pill & game catalog overlay
-│   ├── newtab/              # Backgrounds, Clock/Greeting, Search, Quick Links, Weather, Widgets, Settings
+│   ├── newtab/              # Backgrounds, Clock/Greeting, Search, Quick Links, Weather, Widgets, Effects, Settings
+│   ├── popup/               # Browser action popup for page notes
 │   └── styles/              # Design tokens and bundled Droid Arabic Kufi WOFF fonts
 └── tests/                   # Unit & UI regression tests (Vitest + Testing Library)
 ```
@@ -172,8 +167,8 @@ czWelcome/
 ## Recommended GitHub Repository Metadata
 
 To keep the GitHub repository **About** sidebar aligned:
-- **Description**: `Minimalist customizable New Tab startpage (Bonjourr-inspired) with trilingual EN/ID/AR support, Quranic Tafsir quotes, and kids educational games.`
-- **Topics / Tags**: `new-tab`, `chrome-extension`, `browser-extension`, `startpage`, `educational-games`, `webgl`, `react`, `typescript`, `quranic-quotes`, `arabic-rtl`
+- **Description**: `Minimalist customizable New Tab startpage (Bonjourr-inspired) with trilingual EN/ID/AR support, Quranic Tafsir quotes, interactive cursors, and encrypted web notes.`
+- **Topics / Tags**: `new-tab`, `chrome-extension`, `browser-extension`, `startpage`, `sticky-notes`, `cursor-effects`, `react`, `typescript`, `quranic-quotes`, `arabic-rtl`
 
 ---
 

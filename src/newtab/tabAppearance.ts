@@ -35,7 +35,7 @@ export function resolveFaviconHref(tab: AppSettings['tab']): string | null {
 }
 
 export function applyTabAppearance(tab: AppSettings['tab'], doc: Document = document): void {
-  const cleanTitle = tab.title.trim().slice(0, 80) || 'New Tab · czWelcome';
+  const cleanTitle = tab.title.trim().slice(0, 80) || 'New Tab · czGreeting';
   doc.title = cleanTitle;
 
   const href = resolveFaviconHref(tab) ?? './icons/icon-48.png';

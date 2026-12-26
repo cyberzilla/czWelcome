@@ -88,7 +88,7 @@ describe('Settings v2, Full Customizability, Expressive Motion, and Backup', () 
     fireEvent.click(screen.getByRole('checkbox', { name: /show edu games shortcut pill/i }));
     expect(onUpdateSettings.mock.calls.at(-1)?.[0].hub.shortcutVisible).toBe(false);
 
-    const repoLinks = screen.getAllByRole('link', { name: /github repository|cyberzilla\/czwelcome/i });
+    const repoLinks = screen.getAllByRole('link', { name: /github repository|cyberzilla\/czgreeting/i });
     expect(repoLinks.length).toBeGreaterThanOrEqual(1);
     expect(repoLinks[0]).toHaveAttribute('href', GITHUB_REPO_URL);
     const versionLinks = screen.getAllByRole('link', {

@@ -380,8 +380,8 @@ describe('Background engine, Unsplash loader, and ambient motion', () => {
   });
 
   it('builds sanitized photo filenames and triggers blob or fallback download via downloadBackgroundPhoto', async () => {
-    expect(buildPhotoFilename('Benjamin Voros')).toBe('czwelcome-benjamin-voros.jpg');
-    expect(buildPhotoFilename('')).toBe('czwelcome-wallpaper.jpg');
+    expect(buildPhotoFilename('Benjamin Voros')).toBe('czgreeting-benjamin-voros.jpg');
+    expect(buildPhotoFilename('')).toBe('czgreeting-wallpaper.jpg');
     expect(await downloadBackgroundPhoto('javascript:alert(1)', 'bad')).toBe(false);
 
     const createUrlSpy = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:dl-1');

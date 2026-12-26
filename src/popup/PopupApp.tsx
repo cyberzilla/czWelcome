@@ -316,7 +316,7 @@ export function PopupApp() {
             <span>{t(loc, 'notes.stickyTitle')}</span>
           </h1>
           <p className="cz-popup-host" title={host ?? ''}>
-            {host ?? 'czWelcome'}
+            {host ?? 'czGreeting'}
           </p>
         </div>
 

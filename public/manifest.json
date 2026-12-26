@@ -1,9 +1,9 @@
 {
   "manifest_version": 3,
-  "name": "czWelcome: Calm New Tab & Kids Edu Games",
+  "name": "czGreeting",
   "version": "0.0.14",
-  "description": "Minimalist Bonjourr-inspired New Tab startpage with an offline-ready Educational Game Hub for kids.",
-  "homepage_url": "https://github.com/cyberzilla/czWelcome",
+  "description": "Minimalist Bonjourr-inspired New Tab startpage with trilingual EN/ID/AR support, Quranic quotes, animated cursors, and encrypted web notes.",
+  "homepage_url": "https://github.com/cyberzilla/czGreeting",
   "incognito": "split",
   "permissions": [
     "storage",
@@ -17,7 +17,7 @@
   ],
   "action": {
     "default_popup": "popup.html",
-    "default_title": "Notes · czWelcome",
+    "default_title": "Notes · czGreeting",
     "default_icon": {
       "16": "icons/icon-16.png",
       "32": "icons/icon-32.png",

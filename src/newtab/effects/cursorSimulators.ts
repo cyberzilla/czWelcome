@@ -232,7 +232,7 @@ export class TextFlagEngine {
     rc.ctx.lineWidth = 1;
     rc.ctx.stroke();
 
-    const label = `${(rawText.trim() || 'czWelcome').toUpperCase()} / `;
+    const label = `${(rawText.trim() || 'czGreeting').toUpperCase()} / `;
     const fontSize = Math.round(clampNumber(12 * rc.scale, 10, 20));
     const charStep = fontSize * 0.72;
     const maxTapeArc = Math.min(340 * rc.scale, Math.max(0, head.dist - tail.dist));

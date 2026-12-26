@@ -294,7 +294,7 @@ export function SettingsDrawer({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'czwelcome-backup.json';
+    a.download = 'czgreeting-backup.json';
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -652,14 +652,14 @@ export function SettingsDrawer({
                         <input
                           type="text"
                           maxLength={40}
-                          value={effectiveCursor.flagText ?? 'czWelcome'}
+                          value={effectiveCursor.flagText ?? 'czGreeting'}
                           onChange={(e) =>
                             patchCursor((c) => ({
                               ...c,
                               flagText: e.target.value,
                             }))
                           }
-                          placeholder="czWelcome"
+                          placeholder="czGreeting"
                         />
                       </label>
                     )}

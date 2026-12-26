@@ -651,7 +651,7 @@ export function buildPhotoFilename(photographer?: string): string {
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 40);
-  return slug ? `czwelcome-${slug}.jpg` : 'czwelcome-wallpaper.jpg';
+  return slug ? `czgreeting-${slug}.jpg` : 'czgreeting-wallpaper.jpg';
 }
 
 export async function downloadBackgroundPhoto(
