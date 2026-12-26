@@ -137,18 +137,10 @@ export interface ResolvedCatRigData {
 }
 
 export interface CatRenderExtras {
-  runBlend: number;
-  velocityX: number;
-  velocityY: number;
-  speed: number;
-  isMoving: boolean;
   swatSide: 1 | -1;
   isDoubleSwat: boolean;
   swatImpactAlpha: number;
   swatImpactProgress: number;
-  rollBlend: number;
-  rollAngle: number;
-  rollDir: 1 | -1;
   shakeArcAlpha: number;
   meowMix: number;
   dizzyStarAlpha: number;
@@ -1994,30 +1986,6 @@ export class CatSdfWorkspace {
     // 8. World/Screen Interaction & Motion FX anchored in Rig Space
     const waistScr = projectIsoPoint(rig.mid);
 
-    // Sprint Tail Wind Streaks (differentiates run from calm walk!)
-    if (extras.isMoving && extras.runBlend > 0.35 && rig.tail.length >= 6) {
-      const invSpd = 1 / Math.max(1, extras.speed);
-      const backDx = -extras.velocityX * invSpd;
-      const backDy = -extras.velocityY * invSpd;
-      ctx.save();
-      ctx.globalAlpha = clamp((extras.runBlend - 0.35) / 0.55, 0, 1) * 0.62 * Math.max(0.75, rc.alphaFactor);
-      ctx.lineCap = 'round';
-      const anchorIndices = [rig.tail.length - 1, rig.tail.length - 3, Math.max(4, rig.tail.length - 5)];
-      for (let i = 0; i < anchorIndices.length; i++) {
-        const pt = projectIsoPoint(rig.tail[anchorIndices[i]]);
-        const streakLen = (23 - i * 4.5) * (0.65 + 0.5 * extras.runBlend);
-        const perpX = -backDy * (i === 1 ? -4.2 : i === 2 ? 4.2 : 0);
-        const perpY = backDx * (i === 1 ? -4.2 : i === 2 ? 4.2 : 0);
-        ctx.strokeStyle = i === 0 ? palette.eye : '#f6f6f3';
-        ctx.lineWidth = Math.max(1.5, 2.7 - i * 0.45);
-        ctx.beginPath();
-        ctx.moveTo(pt.x + perpX, pt.y + perpY);
-        ctx.lineTo(pt.x + perpX + backDx * streakLen, pt.y + perpY + backDy * streakLen);
-        ctx.stroke();
-      }
-      ctx.restore();
-    }
-
     // Left / Right / Middle Click Impact FX
     if (extras.swatImpactAlpha > 0.04) {
       const impP = extras.swatImpactProgress;
@@ -2055,22 +2023,6 @@ export class CatSdfWorkspace {
             }
           }
         }
-      }
-      ctx.restore();
-    }
-
-    // Scroll Somersault Spin Lines
-    if (extras.rollBlend > 0.22) {
-      ctx.save();
-      ctx.globalAlpha = clamp((extras.rollBlend - 0.22) / 0.55, 0, 1) * 0.72;
-      ctx.lineCap = 'round';
-      for (let i = 0; i < 2; i++) {
-        const arcStart = extras.rollAngle * extras.rollDir + i * Math.PI;
-        ctx.strokeStyle = i === 0 ? '#f6f6f3' : palette.eye;
-        ctx.lineWidth = 2.8;
-        ctx.beginPath();
-        ctx.arc(waistScr.x, waistScr.y, 44, arcStart, arcStart + 0.85, false);
-        ctx.stroke();
       }
       ctx.restore();
     }

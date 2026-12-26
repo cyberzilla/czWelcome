@@ -874,7 +874,7 @@ describe('Cursor Effects Engine, Settings Controls, SVG Pointers, and Website To
     );
     expect(hasShockEllipse).toBe(true);
 
-    // Scroll triggers 3D somersault roll and finishes upright cleanly when scrolling stops
+    // Scroll triggers 3D somersault roll (compact ball + 3/4 profile steer, zero comic spin rings) and finishes upright cleanly
     arcSpy.mockClear();
     cat.onScroll(0, 140, 1750, 1);
     let rollNow = 1750;
@@ -882,18 +882,30 @@ describe('Cursor Effects Engine, Settings Controls, SVG Pointers, and Website To
       rollNow += 16;
       expect(cat.render(makeRc({ now: rollNow, dtMs: 16, dt: 1, pointerX: 520, pointerY: 280 }), 'black')).toBe(true);
     }
-    const hasSpinArc = arcSpy.mock.calls.some(([, , r]) => r > 18);
-    expect(hasSpinArc).toBe(true);
-    for (let s = 0; s < 40; s++) {
+    const rollInternals = cat as unknown as {
+      rollActive: boolean;
+      rollBlend: number;
+      rollPhase: number;
+      yaw: number;
+    };
+    expect(rollInternals.rollActive).toBe(true);
+    expect(rollInternals.rollBlend).toBeGreaterThan(0.7);
+    expect(rollInternals.rollPhase).toBeGreaterThan(0.1);
+    expect(Math.abs(Math.sin(rollInternals.yaw))).toBeGreaterThan(0.8);
+    expect(arcSpy.mock.calls.some(([, , r]) => r > 18)).toBe(false);
+    for (let s = 0; s < 55; s++) {
       rollNow += 16;
       expect(cat.render(makeRc({ now: rollNow, dtMs: 16, dt: 1, pointerX: 520, pointerY: 280 }), 'black')).toBe(true);
     }
+    expect(rollInternals.rollActive).toBe(false);
+    expect(rollInternals.rollBlend).toBeLessThan(0.05);
     // Reverse scroll triggers backward flip without non-finite transforms
     cat.onScroll(0, -140, rollNow + 16, 1);
     for (let s = 0; s < 12; s++) {
       rollNow += 16;
       expect(cat.render(makeRc({ now: rollNow + 16, dtMs: 16, dt: 1, pointerX: 520, pointerY: 280 }), 'black')).toBe(true);
     }
+    expect(rollInternals.rollPhase).toBeLessThan(0);
 
     // Dragging while button held engages stretched play-bow pose without errors
     cat.onMove(420, 260, 3100, 1);
@@ -1010,6 +1022,18 @@ describe('Cursor Effects Engine, Settings Controls, SVG Pointers, and Website To
     expect(slowRunBlend).toBeLessThan(0.25);
     expect(fastRunBlend).toBeGreaterThan(0.5);
     expect(fastSpeed).toBeGreaterThan(slowSpeed * 2);
+    // Turning during rapid sprint engages inertial tail whip physics without fake dust particles
+    arcSpy.mockClear();
+    for (let f = 1; f <= 8; f++) {
+      const turnNow = 820 + f * 16;
+      const targetX = 800 + f * 24;
+      const targetY = 320 + f * 38;
+      gaitCat.onMove(targetX, targetY, turnNow, 1);
+      gaitCat.render(makeRc({ now: turnNow, dtMs: 16, dt: 1, pointerX: targetX, pointerY: targetY }), 'black');
+    }
+    const fastTailState = gaitCat as unknown as { tailTurnX: number; floatFx: unknown[] };
+    expect(Math.abs(fastTailState.tailTurnX)).toBeGreaterThan(0.02);
+    expect(fastTailState.floatFx.length).toBe(0);
 
     // Random spontaneous idle behaviors when stationary: chase-tail, meow, shake, stretch
     const idleCat = new CatCompanionEngine();
@@ -1165,8 +1189,9 @@ describe('Cursor Effects Engine, Settings Controls, SVG Pointers, and Website To
       rafQueue.shift()?.(fakeNow);
       expect(ellipseSpy).toHaveBeenCalled();
 
-      // Wheel scroll schedules somersault spin passively without blocking page scroll
+      // Wheel scroll schedules somersault spin passively without blocking page scroll or drawing comic spin rings
       arcSpy.mockClear();
+      moveToSpy.mockClear();
       fakeNow += 200;
       const wheelEvt = new WheelEvent('wheel', { clientX: 340, clientY: 280, deltaY: 140, cancelable: true });
       window.dispatchEvent(wheelEvt);
@@ -1176,7 +1201,10 @@ describe('Cursor Effects Engine, Settings Controls, SVG Pointers, and Website To
         fakeNow += 16;
         rafQueue.shift()?.(fakeNow);
       }
-      expect(arcSpy.mock.calls.some(([, , r]) => r > 18)).toBe(true);
+      expect(moveToSpy.mock.calls.length).toBeGreaterThan(0);
+      expect(
+        arcSpy.mock.calls.some(([, , r, start, end]) => r > 18 && Math.abs((end as number) - (start as number)) < Math.PI),
+      ).toBe(false);
 
       // Pinch-zoom wheel (ctrlKey) must also remain non-blocking
       const zoomWheel = new WheelEvent('wheel', { clientX: 340, clientY: 280, deltaY: -80, ctrlKey: true, cancelable: true });
