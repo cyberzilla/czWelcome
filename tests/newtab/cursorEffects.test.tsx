@@ -261,6 +261,10 @@ describe('Cursor Effects Engine, Settings Controls, SVG Pointers, and Website To
       />,
     );
     const coatSelect = screen.getByLabelText(/cat coat style/i) as HTMLSelectElement;
+    fireEvent.change(coatSelect, { target: { value: 'tuxedo' } });
+    expect(onUpdateSettings.mock.calls.at(-1)?.[0].cursor.petCoat).toBe('tuxedo');
+    fireEvent.change(coatSelect, { target: { value: 'calico' } });
+    expect(onUpdateSettings.mock.calls.at(-1)?.[0].cursor.petCoat).toBe('calico');
     fireEvent.change(coatSelect, { target: { value: 'orange' } });
     expect(onUpdateSettings.mock.calls.at(-1)?.[0].cursor.petCoat).toBe('orange');
   });
@@ -1011,6 +1015,40 @@ describe('Cursor Effects Engine, Settings Controls, SVG Pointers, and Website To
       expect(Number.isFinite(cy)).toBe(true);
       expect(Number.isFinite(x)).toBe(true);
       expect(Number.isFinite(y)).toBe(true);
+    }
+
+    // Tuxedo (bicolor black & white, olive eyes, pink nose) & Calico (white, espresso, ginger, amber eyes)
+    expect(normalizeCursorSettings({ ...DEFAULT_CURSOR_SETTINGS, petCoat: 'tuxedo' }).petCoat).toBe('tuxedo');
+    expect(normalizeCursorSettings({ ...DEFAULT_CURSOR_SETTINGS, petCoat: 'calico' }).petCoat).toBe('calico');
+
+    for (const [coatId, expectedFills] of [
+      ['tuxedo', ['#14151a', '#f8f9fa', '#f2979d']],
+      ['calico', ['#faf8f4', '#d58b42', '#31241c', '#ec8c91']],
+    ] as const) {
+      const coatCat = new CatCompanionEngine();
+      coatCat.onMove(320, 320, 100, 1);
+      coatCat.render(makeRc({ now: 116, pointerX: 320, pointerY: 320 }), coatId);
+      fillStylesSeen.length = 0;
+      fillAlphas.length = 0;
+      curveSpy.mockClear();
+      // Front-facing sit + side walk frames to exercise neck, bib, face mask, socks, saddle, and tail patterns
+      for (let f = 1; f <= 16; f++) {
+        const t = 116 + f * 32;
+        const px = f <= 6 ? 320 : 320 + (f - 6) * 28;
+        const py = f <= 6 ? 320 : 320;
+        if (f > 6) coatCat.onMove(px, py, t, 1);
+        expect(coatCat.render(makeRc({ now: t, dtMs: 32, dt: 2, pointerX: px, pointerY: py }), coatId)).toBe(true);
+      }
+      for (const expectedHex of expectedFills) {
+        expect(fillStylesSeen.some((s) => s === expectedHex)).toBe(true);
+      }
+      expect(fillAlphas.every((a) => a === 1)).toBe(true);
+      for (const [cx, cy, x, y] of curveSpy.mock.calls) {
+        expect(Number.isFinite(cx)).toBe(true);
+        expect(Number.isFinite(cy)).toBe(true);
+        expect(Number.isFinite(x)).toBe(true);
+        expect(Number.isFinite(y)).toBe(true);
+      }
     }
 
     // Slow mouse stroll vs fast feline gallop must stay distinct cleanly

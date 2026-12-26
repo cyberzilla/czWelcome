@@ -3,6 +3,7 @@ import { resolveFaviconHref } from '../newtab/tabAppearance';
 import {
   getDefaultQuotesUrlForLocale,
   isQuranicQuotesUrl,
+  isValidCursorPetCoat,
 } from './types';
 import type { AppSettings, ChromeStorageArea, CursorSettings, StorageAdapter } from './types';
 
@@ -210,12 +211,7 @@ export function isValidCursorSettings(value: unknown): value is CursorSettings {
   ) {
     return false;
   }
-  if (
-    value.petCoat !== undefined &&
-    value.petCoat !== 'black' &&
-    value.petCoat !== 'orange' &&
-    value.petCoat !== 'accent'
-  ) {
+  if (value.petCoat !== undefined && !isValidCursorPetCoat(value.petCoat)) {
     return false;
   }
   if (value.flagText !== undefined && typeof value.flagText !== 'string') return false;
@@ -243,10 +239,9 @@ export function normalizeCursorSettings(raw: unknown): CursorSettings {
       raw.svgPreset === 'ink-nib'
         ? raw.svgPreset
         : DEFAULT_CURSOR_SETTINGS.svgPreset,
-    petCoat:
-      raw.petCoat === 'black' || raw.petCoat === 'orange' || raw.petCoat === 'accent'
-        ? raw.petCoat
-        : DEFAULT_CURSOR_SETTINGS.petCoat,
+    petCoat: isValidCursorPetCoat(raw.petCoat)
+      ? raw.petCoat
+      : DEFAULT_CURSOR_SETTINGS.petCoat,
     flagText:
       typeof raw.flagText === 'string'
         ? raw.flagText.slice(0, 40)

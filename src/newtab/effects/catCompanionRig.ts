@@ -100,10 +100,12 @@ export interface CatPalette {
   fur: string;
   furRgb: Rgb;
   rim: string;
+  rimLight: string | null;
   eye: string;
   pupil: string | null;
   stripe: string | null;
   earInner: string | null;
+  nose: string | null;
   mouth: string;
 }
 
@@ -243,15 +245,45 @@ function rgbaLocal(rgb: Rgb, alpha: number): string {
 }
 
 export function resolveFluidCatPalette(coat: CursorPetCoat, rc: EffectRenderContext): CatPalette {
+  if (coat === 'tuxedo') {
+    return {
+      fur: '#14151a',
+      furRgb: [20, 21, 26],
+      rim: '#434753',
+      rimLight: '#c4cad4',
+      eye: '#b6cb69',
+      pupil: '#111216',
+      stripe: null,
+      earInner: null,
+      nose: '#f2979d',
+      mouth: '#a8414e',
+    };
+  }
+  if (coat === 'calico') {
+    return {
+      fur: '#faf8f4',
+      furRgb: [250, 248, 244],
+      rim: '#594538',
+      rimLight: '#d0c8be',
+      eye: '#f09a16',
+      pupil: '#18100a',
+      stripe: null,
+      earInner: '#dfb2a0',
+      nose: '#ec8c91',
+      mouth: '#9e3a46',
+    };
+  }
   if (coat === 'orange') {
     return {
       fur: '#ee8e35',
       furRgb: [238, 142, 53],
       rim: '#b4520f',
+      rimLight: null,
       eye: '#fff3d6',
       pupil: '#1d0d04',
       stripe: '#c55f14',
       earInner: '#f7b89c',
+      nose: null,
       mouth: '#6b1420',
     };
   }
@@ -263,10 +295,12 @@ export function resolveFluidCatPalette(coat: CursorPetCoat, rc: EffectRenderCont
       fur: rgbaLocal(furRgb, 1),
       furRgb,
       rim: rgbaLocal(rimRgb, 0.7),
+      rimLight: null,
       eye: rgbaLocal(rc.hiRgb, 1),
       pupil: null,
       stripe: rgbaLocal(stripeRgb, 0.8),
       earInner: null,
+      nose: null,
       mouth: '#7f1d1d',
     };
   }
@@ -274,10 +308,12 @@ export function resolveFluidCatPalette(coat: CursorPetCoat, rc: EffectRenderCont
     fur: '#050505',
     furRgb: [5, 5, 5],
     rim: '#414141',
+    rimLight: null,
     eye: '#eab73c',
     pupil: null,
     stripe: null,
     earInner: null,
+    nose: null,
     mouth: '#a32a38',
   };
 }
@@ -693,6 +729,8 @@ export class CatSdfWorkspace {
   private mergedGrid = new Float32Array(MAX_CELLS);
   private blurOrig = new Float32Array(MAX_CELLS);
   private blurTmp = new Float32Array(MAX_CELLS);
+  private patchGridA = new Float32Array(MAX_CELLS);
+  private patchGridB = new Float32Array(MAX_CELLS);
   private edgeTable = new Int32Array(MAX_CELLS * 2);
   private rimWeights = new Float32Array(1024);
   private rimScratch = new Float32Array(1024);
@@ -1432,8 +1470,391 @@ export class CatSdfWorkspace {
     }
   }
 
-  private renderInteriorRims(ctx: CanvasRenderingContext2D, rig: ResolvedCatRigData, palette: CatPalette, drawScale: number) {
+  private sampleSdfGrid(grid: Float32Array, px: number, py: number): number {
+    const fi = clamp((px - this.gridX0) / this.gridStep, 0, Math.max(0, this.gridW - 1));
+    const fj = clamp((py - this.gridY0) / this.gridStep, 0, Math.max(0, this.gridH - 1));
+    const i0 = Math.min(Math.max(0, this.gridW - 2), Math.floor(fi));
+    const j0 = Math.min(Math.max(0, this.gridH - 2), Math.floor(fj));
+    const tx = fi - i0;
+    const ty = fj - j0;
+    const base = j0 * this.gridW + i0;
+    return mix(
+      mix(grid[base], grid[base + 1], tx),
+      mix(grid[base + this.gridW], grid[base + this.gridW + 1], tx),
+      ty,
+    );
+  }
+
+  private isLightSurfaceAt(px: number, py: number, coatId: CursorPetCoat): boolean {
+    if (coatId === 'tuxedo') {
+      return this.sampleSdfGrid(this.patchGridA, px, py) < 0;
+    }
+    if (coatId === 'calico') {
+      return this.sampleSdfGrid(this.patchGridA, px, py) > 0 && this.sampleSdfGrid(this.patchGridB, px, py) > 0;
+    }
+    return false;
+  }
+
+  private renderCoatMarkings(ctx: CanvasRenderingContext2D, rig: ResolvedCatRigData, coatId: CursorPetCoat) {
+    const cells = this.gridW * this.gridH;
+    const gw = this.gridW;
+    const gh = this.gridH;
+    const step = this.gridStep;
+    const gx0 = this.gridX0;
+    const gy0 = this.gridY0;
+
+    const spineDelta = sub3(rig.chest, rig.pelvis);
+    const spineLen = Math.max(1, len3(spineDelta));
+    const spineFwd = norm3(spineDelta, v3(0, 0, 1));
+    const torsoUp = rig.backDir;
+    const torsoSide = norm3(cross3(torsoUp, spineFwd), v3(1, 0, 0));
+    const neckDelta = sub3(rig.head, rig.chest);
+    const neckLen = Math.max(1, len3(neckDelta));
+    const neckDir = norm3(neckDelta, torsoUp);
+    const neckBack = norm3(cross3(neckDir, torsoSide), torsoUp);
+
+    const hxLen2 = Math.max(1e-4, dot3(rig.headAxes.x, rig.headAxes.x));
+    const hyLen2 = Math.max(1e-4, dot3(rig.headAxes.y, rig.headAxes.y));
+    const hzLen2 = Math.max(1e-4, dot3(rig.headAxes.z, rig.headAxes.z));
+
+    const legDirs = rig.legs.map((lg) => ({
+      lg,
+      shinDir: norm3(sub3(lg.paw, lg.knee), v3(0, -1, 0)),
+      foreMid: lerp3(lg.knee, lg.paw, 0.56),
+      ankleSpot: lerp3(lg.knee, lg.paw, 0.72),
+      outerDir: norm3(
+        add3(v3(0, 0, 0), torsoSide, lg.side),
+        v3(lg.side, 0, 0),
+      ),
+    }));
+
+    const gridA = this.patchGridA;
+    const gridB = this.patchGridB;
+    gridA.fill(8, 0, cells);
+    if (coatId === 'calico') gridB.fill(8, 0, cells);
+
+    for (let j = 0; j < gh; j++) {
+      const py = gy0 + j * step;
+      for (let i = 0; i < gw; i++) {
+        const c = j * gw + i;
+        if (this.mergedGrid[c] >= 4.5) continue;
+        const px = gx0 + i * step;
+
+        let bestDepth = -1e9;
+        let bestIdx = -1;
+        let bestElDist2 = 1e9;
+        let bestFallbackIdx = -1;
+        let bestFallbackDepth = 0;
+
+        for (let b = 0; b < this.blobCount; b++) {
+          const dx = px - this.bx[b];
+          const dy = py - this.by[b];
+          const r2 = dx * dx + dy * dy;
+          if (r2 <= this.boundR2[b]) {
+            const q = 1 - (dx * dx * this.inv00[b] + 2 * dx * dy * this.inv01[b] + dy * dy * this.inv11[b]);
+            if (q > 0) {
+              const d = this.bDepth[b] + this.dzX[b] * dx + this.dzY[b] * dy + Math.sqrt(q * this.dzConst[b]);
+              if (d > bestDepth) {
+                bestDepth = d;
+                bestIdx = b;
+              }
+              continue;
+            }
+          }
+          if (bestIdx < 0) {
+            const elDist2 = dx * dx * this.inv00[b] + 2 * dx * dy * this.inv01[b] + dy * dy * this.inv11[b];
+            if (elDist2 < bestElDist2) {
+              bestElDist2 = elDist2;
+              bestFallbackIdx = b;
+              bestFallbackDepth = this.bDepth[b] + this.dzX[b] * dx + this.dzY[b] * dy;
+            }
+          }
+        }
+
+        if (bestIdx < 0) {
+          if (bestFallbackIdx < 0) continue;
+          bestIdx = bestFallbackIdx;
+          bestDepth = bestFallbackDepth;
+        }
+
+        const wx = px;
+        const wy = bestDepth * CAT_SIN_EL - py * CAT_COS_EL;
+        const wz = bestDepth * CAT_COS_EL + py * CAT_SIN_EL;
+        const part = this.partId[bestIdx];
+
+        const evalSkull = () => {
+          const dx = wx - rig.head.x;
+          const dy = wy - rig.head.y;
+          const dz = wz - rig.head.z;
+          return {
+            sx: (dx * rig.headAxes.x.x + dy * rig.headAxes.x.y + dz * rig.headAxes.x.z) / (hxLen2 * RIG_SKULL[0]),
+            sy: (dx * rig.headAxes.y.x + dy * rig.headAxes.y.y + dz * rig.headAxes.y.z) / (hyLen2 * RIG_SKULL[1]),
+            sz: (dx * rig.headAxes.z.x + dy * rig.headAxes.z.y + dz * rig.headAxes.z.z) / (hzLen2 * RIG_SKULL[2]),
+          };
+        };
+
+        const evalTorso = () => {
+          const vx = wx - rig.pelvis.x;
+          const vy = wy - rig.pelvis.y;
+          const vz = wz - rig.pelvis.z;
+          const tSpine = (vx * spineFwd.x + vy * spineFwd.y + vz * spineFwd.z) / spineLen;
+          const tNeckRaw =
+            ((wx - rig.chest.x) * neckDir.x +
+              (wy - rig.chest.y) * neckDir.y +
+              (wz - rig.chest.z) * neckDir.z) /
+            neckLen;
+          if (tNeckRaw > 0.08) {
+            const tn = clamp(tNeckRaw, 0, 1);
+            const nc = sampleQuad3(rig.chest, rig.neckCtl, rig.head, tn);
+            const ox = wx - nc.x;
+            const oy = wy - nc.y;
+            const oz = wz - nc.z;
+            return {
+              tSpine: 1.0 + tn * 0.4,
+              tNeck: tn,
+              sideOff: ox * torsoSide.x + oy * torsoSide.y + oz * torsoSide.z,
+              dorsalOff: ox * neckBack.x + oy * neckBack.y + oz * neckBack.z,
+            };
+          }
+          const tc = clamp(tSpine, 0, 1);
+          const sp = sampleQuad3(rig.pelvis, rig.mid, rig.chest, tc);
+          const ox = wx - sp.x;
+          const oy = wy - sp.y;
+          const oz = wz - sp.z;
+          return {
+            tSpine,
+            tNeck: 0,
+            sideOff: ox * torsoSide.x + oy * torsoSide.y + oz * torsoSide.z,
+            dorsalOff: ox * torsoUp.x + oy * torsoUp.y + oz * torsoUp.z,
+          };
+        };
+
+        if (coatId === 'tuxedo') {
+          let whiteSdf = 6;
+          if (part === PART_SKULL) {
+            const { sx, sy, sz } = evalSkull();
+            // Narrow vertical white bridge rising between eyes, flaring across whisker pads below cheeks,
+            // plus explicit orbital keepout so black mask wraps completely under BOTH olive-green eyes
+            const chinCurve = smoothstep(-0.14, -0.44, sy);
+            const bridgeW = 0.145 * smoothstep(0.48, 0.02, sy);
+            const halfW = mix(bridgeW, 0.80, chinCurve);
+            const frontMinZ = 0.24 - 0.46 * smoothstep(-0.12, -0.52, sy);
+            const baseMask = Math.max((Math.abs(sx) - halfW) * 20, (frontMinZ - sz) * 20, (sy - 0.46) * 20);
+            const eyeOrbit = Math.hypot((Math.abs(sx) - 0.46) / 0.29, (sy - 0.09) / 0.30);
+            whiteSdf = clamp(Math.max(baseMask, (1.06 - eyeOrbit) * 18), -6, 6);
+          } else if (part === PART_BODY) {
+            const { tSpine, tNeck, sideOff, dorsalOff } = evalTorso();
+            if (tNeck > 0) {
+              whiteSdf = clamp(Math.max(dorsalOff - 2.8, Math.abs(sideOff) - 10.8), -6, 6);
+            } else {
+              // Chest front & throat bib (wider on viewer's-left shoulder to meet white legFR seamlessly)
+              const shoulderW = sideOff < 0 ? 15.8 : 10.4;
+              const chestDorsalLimit = mix(-3.2, 5.0, smoothstep(0.56, 1.0, tSpine));
+              const chestBib = Math.max(
+                dorsalOff - chestDorsalLimit,
+                Math.abs(sideOff) - shoulderW,
+                (0.46 - tSpine) * 18,
+              );
+              // Ventral belly strip extending seamlessly back toward hind legs
+              const bellyBib = Math.max(
+                dorsalOff + 3.6,
+                Math.abs(sideOff) - 10.0,
+                (-0.08 - tSpine) * 16,
+              );
+              whiteSdf = clamp(Math.min(chestBib, bellyBib), -6, 6);
+            }
+          } else if (part >= PART_LEG_START && part <= PART_LEG_START + 3) {
+            const li = part - PART_LEG_START;
+            const info = legDirs[li];
+            const dSock =
+              (wx - info.lg.paw.x) * info.shinDir.x +
+              (wy - info.lg.paw.y) * info.shinDir.y +
+              (wz - info.lg.paw.z) * info.shinDir.z;
+            if (li === 1) {
+              // Viewer's left front leg (legFR): mostly white with signature elongated dark forearm spot
+              const scx = info.foreMid.x + info.outerDir.x * 2.8;
+              const scy = info.foreMid.y + info.outerDir.y * 2.8;
+              const scz = info.foreMid.z + info.outerDir.z * 2.8;
+              const vx = wx - scx;
+              const vy = wy - scy;
+              const vz = wz - scz;
+              const uAlong = vx * info.shinDir.x + vy * info.shinDir.y + vz * info.shinDir.z;
+              const uOut = vx * info.outerDir.x + vy * info.outerDir.y + vz * info.outerDir.z;
+              const dSpot = Math.hypot(uOut / 2.8, uAlong / 5.0);
+              whiteSdf = dSpot < 1 ? (1 - dSpot) * 5.0 : -4.8;
+            } else if (li === 0) {
+              // Viewer's right front leg (legFL): black sleeve + crisp white mitten paw
+              whiteSdf = clamp(-1.7 - dSock, -5.5, 5.5);
+            } else {
+              // Hind legs (legBL, legBR): tall crisp white hind socks
+              whiteSdf = clamp(-4.2 - dSock, -5.5, 5.5);
+            }
+          }
+          gridA[c] = whiteSdf;
+        } else if (coatId === 'calico') {
+          let gingerSdf = 6;
+          let espressoSdf = 6;
+
+          if (part === PART_EAR_L || part === PART_EAR_R) {
+            espressoSdf = -4.5;
+            gingerSdf = -5.5;
+          } else if (part === PART_SKULL) {
+            const { sx, sy, sz } = evalSkull();
+            // White vertical forehead blaze & wide muzzle/whisker pads
+            const blazeHalf = mix(0.11, 0.16, smoothstep(0.55, 0.04, sy));
+            const muzzleOpen = smoothstep(-0.02, -0.22, sy) * smoothstep(-0.22, 0.15, sz);
+            const leftCutY = -0.32 + 0.28 * Math.max(0, sz);
+            const rightCutY = -0.36 + 0.24 * Math.max(0, sz);
+
+            // Viewer's left cap (sx < -blazeHalf)
+            if (sx < 0) {
+              const gLeft = Math.max((sx + blazeHalf) * 20, (leftCutY - sy) * 20);
+              const eLeft = Math.max((sx + 0.24) * 20, (leftCutY + 0.08 - sy) * 20);
+              gingerSdf = Math.min(gingerSdf, gLeft);
+              espressoSdf = Math.min(espressoSdf, eLeft);
+            } else {
+              // Viewer's right cap (sx > +blazeHalf): espresso ear/crown + warm ginger cheek below!
+              const gRight = Math.max((blazeHalf - sx) * 20, (rightCutY - sy) * 20);
+              const crownCutY = 0.18 + 0.12 * Math.max(0, sz);
+              const eRightTop = Math.max((0.14 - sx) * 20, (crownCutY - sy) * 20);
+              const eBack = Math.max((0.12 - sx) * 20, (sz + 0.12) * 20, (-0.18 - sy) * 20);
+              gingerSdf = Math.min(gingerSdf, gRight);
+              espressoSdf = Math.min(espressoSdf, Math.min(eRightTop, eBack));
+            }
+
+            // Back of skull nape tortoiseshell
+            if (sz < -0.22) {
+              gingerSdf = Math.min(gingerSdf, Math.max((sz + 0.22) * 20, (-0.42 - sy) * 20));
+              espressoSdf = Math.min(espressoSdf, Math.max((sz + 0.30) * 20, (-0.28 - sy) * 20));
+            }
+
+            // Cleanly preserve white whisker pads on lower front cheeks
+            if (muzzleOpen > 0.15) {
+              const keepMuzzle = Math.max((Math.abs(sx) - 0.82) * 20, (sy + 0.06) * 20);
+              if (keepMuzzle < 0) {
+                gingerSdf = Math.max(gingerSdf, -keepMuzzle * muzzleOpen);
+                espressoSdf = Math.max(espressoSdf, -keepMuzzle * muzzleOpen);
+              }
+            }
+
+            // Signature small warm ginger spot under viewer's-left side of chin
+            const dChin = Math.hypot((sx + 0.17) / 0.22, (sy + 0.68) / 0.24, (sz - 0.62) / 0.38);
+            if (dChin < 1.25) {
+              gingerSdf = Math.min(gingerSdf, (dChin - 1.0) * 10);
+            }
+          } else if (part === PART_BODY) {
+            const { tSpine, tNeck, sideOff, dorsalOff } = evalTorso();
+            if (tNeck > 0) {
+              // Keep chest throat crisp cream-white while back nape carries subtle espresso/ginger collar
+              gingerSdf = Math.max(2.0 - dorsalOff, (tNeck - 0.65) * 18);
+              espressoSdf = Math.max(3.4 - dorsalOff, (tNeck - 0.55) * 18);
+            } else {
+              // Viewer's left warm ginger shoulder patch
+              const gShoulder = Math.max(
+                sideOff + 2.8,
+                (-9.6 - dorsalOff),
+                (0.40 - tSpine) * 20,
+                (tSpine - 0.90) * 20,
+              );
+              // Main dorsal & left-flank espresso saddle with warm ginger halo
+              const saddleBellyCut = -5.5 + 3.5 * smoothstep(0.0, 0.65, tSpine);
+              const eSaddle = Math.max(
+                (sideOff - 6.5),
+                (saddleBellyCut - dorsalOff),
+                (-0.08 - tSpine) * 20,
+                (tSpine - 0.70) * 20,
+              );
+              const gSaddleHalo = eSaddle - 2.6;
+
+              // Viewer's right hip / rear flank patch (keeps chest/front right shoulder cream-white)
+              const gRightHip = Math.max(
+                (4.5 - sideOff),
+                (-5.0 - dorsalOff),
+                (-0.05 - tSpine) * 20,
+                (tSpine - 0.44) * 20,
+              );
+              const eRightHip = Math.max(
+                (6.2 - sideOff),
+                (-2.4 - dorsalOff),
+                (0.02 - tSpine) * 20,
+                (tSpine - 0.34) * 20,
+              );
+
+              gingerSdf = Math.min(gShoulder, gSaddleHalo, gRightHip);
+              espressoSdf = Math.min(eSaddle, eRightHip);
+            }
+          } else if (part >= PART_LEG_START && part <= PART_LEG_START + 3) {
+            const li = part - PART_LEG_START;
+            const info = legDirs[li];
+            const dSock =
+              (wx - info.lg.paw.x) * info.shinDir.x +
+              (wy - info.lg.paw.y) * info.shinDir.y +
+              (wz - info.lg.paw.z) * info.shinDir.z;
+            if (li === 0) {
+              // Viewer's right front white leg: tiny warm ginger + espresso ankle spot above white paw
+              const scx = info.ankleSpot.x + info.outerDir.x * 3.1;
+              const scy = info.ankleSpot.y + info.outerDir.y * 3.1;
+              const scz = info.ankleSpot.z + info.outerDir.z * 3.1;
+              const dSpot = Math.hypot(wx - scx, wy - scy, wz - scz);
+              gingerSdf = (dSpot - 3.3) * 1.6;
+              espressoSdf = (dSpot - 2.1) * 1.6;
+            } else if (li === 3) {
+              // Viewer's left hind leg: upper thigh matches espresso + ginger saddle, lower ankle/paw stays cream-white
+              gingerSdf = dSock + 5.0;
+              espressoSdf = dSock + 6.2;
+            } else if (li === 2) {
+              // Viewer's right hind leg: cream-white sock/lower leg with high outer hip color
+              gingerSdf = dSock + 7.2;
+              espressoSdf = dSock + 8.4;
+            }
+          } else if (part === PART_TAIL) {
+            let bestT = 0;
+            let bestDist2 = 1e9;
+            for (let k = 0; k < rig.tail.length; k++) {
+              const tp = rig.tail[k];
+              const d2 = (wx - tp.x) * (wx - tp.x) + (wy - tp.y) * (wy - tp.y) + (wz - tp.z) * (wz - tp.z);
+              if (d2 < bestDist2) {
+                bestDist2 = d2;
+                bestT = k / Math.max(1, rig.tail.length - 1);
+              }
+            }
+            gingerSdf = -4.5;
+            espressoSdf = Math.max((0.20 - bestT) * 18, (bestT - 0.80) * 18) - 0.4;
+          }
+
+          gridA[c] = clamp(gingerSdf, -6, 6);
+          gridB[c] = clamp(espressoSdf, -6, 6);
+        }
+      }
+    }
+
+    if (coatId === 'tuxedo') {
+      this.boxSmoothGrid(gridA, 1);
+      ctx.fillStyle = '#f8f9fa';
+      this.traceSmoothLoops(ctx, this.extractContours(gridA, 0, 5));
+      ctx.fill();
+    } else if (coatId === 'calico') {
+      this.boxSmoothGrid(gridA, 1);
+      this.boxSmoothGrid(gridB, 1);
+      ctx.fillStyle = '#d58b42';
+      this.traceSmoothLoops(ctx, this.extractContours(gridA, 0, 5));
+      ctx.fill();
+      ctx.fillStyle = '#31241c';
+      this.traceSmoothLoops(ctx, this.extractContours(gridB, 0, 5));
+      ctx.fill();
+    }
+  }
+
+  private renderInteriorRims(
+    ctx: CanvasRenderingContext2D,
+    rig: ResolvedCatRigData,
+    palette: CatPalette,
+    drawScale: number,
+    coatId: CursorPetCoat,
+  ) {
     const minRimW = Math.max(0.85, 1 / Math.max(0.25, drawScale));
+    const lightRibbons: number[][] = [];
+    let hasDarkRim = false;
     ctx.fillStyle = palette.rim;
     ctx.beginPath();
     for (const rg of this.ranges) {
@@ -1555,23 +1976,56 @@ export class CatSdfWorkspace {
             m++;
           }
           if (arcLen > 9 && peak > 0.45) {
-            for (let u = k; u < m; u++) {
-              const p = (zeroStart + u) % n;
-              if (u === k) ctx.moveTo(poly[p * 2], poly[p * 2 + 1]);
-              else ctx.lineTo(poly[p * 2], poly[p * 2 + 1]);
+            const midP = (zeroStart + ((k + m) >> 1)) % n;
+            const useLight =
+              palette.rimLight !== null &&
+              this.isLightSurfaceAt(poly[midP * 2], poly[midP * 2 + 1], coatId);
+            if (useLight) {
+              const ribbon: number[] = [];
+              for (let u = k; u < m; u++) {
+                const p = (zeroStart + u) % n;
+                ribbon.push(poly[p * 2], poly[p * 2 + 1]);
+              }
+              for (let u = m - 1; u >= k; u--) {
+                const p = (zeroStart + u) % n;
+                const t = weights[p] * minRimW;
+                ribbon.push(poly[p * 2] - nx[p] * t, poly[p * 2 + 1] - ny[p] * t);
+              }
+              lightRibbons.push(ribbon);
+            } else {
+              hasDarkRim = true;
+              for (let u = k; u < m; u++) {
+                const p = (zeroStart + u) % n;
+                if (u === k) ctx.moveTo(poly[p * 2], poly[p * 2 + 1]);
+                else ctx.lineTo(poly[p * 2], poly[p * 2 + 1]);
+              }
+              for (let u = m - 1; u >= k; u--) {
+                const p = (zeroStart + u) % n;
+                const t = weights[p] * minRimW;
+                ctx.lineTo(poly[p * 2] - nx[p] * t, poly[p * 2 + 1] - ny[p] * t);
+              }
+              ctx.closePath();
             }
-            for (let u = m - 1; u >= k; u--) {
-              const p = (zeroStart + u) % n;
-              const t = weights[p] * minRimW;
-              ctx.lineTo(poly[p * 2] - nx[p] * t, poly[p * 2 + 1] - ny[p] * t);
-            }
-            ctx.closePath();
           }
           k = m;
         }
       }
     }
-    ctx.fill();
+    if (hasDarkRim) {
+      ctx.fill();
+    }
+    if (lightRibbons.length > 0 && palette.rimLight) {
+      ctx.fillStyle = palette.rimLight;
+      ctx.beginPath();
+      for (const ribbon of lightRibbons) {
+        ctx.moveTo(ribbon[0], ribbon[1]);
+        for (let r = 2; r < ribbon.length; r += 2) {
+          ctx.lineTo(ribbon[r], ribbon[r + 1]);
+        }
+        ctx.closePath();
+      }
+      ctx.fill();
+    }
   }
 
   private renderTabbyStripes(ctx: CanvasRenderingContext2D, rig: ResolvedCatRigData, palette: CatPalette) {
@@ -1887,13 +2341,44 @@ export class CatSdfWorkspace {
           ctx.fill();
         }
       }
-      strokeDecal(pts, true, RIG_EYE_W * mix(1, 1.12, happy));
+      if (palette.pupil && palette.nose && blinkMix <= 0.45) {
+        ctx.strokeStyle = palette.pupil;
+        strokeDecal(pts, true, RIG_EYE_W * 1.55);
+      }
+      ctx.strokeStyle = palette.eye;
+      strokeDecal(pts, true, RIG_EYE_W * (palette.nose ? 1.2 : 1) * mix(1, 1.12, happy));
       // Add crisp subtle arc call to guarantee circular pupil highlight on coat accents
       if (blinkMix <= 0.45 && center.ok) {
         ctx.fillStyle = palette.pupil ? 'rgba(255,255,255,0.88)' : palette.eye;
         ctx.beginPath();
         ctx.arc(center.x - 1.1, center.y - 1.2, palette.pupil ? 1.15 : 0.75, 0, TAU);
         if (palette.pupil) ctx.fill();
+      }
+    }
+
+    // Pink nose leather (Tuxedo & Calico) centered below eyes on upper whisker pads
+    if (palette.nose) {
+      const nDecal = makeSurfaceDecal(0, -0.15);
+      const nCenter = nDecal(0, 0);
+      if (nCenter.facing > 0.08 && nCenter.ok) {
+        const noseShape: ReadonlyArray<readonly [number, number]> = [
+          [0, 1.25],
+          [2.35, 1.05],
+          [2.65, 0.20],
+          [1.35, -0.95],
+          [0, -1.55],
+          [-1.35, -0.95],
+          [-2.65, 0.20],
+          [-2.35, 1.05],
+        ];
+        const okNose = noseShape.map(([u, v]) => nDecal(u, v)).filter((p) => p.ok);
+        if (okNose.length >= 4) {
+          ctx.fillStyle = palette.nose;
+          ctx.beginPath();
+          okNose.forEach((p, idx) => (idx ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+          ctx.closePath();
+          ctx.fill();
+        }
       }
     }
 
@@ -2010,8 +2495,50 @@ export class CatSdfWorkspace {
     this.traceSmoothLoops(ctx, furContours);
     ctx.fill();
 
-    // 6. Clipped Tabby Markings (Orange / Accent coats)
-    if (palette.stripe) {
+    // 6. Clipped Coat Markings (Tuxedo / Calico / Orange / Accent)
+    if (coatId === 'tuxedo' || coatId === 'calico') {
+      ctx.save();
+      if (typeof ctx.clip === 'function') {
+        ctx.clip();
+      }
+      this.renderCoatMarkings(ctx, rig, coatId);
+      if (palette.earInner) {
+        const fwdNorm = norm3(rig.headAxes.z, v3(0, 0, 1));
+        if (fwdNorm.y * CAT_SIN_EL + fwdNorm.z * CAT_COS_EL > 0.16) {
+          for (const [partBit, earSide, earPose] of [
+            [PART_EAR_L, 1, pose.earL],
+            [PART_EAR_R, -1, pose.earR],
+          ] as const) {
+            const slBot = computeEarSlice(earSide, earPose, 19);
+            const slMid = computeEarSlice(earSide, earPose, 11);
+            const slTop = computeEarSlice(earSide, earPose, 5);
+            const innerInX = slBot.hw * 0.48 * -earSide;
+            const p0 = rig.headPoint(slBot.x + innerInX * 0.35, slBot.y + 1.5, slBot.z + slBot.th * 0.45);
+            const p1 = rig.headPoint(slBot.x - innerInX * 0.45, slBot.y + 1.2, slBot.z + slBot.th * 0.42);
+            const p2 = rig.headPoint(slMid.x - slMid.hw * 0.32 * earSide, slMid.y, slMid.z + slMid.th * 0.46);
+            const p3 = rig.headPoint(slTop.x, slTop.y, slTop.z + slTop.th * 0.36);
+            const p4 = rig.headPoint(slMid.x + slMid.hw * 0.22 * earSide, slMid.y, slMid.z + slMid.th * 0.46);
+            const midScr = projectIsoPoint(lerp3(p0, p3, 0.45));
+            const earMask = (1 << PART_SKULL) | (1 << PART_EAR_L) | (1 << PART_EAR_R);
+            if (this.depthAt(midScr.x, midScr.y, earMask | (1 << partBit)) <= midScr.depth + 1.5) {
+              const q0 = projectIsoPoint(p0);
+              const q1 = projectIsoPoint(p1);
+              const q2 = projectIsoPoint(p2);
+              const q3 = projectIsoPoint(p3);
+              const q4 = projectIsoPoint(p4);
+              ctx.fillStyle = palette.earInner;
+              ctx.beginPath();
+              ctx.moveTo(q0.x, q0.y);
+              ctx.quadraticCurveTo(q1.x, q1.y, q2.x, q2.y);
+              ctx.quadraticCurveTo(q3.x, q3.y, q4.x, q4.y);
+              ctx.closePath();
+              ctx.fill();
+            }
+          }
+        }
+      }
+      ctx.restore();
+    } else if (palette.stripe) {
       ctx.save();
       if (typeof ctx.clip === 'function') {
         ctx.clip();
@@ -2020,9 +2547,9 @@ export class CatSdfWorkspace {
       ctx.restore();
     }
 
-    // 7. 3D Projected Ringed Eyes + Mouth + Subtle Depth Overlap Rim
+    // 7. 3D Projected Ringed Eyes + Nose + Mouth + Subtle Depth Overlap Rim
     this.renderFace(ctx, rig, pose, palette, rigScale);
-    this.renderInteriorRims(ctx, rig, palette, rigScale);
+    this.renderInteriorRims(ctx, rig, palette, rigScale, coatId);
 
     // 8. World/Screen Interaction & Motion FX anchored in Rig Space
     const waistScr = projectIsoPoint(rig.mid);

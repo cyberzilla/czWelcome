@@ -1,5 +1,11 @@
 import { isValidHexColor } from '../../core/storage';
-import type { CursorEffectStyle, CursorPetCoat, CursorSettings, CursorSvgPreset } from '../../core/types';
+import {
+  VALID_CURSOR_PET_COATS,
+  type CursorEffectStyle,
+  type CursorPetCoat,
+  type CursorSettings,
+  type CursorSvgPreset,
+} from '../../core/types';
 
 export const CURSOR_STYLE_OPTIONS: readonly CursorEffectStyle[] = [
   'default',
@@ -26,11 +32,7 @@ export const CURSOR_STYLE_OPTIONS: readonly CursorEffectStyle[] = [
   'cat-companion',
 ] as const;
 
-export const CURSOR_PET_COATS: readonly CursorPetCoat[] = [
-  'black',
-  'orange',
-  'accent',
-] as const;
+export const CURSOR_PET_COATS: readonly CursorPetCoat[] = VALID_CURSOR_PET_COATS;
 
 export const CURSOR_STYLES_HIDING_OS_CURSOR = new Set<CursorEffectStyle>([
   'dot-chain',

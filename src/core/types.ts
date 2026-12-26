@@ -82,7 +82,16 @@ export type CursorEffectStyle =
 
 export type CursorSvgPreset = 'aurora-arrow' | 'neo-reticle' | 'spark-cross' | 'ink-nib';
 
-export type CursorPetCoat = 'black' | 'orange' | 'accent';
+export const VALID_CURSOR_PET_COATS = ['black', 'tuxedo', 'calico', 'orange', 'accent'] as const;
+
+export type CursorPetCoat = (typeof VALID_CURSOR_PET_COATS)[number];
+
+export function isValidCursorPetCoat(value: unknown): value is CursorPetCoat {
+  return (
+    typeof value === 'string' &&
+    (VALID_CURSOR_PET_COATS as readonly string[]).includes(value)
+  );
+}
 
 export interface CursorSettings {
   style: CursorEffectStyle;
