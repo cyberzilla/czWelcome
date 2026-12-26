@@ -1054,15 +1054,29 @@ describe('Cursor Effects Engine, Settings Controls, SVG Pointers, and Website To
     idleCat.onMove(480, 320, 100, 1);
     idleCat.render(makeRc({ now: 116, pointerX: 480, pointerY: 320 }), 'black');
     const seenIdleActions = new Set<string>();
+    let sawPreSleepTurn = false;
+    let sawLieDownKnead = false;
     let idleClock = 116;
-    for (let step = 0; step < 120; step++) {
+    for (let step = 0; step < 150; step++) {
       idleClock += 220;
       idleCat.render(makeRc({ now: idleClock, dtMs: 220, dt: 13, pointerX: 480, pointerY: 320 }), 'black');
-      const curAction = (idleCat as unknown as { idleAction: string }).idleAction;
-      if (curAction !== 'none') {
-        seenIdleActions.add(curAction);
+      const idleInternals = idleCat as unknown as {
+        idleAction: string;
+        faceTurnTarget: number | null;
+        lieDownActive: boolean;
+      };
+      if (idleInternals.faceTurnTarget !== null) {
+        sawPreSleepTurn = true;
+      }
+      if (idleInternals.lieDownActive) {
+        sawLieDownKnead = true;
+      }
+      if (idleInternals.idleAction !== 'none') {
+        seenIdleActions.add(idleInternals.idleAction);
       }
     }
+    expect(sawPreSleepTurn).toBe(true);
+    expect(sawLieDownKnead).toBe(true);
     expect(seenIdleActions.size).toBeGreaterThanOrEqual(2);
 
     // Explicitly verify 'meow' emits MEOW! bubble strictly above head/ears with clearance and 'chase-tail' rotates body yaw cleanly
