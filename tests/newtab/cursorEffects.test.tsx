@@ -1027,12 +1027,17 @@ describe('Cursor Effects Engine, Settings Controls, SVG Pointers, and Website To
     }
     expect(seenIdleActions.size).toBeGreaterThanOrEqual(2);
 
-    // Explicitly verify 'meow' emits MEOW! bubble and 'chase-tail' rotates body yaw cleanly
+    // Explicitly verify 'meow' emits MEOW! bubble strictly above head/ears with clearance and 'chase-tail' rotates body yaw cleanly
     fillTextSpy.mockClear();
+    const moveToRef = ctxStub.moveTo as ReturnType<typeof vi.fn>;
+    moveToRef.mockClear();
     const triggerFn = (idleCat as unknown as { triggerIdleAction: (now: number, action: string) => void }).triggerIdleAction.bind(idleCat);
     triggerFn(idleClock + 20, 'meow');
     idleCat.render(makeRc({ now: idleClock + 350, dtMs: 16, dt: 1, pointerX: 480, pointerY: 320 }), 'black');
-    expect(fillTextSpy.mock.calls.some(([txt]) => txt === 'MEOW!')).toBe(true);
+    const meowCall = fillTextSpy.mock.calls.find(([txt]) => txt === 'MEOW!');
+    expect(meowCall).toBeDefined();
+    // Bubble y inside rig transform is cleanly high above head center (-50) & ear tips (-85)
+    expect(Number(meowCall?.[2])).toBeLessThan(-100);
 
     const yawBeforeSpin = (idleCat as unknown as { yaw: number }).yaw;
     triggerFn(idleClock + 500, 'chase-tail');

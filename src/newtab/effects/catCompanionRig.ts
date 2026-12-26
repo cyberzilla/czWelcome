@@ -2114,38 +2114,64 @@ export class CatSdfWorkspace {
       ctx.restore();
     }
 
-    // Playful "MEOW!" Comic Thought Bubble
+    // Playful "MEOW!" Comic Thought Bubble cleanly above ears with generous text padding
     if (extras.meowMix > 0.12) {
       const headScr = projectIsoPoint(rig.head);
-      const pop = 0.72 + 0.28 * extras.meowMix;
-      const bx = headScr.x - 12;
-      const by = headScr.y - (42 + extras.meowMix * 5);
+      const earLT = projectIsoPoint(rig.earL.tip);
+      const earRT = projectIsoPoint(rig.earR.tip);
+      const topClearY = Math.min(headScr.y - 26, earLT.y, earRT.y) - 6;
+      const pop = 0.78 + 0.22 * extras.meowMix;
+      const fontSize = Math.round(16 * pop);
       ctx.save();
       ctx.globalAlpha = clamp(extras.meowMix * 1.15, 0, 1) * Math.max(0.85, rc.alphaFactor);
-      ctx.fillStyle = '#f6f6f3';
+      ctx.font = `800 ${fontSize}px ui-sans-serif, system-ui, sans-serif`;
+      const measuredW = typeof ctx.measureText === 'function' ? ctx.measureText('MEOW!').width : 0;
+      const pillRx = Math.max(46 * pop, (measuredW > 0 ? measuredW * 0.5 : 32 * pop) + 14 * pop);
+      const pillRy = 14.5 * pop;
+
+      const viewMinX = (8 - x) / rigScale + pillRx;
+      const viewMaxX = (rc.width - 8 - x) / rigScale - pillRx;
+      const viewMinY = (8 - y) / rigScale + pillRy;
+      const bx = clamp(headScr.x - 10, viewMinX, Math.max(viewMinX, viewMaxX));
+      const by = Math.max(viewMinY, topClearY - 24 * pop - extras.meowMix * 4);
+      const dot1Y = by + pillRy + 4.5 * pop;
+      const dot2Y = dot1Y + 7.5 * pop;
+      const dotX = mix(headScr.x, bx, 0.55);
+
+      ctx.fillStyle = '#ffffff';
       ctx.strokeStyle = '#18181b';
-      ctx.lineWidth = 2.4;
+      ctx.lineWidth = 2.2;
 
       ctx.beginPath();
-      ctx.arc(headScr.x - 3, headScr.y - 22, 2.8 * pop, 0, TAU);
+      ctx.ellipse(lerp3(v3(headScr.x, 0, 0), v3(dotX, 0, 0), 0.35).x, dot2Y, 2.5 * pop, 2.1 * pop, 0, 0, TAU);
       ctx.fill();
       ctx.stroke();
 
       ctx.beginPath();
-      ctx.arc(headScr.x - 7, headScr.y - 30, 4.0 * pop, 0, TAU);
+      ctx.ellipse(dotX, dot1Y, 3.8 * pop, 3.0 * pop, 0, 0, TAU);
       ctx.fill();
       ctx.stroke();
 
+      // Superellipse cloud pill (taller corners than pure ellipse so 'M' and '!' never kiss the border)
       ctx.beginPath();
-      ctx.ellipse(bx, by, 35 * pop, 15.5 * pop, 0, 0, TAU);
+      const segs = 40;
+      for (let i = 0; i < segs; i++) {
+        const a = (i / segs) * TAU;
+        const ca = Math.cos(a);
+        const sa = Math.sin(a);
+        const px = bx + Math.sign(ca) * Math.pow(Math.abs(ca), 0.78) * pillRx;
+        const py = by + Math.sign(sa) * Math.pow(Math.abs(sa), 0.84) * pillRy;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
       ctx.fill();
       ctx.stroke();
 
-      ctx.font = `800 ${Math.round(18 * pop)}px ui-sans-serif, system-ui, sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillStyle = '#18181b';
-      ctx.fillText('MEOW!', bx, by + 0.8);
+      ctx.fillText('MEOW!', bx, by + 0.6);
       ctx.restore();
     }
 
