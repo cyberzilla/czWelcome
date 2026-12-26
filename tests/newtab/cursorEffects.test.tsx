@@ -1074,19 +1074,22 @@ describe('Cursor Effects Engine, Settings Controls, SVG Pointers, and Website To
     }
     expect(steppedDuringTurn.size).toBeGreaterThanOrEqual(2);
 
-    // Random spontaneous idle behaviors when stationary: chase-tail, meow, shake, stretch
+    // Exact stationary sequence: random -> turn -> sit/lieDown -> sleep (final until mouse moves again)
+    // Plus smooth chase deceleration (run -> walk without slow-motion dip) on wake
     const idleCat = new CatCompanionEngine();
     idleCat.onMove(480, 320, 100, 1);
     idleCat.render(makeRc({ now: 116, pointerX: 480, pointerY: 320 }), 'black');
     const seenIdleActions = new Set<string>();
+    const seenStages: string[] = [];
     let sawPreSleepTurn = false;
     let sawLieDownKnead = false;
     let idleClock = 116;
-    for (let step = 0; step < 150; step++) {
-      idleClock += 220;
-      idleCat.render(makeRc({ now: idleClock, dtMs: 220, dt: 13, pointerX: 480, pointerY: 320 }), 'black');
+    for (let step = 0; step < 36; step++) {
+      idleClock += 180;
+      idleCat.render(makeRc({ now: idleClock, dtMs: 180, dt: 180 / 16.667, pointerX: 480, pointerY: 320 }), 'black');
       const idleInternals = idleCat as unknown as {
         idleAction: string;
+        idleSeqStage: string;
         faceTurnTarget: number | null;
         lieDownActive: boolean;
       };
@@ -1099,9 +1102,62 @@ describe('Cursor Effects Engine, Settings Controls, SVG Pointers, and Website To
       if (idleInternals.idleAction !== 'none') {
         seenIdleActions.add(idleInternals.idleAction);
       }
+      if (seenStages[seenStages.length - 1] !== idleInternals.idleSeqStage) {
+        seenStages.push(idleInternals.idleSeqStage);
+      }
     }
+    expect(seenIdleActions.size).toBe(1);
     expect(sawPreSleepTurn).toBe(true);
     expect(sawLieDownKnead).toBe(true);
+    const randomIdx = seenStages.indexOf('random');
+    const turnIdx = seenStages.indexOf('turning');
+    const lyingIdx = seenStages.indexOf('lying');
+    const sleepIdx = seenStages.indexOf('sleeping');
+    expect(randomIdx).toBeGreaterThanOrEqual(0);
+    expect(turnIdx).toBeGreaterThan(randomIdx);
+    expect(lyingIdx).toBeGreaterThan(turnIdx);
+    expect(sleepIdx).toBeGreaterThan(lyingIdx);
+    // Remains asleep when stationary and does not trigger another random idle while asleep
+    expect(seenStages[seenStages.length - 1]).toBe('sleeping');
+
+    // Moving the mouse wakes the sleeping cat cleanly and runs -> walks without slow-motion dip
+    idleClock += 32;
+    idleCat.onMove(840, 260, idleClock, 1);
+    idleCat.render(makeRc({ now: idleClock, dtMs: 32, dt: 32 / 16.667, pointerX: 840, pointerY: 260 }), 'black');
+    const afterWake = idleCat as unknown as { idleSeqStage: string; wakeHopUntil: number };
+    expect(afterWake.idleSeqStage).toBe('settled');
+    expect(afterWake.wakeHopUntil).toBeGreaterThanOrEqual(idleClock);
+
+    const chaseGaits: string[] = [];
+    const chaseSpeedsWhenFar: number[] = [];
+    for (let step = 0; step < 90; step++) {
+      idleClock += 32;
+      idleCat.render(makeRc({ now: idleClock, dtMs: 32, dt: 32 / 16.667, pointerX: 840, pointerY: 260 }), 'black');
+      const chasing = idleCat as unknown as {
+        gaitMode: string;
+        vx: number;
+        vy: number;
+        cx: number;
+        cy: number;
+      };
+      chaseGaits.push(chasing.gaitMode);
+      const remDist = Math.hypot(840 - chasing.cx, 260 - chasing.cy);
+      if (remDist > 42 && step >= 2) {
+        chaseSpeedsWhenFar.push(Math.hypot(chasing.vx, chasing.vy));
+      }
+    }
+    expect(chaseGaits).toContain('run');
+    expect(chaseGaits).toContain('walk');
+    expect(Math.min(...chaseSpeedsWhenFar)).toBeGreaterThan(52);
+
+    for (let step = 0; step < 36; step++) {
+      idleClock += 180;
+      idleCat.render(makeRc({ now: idleClock, dtMs: 180, dt: 180 / 16.667, pointerX: 840, pointerY: 260 }), 'black');
+      const idleInternals = idleCat as unknown as { idleAction: string };
+      if (idleInternals.idleAction !== 'none') {
+        seenIdleActions.add(idleInternals.idleAction);
+      }
+    }
     expect(seenIdleActions.size).toBeGreaterThanOrEqual(2);
 
     // Explicitly verify 'meow' emits MEOW! bubble strictly above head/ears with clearance and 'chase-tail' rotates body yaw cleanly
@@ -1110,8 +1166,11 @@ describe('Cursor Effects Engine, Settings Controls, SVG Pointers, and Website To
     moveToRef.mockClear();
     const triggerFn = (idleCat as unknown as { triggerIdleAction: (now: number, action: string) => void }).triggerIdleAction.bind(idleCat);
     triggerFn(idleClock + 20, 'meow');
-    idleCat.render(makeRc({ now: idleClock + 350, dtMs: 16, dt: 1, pointerX: 480, pointerY: 320 }), 'black');
-    const meowCall = fillTextSpy.mock.calls.find(([txt]) => txt === 'MEOW!');
+    for (let m = 1; m <= 12; m++) {
+      idleCat.render(makeRc({ now: idleClock + 20 + m * 24, dtMs: 24, dt: 24 / 16.667, pointerX: 840, pointerY: 260 }), 'black');
+    }
+    const meowCalls = fillTextSpy.mock.calls.filter(([txt]) => txt === 'MEOW!');
+    const meowCall = meowCalls[meowCalls.length - 1];
     expect(meowCall).toBeDefined();
     // Bubble y inside rig transform is cleanly high above head center (-50) & ear tips (-85)
     expect(Number(meowCall?.[2])).toBeLessThan(-100);
@@ -1121,7 +1180,7 @@ describe('Cursor Effects Engine, Settings Controls, SVG Pointers, and Website To
     let spinDelta = 0;
     let prevSpinYaw = yawBeforeSpin;
     for (let s = 1; s <= 12; s++) {
-      idleCat.render(makeRc({ now: idleClock + 500 + s * 40, dtMs: 40, dt: 2.4, pointerX: 480, pointerY: 320 }), 'black');
+      idleCat.render(makeRc({ now: idleClock + 500 + s * 40, dtMs: 40, dt: 2.4, pointerX: 840, pointerY: 260 }), 'black');
       const curYaw = (idleCat as unknown as { yaw: number }).yaw;
       spinDelta += Math.abs(Math.atan2(Math.sin(curYaw - prevSpinYaw), Math.cos(curYaw - prevSpinYaw)));
       prevSpinYaw = curYaw;
@@ -1129,11 +1188,11 @@ describe('Cursor Effects Engine, Settings Controls, SVG Pointers, and Website To
     expect(spinDelta).toBeGreaterThan(0.8);
 
     triggerFn(idleClock + 1500, 'shake');
-    idleCat.render(makeRc({ now: idleClock + 1850, dtMs: 16, dt: 1, pointerX: 480, pointerY: 320 }), 'black');
+    idleCat.render(makeRc({ now: idleClock + 1850, dtMs: 16, dt: 1, pointerX: 840, pointerY: 260 }), 'black');
     expect((idleCat as unknown as { happyBlend: number }).happyBlend).toBeGreaterThan(0.2);
 
     triggerFn(idleClock + 2200, 'stretch');
-    idleCat.render(makeRc({ now: idleClock + 2600, dtMs: 16, dt: 1, pointerX: 480, pointerY: 320 }), 'black');
+    idleCat.render(makeRc({ now: idleClock + 2600, dtMs: 16, dt: 1, pointerX: 840, pointerY: 260 }), 'black');
     expect((idleCat as unknown as { dragBlend: number }).dragBlend).toBeGreaterThan(0.2);
   }, 15000);
 

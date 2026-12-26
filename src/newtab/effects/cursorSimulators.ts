@@ -2388,7 +2388,7 @@ function samplePawSlamPose(kind: CatClickKind, q: number, facingYaw: number): Ca
 }
 
 const LIE_DOWN_SIT_AT = 0.36;
-const LIE_DOWN_DURATION_SEC = 2.1;
+const LIE_DOWN_DURATION_SEC = 1.85;
 const CAT_REACH_RIG = PAW_SLAM_Z + 1.8;
 const CAT_PERSP_WEIGHT = Math.pow(CAT_SIN_EL, 0.62);
 const CAT_LEG_KEYS: readonly CatLegKey[] = ['legFL', 'legFR', 'legBL', 'legBR'];
@@ -2660,7 +2660,6 @@ export class CatCompanionEngine {
   private dizzyBlend = 0;
   private dragBlend = 0;
   private happyBlend = 0;
-  private lastActivityAt = 0;
   private wakeHopUntil = 0;
   private swatActive = false;
   private swatPhase = 0;
@@ -2698,15 +2697,15 @@ export class CatCompanionEngine {
   private lastIdleAction: CatIdleAction = 'none';
   private idleActionStart = 0;
   private idleActionUntil = 0;
-  private nextIdleActionAt = 0;
   private idleActionDir: 1 | -1 = 1;
+  private idleSeqStage: 'settled' | 'random' | 'turning' | 'sitting' | 'lying' | 'sleeping' = 'settled';
   private quietSince = 0;
-  private restMode: 'none' | 'sit' | 'lieDown' | 'sleep' = 'none';
+  private idleSitAt = 0;
+  private restAnchorX = -999;
+  private restAnchorY = -999;
   private faceTurnTarget: number | null = null;
-  private faceTurnChecked = false;
   private lieDownActive = false;
   private lieDownPhase = LIE_DOWN_SIT_AT;
-  private lieDownDone = false;
   private nextBlinkAt = 0;
   private blinkUntil = 0;
   private lastSleepZAt = 0;
@@ -2770,7 +2769,6 @@ export class CatCompanionEngine {
     this.dizzyBlend = 0;
     this.dragBlend = 0;
     this.happyBlend = 0;
-    this.lastActivityAt = 0;
     this.wakeHopUntil = 0;
     this.swatActive = false;
     this.swatPhase = 0;
@@ -2803,15 +2801,15 @@ export class CatCompanionEngine {
     this.lastIdleAction = 'none';
     this.idleActionStart = 0;
     this.idleActionUntil = 0;
-    this.nextIdleActionAt = 0;
     this.idleActionDir = 1;
+    this.idleSeqStage = 'settled';
     this.quietSince = 0;
-    this.restMode = 'none';
+    this.idleSitAt = 0;
+    this.restAnchorX = -999;
+    this.restAnchorY = -999;
     this.faceTurnTarget = null;
-    this.faceTurnChecked = false;
     this.lieDownActive = false;
     this.lieDownPhase = LIE_DOWN_SIT_AT;
-    this.lieDownDone = false;
     this.nextBlinkAt = 0;
     this.blinkUntil = 0;
     this.lastSleepZAt = 0;
@@ -2836,23 +2834,29 @@ export class CatCompanionEngine {
     this.floatFx.push({ kind, x, y, vx, vy, life: 0, maxLife, size });
   }
 
-  private clearIdleAction(now: number, delayMs = 5600 + Math.random() * 1600) {
+  private clearIdleAction() {
     this.idleAction = 'none';
     this.idleActionUntil = 0;
-    this.nextIdleActionAt = now + delayMs;
   }
 
   private interruptRest(now: number, resetQuiet = true) {
-    const wasResting = this.sitBlend > 0.25 || this.sleepBlend > 0.25 || this.lieDownActive || this.restMode !== 'none';
+    const wasResting =
+      this.idleSeqStage === 'sleeping' ||
+      this.idleSeqStage === 'lying' ||
+      this.idleSeqStage === 'sitting' ||
+      this.sitBlend > 0.25 ||
+      this.sleepBlend > 0.25 ||
+      this.lieDownActive;
+    const prevStage = this.idleSeqStage;
     this.faceTurnTarget = null;
-    this.faceTurnChecked = false;
     this.lieDownActive = false;
     this.lieDownPhase = LIE_DOWN_SIT_AT;
-    this.lieDownDone = false;
-    if (this.restMode !== 'none' || wasResting) {
-      this.restMode = 'none';
+    if (prevStage !== 'settled' || wasResting) {
+      this.idleSeqStage = 'settled';
       this.sitBlend = 0;
       this.sleepBlend = 0;
+      this.restAnchorX = -999;
+      this.restAnchorY = -999;
       this.triggerPoseTransition(0.17);
     }
     if (resetQuiet) {
@@ -2874,38 +2878,44 @@ export class CatCompanionEngine {
       const pool = candidates.filter((c) => c !== this.lastIdleAction);
       chosen = pool[Math.floor(Math.random() * pool.length)] ?? 'meow';
     }
-    if (this.sleepBlend > 0.35 && now >= this.wakeHopUntil) {
-      this.wakeHopUntil = now + 240;
+    if ((this.sleepBlend > 0.35 || this.lieDownActive || this.idleSeqStage === 'sleeping') && now >= this.wakeHopUntil) {
+      this.wakeHopUntil = now + 260;
       this.sleepBlend = 0;
     }
     this.interruptRest(now, true);
+    this.idleSeqStage = 'random';
     this.idleAction = chosen;
     this.lastIdleAction = chosen;
     this.idleActionStart = now;
     const duration = chosen === 'chase-tail'
-      ? 1850
+      ? 1300
       : chosen === 'stretch'
-        ? 1550
-        : 1450;
+        ? 1150
+        : 1050;
     this.idleActionUntil = now + duration;
     this.idleActionDir = Math.random() >= 0.5 ? 1 : -1;
+    this.triggerPoseTransition(0.16);
   }
 
   onMove(x: number, y: number, now: number, scale: number) {
-    const prevWasSleeping = this.sleepBlend > 0.35 || this.lieDownActive;
-    this.lastActivityAt = now;
-    if (prevWasSleeping && now >= this.wakeHopUntil) {
-      this.wakeHopUntil = now + 260;
-      this.sleepBlend = 0;
-    }
+    const prevWasSleeping =
+      this.sleepBlend > 0.35 ||
+      this.lieDownActive ||
+      this.idleSeqStage === 'sleeping' ||
+      this.idleSeqStage === 'lying';
 
     if (this.lastMoveX !== null && this.lastMoveY !== null) {
       const dx = x - this.lastMoveX;
       const dy = y - this.lastMoveY;
       const dist = Math.hypot(dx, dy);
+      const wakeAnchorDist = this.restAnchorX > -500 ? Math.hypot(x - this.restAnchorX, y - this.restAnchorY) : dist;
       const elapsed = Math.max(1, now - this.lastMoveAt);
-      if (dist > 4) {
-        this.clearIdleAction(now);
+      const movedEnough = dist > 4 * scale || (prevWasSleeping && wakeAnchorDist > 5 * scale);
+      if (movedEnough) {
+        if (prevWasSleeping && now >= this.wakeHopUntil) {
+          this.wakeHopUntil = now + 260;
+        }
+        this.clearIdleAction();
         this.interruptRest(now, true);
       }
       if (elapsed < 350) {
@@ -2964,8 +2974,7 @@ export class CatCompanionEngine {
   }
 
   onClick(x: number, y: number, now: number, _scale: number, kind: CatClickKind = 'left') {
-    this.lastActivityAt = now;
-    this.clearIdleAction(now, 5600 + Math.random() * 1600);
+    this.clearIdleAction();
     this.interruptRest(now, true);
     if (this.sleepBlend > 0.35) {
       this.wakeHopUntil = now + 260;
@@ -3009,8 +3018,7 @@ export class CatCompanionEngine {
     if (!Number.isFinite(primaryDelta) || Math.abs(primaryDelta) < 0.5) {
       return;
     }
-    this.lastActivityAt = now;
-    this.clearIdleAction(now, 5600 + Math.random() * 1600);
+    this.clearIdleAction();
     this.interruptRest(now, true);
     if (this.sleepBlend > 0.35 && now >= this.wakeHopUntil) {
       this.wakeHopUntil = now + 260;
@@ -3074,9 +3082,7 @@ export class CatCompanionEngine {
       this.prevYaw = this.yaw;
       this.headYaw = 0;
       this.resetFeet();
-      this.lastActivityAt = rc.now;
       this.quietSince = rc.now;
-      this.nextIdleActionAt = rc.now + 5800 + Math.random() * 1400;
       this.nextBlinkAt = rc.now + 2200;
       this.nextEarTwitchAt = rc.now + 1700;
     } else if (this.cx > -500) {
@@ -3188,7 +3194,6 @@ export class CatCompanionEngine {
     const isDizzy = rc.now < this.dizzyUntil && !isRolling;
     const isSwatting = this.swatActive && !isRolling && !isDizzy;
     const isHappy = rc.now < this.happyUntil && !isRolling;
-    const idleMs = rc.now - this.lastActivityAt;
 
     const directDx = rc.pointerX - this.cx;
     const directDy = rc.pointerY - this.cy;
@@ -3206,22 +3211,29 @@ export class CatCompanionEngine {
     const prevCy = this.cy;
 
     if (!isDizzy && directDist > stopDist) {
-      this.clearIdleAction(rc.now);
+      this.clearIdleAction();
+      if (this.idleSeqStage === 'sleeping' || this.idleSeqStage === 'lying') {
+        if (rc.now >= this.wakeHopUntil) {
+          this.wakeHopUntil = rc.now + 260;
+        }
+      }
       this.interruptRest(rc.now, true);
       const chaseExcess = directDist - stopDist;
-      const walkCap = (48 + 38 * clampNumber(directDist / (115 * rc.scale), 0, 1)) * rc.scale;
-      const runCap = 395 * rc.scale;
-      const speedCap = walkCap + (runCap - walkCap) * sprintIntent;
-      const pull = clampNumber(chaseExcess * (3.6 + 3.4 * sprintIntent), 40 * rc.scale, speedCap);
+      const pointerDrive = clampNumber((this.pointerSpeed - 140 * rc.scale) / Math.max(1, 280 * rc.scale), 0, 1);
+      const distDrive = smoothstep01(72 * rc.scale, 180 * rc.scale, chaseExcess);
+      const sprintDrive = Math.max(pointerDrive, distDrive);
+      const walkApproachSpeed = clampNumber(56 * rc.scale + chaseExcess * 0.42, 56 * rc.scale, 86 * rc.scale);
+      const runSpeed = (180 + 235 * sprintDrive) * rc.scale;
+      const speedCap = walkApproachSpeed + (runSpeed - walkApproachSpeed) * smoothstep01(0.14, 0.58, sprintDrive);
+      const pull = Math.min(speedCap, Math.max(56 * rc.scale, chaseExcess * 5.5));
       const inv = 1 / directDist;
       const desiredVx = directDx * inv * pull;
       const desiredVy = directDy * inv * pull;
-      const steer = 1 - Math.pow(0.68, rc.dt);
+      const steer = 1 - Math.exp(-sec / 0.055);
       this.vx += (desiredVx - this.vx) * steer;
       this.vy += (desiredVy - this.vy) * steer;
-      this.lastActivityAt = rc.now;
     } else {
-      const brake = Math.pow(0.62, rc.dt);
+      const brake = Math.exp(-sec / 0.032);
       this.vx *= brake;
       this.vy *= brake;
     }
@@ -3247,34 +3259,67 @@ export class CatCompanionEngine {
     const rigVx = actualVx / Math.max(0.1, rigScale);
     const rigVz = actualVy / Math.max(0.1, rigScale * CAT_SIN_EL);
 
-    // Autonomous playful idle behaviors only after primary rest sequence finishes (~5.8s+)
-    const canPlayIdle =
+    // Idle State Machine: chase/run/walk -> settled -> random action -> turn -> sit -> lieDown -> sleep (final)
+    const isIdleEligible =
       Math.hypot(rigVx, rigVz * CAT_PERSP_WEIGHT) < 12 &&
       !isDizzy &&
       !isSwatting &&
       !isRolling &&
       !isHappy &&
       !rc.pointerDown;
-    if (canPlayIdle) {
-      if (this.nextIdleActionAt === 0) {
-        this.nextIdleActionAt = rc.now + 5800 + Math.random() * 1400;
+
+    if (!isIdleEligible) {
+      if (this.idleAction !== 'none') {
+        this.clearIdleAction();
+        this.triggerPoseTransition(0.16);
       }
+      if (isDizzy || isSwatting || isRolling || rc.pointerDown) {
+        this.interruptRest(rc.now, true);
+      }
+    } else if (this.idleSeqStage === 'settled') {
+      if (rc.now - this.quietSince >= 550) {
+        this.triggerIdleAction(rc.now);
+      }
+    } else if (this.idleSeqStage === 'random') {
       if (this.idleAction !== 'none' && rc.now >= this.idleActionUntil) {
         this.idleAction = 'none';
         this.idleActionUntil = 0;
-        this.quietSince = rc.now - 900;
-        this.lieDownActive = false;
-        this.lieDownDone = false;
-        this.restMode = 'none';
-        this.nextIdleActionAt = rc.now + 4400 + Math.random() * 2600;
-        this.triggerPoseTransition(0.18);
-      } else if (this.idleAction === 'none' && rc.now >= this.nextIdleActionAt && idleMs >= 5400) {
-        this.triggerIdleAction(rc.now);
-        this.triggerPoseTransition(0.16);
+        const targetFace = pickRestFacingYaw(this.yaw, rc.pointerX, rc.pointerY, rc.scale, rc.width, rc.height);
+        if (Math.abs(wrapAngle(targetFace - this.yaw)) > 0.18) {
+          this.faceTurnTarget = targetFace;
+          this.idleSeqStage = 'turning';
+          this.triggerPoseTransition(0.16);
+        } else {
+          this.idleSeqStage = 'sitting';
+          this.idleSitAt = rc.now;
+          this.triggerPoseTransition(0.26);
+        }
       }
-    } else if (this.idleAction !== 'none' && (isDizzy || isSwatting || isRolling || rc.pointerDown)) {
-      this.clearIdleAction(rc.now, 5600 + Math.random() * 1600);
-      this.triggerPoseTransition(0.16);
+    } else if (this.idleSeqStage === 'turning') {
+      if (this.faceTurnTarget === null) {
+        this.idleSeqStage = 'sitting';
+        this.idleSitAt = rc.now;
+        this.triggerPoseTransition(0.26);
+      }
+    } else if (this.idleSeqStage === 'sitting') {
+      if (rc.now - this.idleSitAt >= 420) {
+        this.idleSeqStage = 'lying';
+        this.lieDownActive = true;
+        this.lieDownPhase = LIE_DOWN_SIT_AT;
+        this.triggerPoseTransition(0.12);
+      }
+    } else if (this.idleSeqStage === 'lying') {
+      this.lieDownPhase += sec / LIE_DOWN_DURATION_SEC;
+      if (this.lieDownPhase >= 1) {
+        this.lieDownPhase = 1;
+        this.lieDownActive = false;
+        this.sitBlend = 0;
+        this.sleepBlend = 1;
+        this.idleSeqStage = 'sleeping';
+        this.restAnchorX = rc.pointerX;
+        this.restAnchorY = rc.pointerY;
+        this.triggerPoseTransition(0.05);
+      }
     }
 
     const activeIdle = this.idleAction;
@@ -3319,13 +3364,20 @@ export class CatCompanionEngine {
         this.rollYawTarget = null;
       }
     } else if (this.faceTurnTarget !== null) {
-      const maxFaceStep = (95 / CAT_REACH_RIG) * sec;
+      const maxFaceStep = (145 / CAT_REACH_RIG) * sec;
       const dYaw = wrapAngle(this.faceTurnTarget - this.desiredYaw);
       this.desiredYaw = wrapAngle(this.desiredYaw + clampNumber(dYaw, -maxFaceStep, maxFaceStep));
-      if (Math.abs(wrapAngle(this.faceTurnTarget - this.yaw)) < 0.03) {
+      if (Math.abs(wrapAngle(this.faceTurnTarget - this.yaw)) < 0.04) {
         this.desiredYaw = this.faceTurnTarget;
         this.yaw = this.faceTurnTarget;
+        this.yawVel = 0;
+        this.effRigSpeed = 0;
         this.faceTurnTarget = null;
+        if (this.idleSeqStage === 'turning') {
+          this.idleSeqStage = 'sitting';
+          this.idleSitAt = rc.now;
+          this.triggerPoseTransition(0.26);
+        }
       }
     } else if (
       this.gaitMode !== 'idle' ||
@@ -3361,31 +3413,34 @@ export class CatCompanionEngine {
     const fwdRigSpd = rigVx * sinYaw + rigVz * cosYaw;
     const latRigSpd = 0.45 * (rigVx * cosYaw - rigVz * sinYaw);
     const bodyRigMag = Math.hypot(rigVx, rigVz);
-    this.effRigSpeed += (Math.hypot(fwdRigSpd, latRigSpd) - this.effRigSpeed) * (1 - Math.exp(-sec / 0.045));
+    const rawGroundRigSpeed = this.idleSeqStage === 'turning' || this.faceTurnTarget !== null
+      ? 0
+      : Math.hypot(fwdRigSpd, latRigSpd);
+    this.effRigSpeed += (rawGroundRigSpeed - this.effRigSpeed) * (1 - Math.exp(-sec / 0.045));
     const speedMetric = this.effRigSpeed * Math.hypot(sinYaw, cosYaw * CAT_PERSP_WEIGHT);
 
-    const inGaitOwner = !isDizzy && !isSwatting && !isRolling && !this.lieDownActive && this.sleepBlend < 0.25 && this.sitBlend < 0.35 && chaseTailMix < 0.05;
+    const inGaitOwner = !isDizzy && !isSwatting && !isRolling && !this.lieDownActive && this.sleepBlend < 0.25 && this.sitBlend < 0.35 && chaseTailMix < 0.05 && this.idleSeqStage !== 'turning' && this.idleSeqStage !== 'sitting' && this.idleSeqStage !== 'sleeping' && this.idleSeqStage !== 'lying';
     if (inGaitOwner) {
       const prevMode = this.gaitMode;
-      this.walkOffHold = speedMetric < 9 ? this.walkOffHold + sec : 0;
+      this.walkOffHold = speedMetric < 22 ? this.walkOffHold + sec : 0;
       if (this.gaitMode === 'run') {
-        if (speedMetric < 130) {
-          this.gaitMode = speedMetric < 20 ? 'idle' : 'walk';
+        if (speedMetric < 175) {
+          this.gaitMode = speedMetric < 22 ? 'idle' : 'walk';
         }
-      } else if (speedMetric > 185 || (sprintIntent > 0.62 && speedMetric > 125)) {
+      } else if (speedMetric > 215 || (sprintIntent > 0.65 && speedMetric > 145)) {
         this.runOnHold += sec;
-        const holdReq = 0.07 * (1 - smoothstep01(190, 290, speedMetric));
+        const holdReq = 0.07 * (1 - smoothstep01(215, 300, speedMetric));
         if (this.runOnHold > holdReq || sprintIntent > 0.72) {
           this.gaitMode = 'run';
         }
       } else if (this.gaitMode === 'walk') {
-        if (this.walkOffHold > 0.05) {
+        if (this.walkOffHold > 0.02) {
           this.gaitMode = 'idle';
         }
-      } else if (speedMetric > 20 && this.faceTurnTarget === null) {
+      } else if (speedMetric > 22 && this.faceTurnTarget === null) {
         this.gaitMode = 'walk';
       }
-      if (speedMetric <= 185 && sprintIntent <= 0.62) {
+      if (speedMetric <= 215 && sprintIntent <= 0.65) {
         this.runOnHold = 0;
       }
       if (this.gaitMode !== prevMode) {
@@ -3405,7 +3460,7 @@ export class CatCompanionEngine {
       this.triggerPoseTransition(0.17);
     }
 
-    const isMoving = this.gaitMode !== 'idle' || speed > 16 * rc.scale;
+    const isMoving = (this.gaitMode !== 'idle' || speed > 16 * rc.scale) && this.idleSeqStage !== 'turning';
     if (isMoving) {
       this.interruptRest(rc.now, true);
     }
@@ -3413,7 +3468,7 @@ export class CatCompanionEngine {
     const targetRunBlend = this.gaitMode === 'run'
       ? 1
       : this.gaitMode === 'walk'
-        ? clampNumber(Math.max(sprintIntent * 0.45, (speedMetric - 95) / 90), 0, 0.85)
+        ? clampNumber(Math.max(sprintIntent * 0.35, (speedMetric - 165) / 75), 0, 0.55)
         : 0;
     const runEase = targetRunBlend > this.runBlend
       ? 1 - Math.pow(0.76, rc.dt)
@@ -3421,7 +3476,7 @@ export class CatCompanionEngine {
     this.runBlend += (targetRunBlend - this.runBlend) * runEase;
     const runBlend = this.runBlend;
 
-    // Advance gait cycle matched to forward ground speed (minimum forward rate when turning sharply mid-gait)
+    // Advance gait cycle briskly matched to speed (never enter slow motion during approach or sharp turns)
     let strideStretch = 1;
     let targetRunBounce = 0;
     this.airFactor = 0;
@@ -3453,36 +3508,14 @@ export class CatCompanionEngine {
       } else {
         cycRate = clampNumber(cycRate, -maxCycRate, maxCycRate);
       }
-      if (isRunMode && Math.abs(cycRate) < 1.6) {
-        cycRate = cycRate < -0.3 ? cycRate : 1.6;
+      if (isRunMode && Math.abs(cycRate) < 2.6) {
+        cycRate = cycRate < -0.3 ? cycRate : 2.6;
+      } else if (!isRunMode && Math.abs(cycRate) < 2.15 && (directDist > stopDist || speed > 22 * rc.scale)) {
+        cycRate = cycRate < -0.3 ? cycRate : 2.15;
       }
       this.stridePhase = (((this.stridePhase + cycRate * sec) % 1) + 1) % 1;
     }
     this.runBounce += (targetRunBounce - this.runBounce) * (1 - Math.exp(-sec / 0.03));
-
-    const idleQuietMs = rc.now - this.quietSince;
-    const canRest =
-      this.gaitMode === 'idle' &&
-      speed <= 16 * rc.scale &&
-      !isDizzy &&
-      !isSwatting &&
-      !isRolling &&
-      activeIdle === 'none';
-    if (
-      canRest &&
-      idleQuietMs >= 500 &&
-      !this.faceTurnChecked &&
-      this.faceTurnTarget === null &&
-      this.sitBlend < 0.08 &&
-      this.sleepBlend < 0.08 &&
-      !this.lieDownActive
-    ) {
-      this.faceTurnChecked = true;
-      const targetFace = pickRestFacingYaw(this.yaw, rc.pointerX, rc.pointerY, rc.scale, rc.width, rc.height);
-      if (Math.abs(wrapAngle(targetFace - this.yaw)) > 0.25) {
-        this.faceTurnTarget = targetFace;
-      }
-    }
 
     const yawVelStep = sec > 0.0005 ? wrapAngle(this.yaw - this.prevYaw) / sec : 0;
     this.prevYaw = this.yaw;
@@ -3503,38 +3536,8 @@ export class CatCompanionEngine {
       this.tailTurnX += this.tailTurnV * h;
     }
 
-    if (canRest && idleQuietMs >= 2200 && !this.lieDownActive && !this.lieDownDone && this.faceTurnTarget === null) {
-      this.lieDownActive = true;
-      this.lieDownPhase = LIE_DOWN_SIT_AT;
-      this.restMode = 'lieDown';
-      this.triggerPoseTransition(0.12);
-    }
-    if (this.lieDownActive) {
-      if (!canRest) {
-        this.lieDownActive = false;
-      } else {
-        this.lieDownPhase += sec / LIE_DOWN_DURATION_SEC;
-        if (this.lieDownPhase >= 1) {
-          this.lieDownPhase = 1;
-          this.lieDownActive = false;
-          this.lieDownDone = true;
-          this.sitBlend = 0;
-          this.sleepBlend = 1;
-          this.restMode = 'sleep';
-          this.triggerPoseTransition(0.05);
-        }
-      }
-    } else if (canRest && this.faceTurnTarget === null && !this.lieDownDone && idleQuietMs >= 1000 && this.restMode !== 'sit') {
-      this.restMode = 'sit';
-      this.triggerPoseTransition(0.34);
-    }
-
-    const wantSit = canRest
-      ? (this.faceTurnTarget === null && !this.lieDownActive && !this.lieDownDone && idleQuietMs >= 1000 && idleQuietMs < 2200 ? 1 : 0)
-      : activeIdle === 'meow'
-        ? 0.78
-        : 0;
-    const wantSleep = canRest && this.lieDownDone && idleQuietMs >= 2200 ? 1 : 0;
+    const wantSit = this.idleSeqStage === 'sitting' ? 1 : activeIdle === 'meow' ? 0.78 : 0;
+    const wantSleep = this.idleSeqStage === 'sleeping' ? 1 : 0;
     if (wantSit === 0 && activeIdle !== 'meow') {
       this.sitBlend = 0;
     } else {
