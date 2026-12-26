@@ -1947,6 +1947,47 @@ export class CatSdfWorkspace {
     // 1. Ground Shadow under feet (runs BEFORE fillBlobHulls so shadow doesn't overwrite 3D hullSup)
     this.renderShadow(ctx, pose);
 
+    const renderPawImpact = (layer: 'back' | 'front') => {
+      if (extras.swatImpactAlpha <= 0.01) return;
+      const fwd = rig.xfDir({ x: 0, y: 0, z: 1 });
+      const drawFront = fwd.z > 0.1;
+      if ((layer === 'front') !== drawFront) return;
+      const frontL = rig.legs[0];
+      const frontR = rig.legs[1];
+      const anchor = extras.isDoubleSwat && frontL && frontR
+        ? lerp3(frontL.foot, frontR.foot, 0.5)
+        : (extras.swatSide > 0 ? frontL : frontR)?.foot;
+      if (!anchor) return;
+      const b = extras.swatImpactAlpha;
+      const rootY = pose.root.y;
+      const innerR = (extras.isDoubleSwat ? 17 : 11) + (1 - b) * 7;
+      const rayLen = (3 + 5 * b) * (extras.isDoubleSwat ? 1.15 : 1);
+      const heading = Math.atan2(fwd.x, fwd.z);
+      ctx.save();
+      ctx.globalAlpha = clamp(b * 1.8, 0, 1);
+      ctx.lineCap = 'round';
+      for (const pass of [0, 1] as const) {
+        ctx.beginPath();
+        for (let d = -2; d <= 2; d++) {
+          const ang = heading + d * 0.62;
+          const segScale = d & 1 ? 0.6 : 1;
+          const sx = Math.sin(ang);
+          const cz = Math.cos(ang);
+          ctx.moveTo(anchor.x + sx * innerR, (anchor.z + cz * innerR) * CAT_SIN_EL - rootY * CAT_COS_EL);
+          ctx.lineTo(
+            anchor.x + sx * (innerR + rayLen * segScale),
+            (anchor.z + cz * (innerR + rayLen * segScale)) * CAT_SIN_EL - rootY * CAT_COS_EL,
+          );
+        }
+        ctx.strokeStyle = pass === 0 ? '#f6f6f3' : '#2b2b2b';
+        ctx.lineWidth = pass === 0 ? 4.4 : 2.0;
+        ctx.stroke();
+      }
+      ctx.restore();
+    };
+
+    renderPawImpact('back');
+
     // 2. Compute 3D ellipsoid support hulls & smooth-blended SDF across body, legs, skull, ears, tail
     this.fillBlobHulls();
     this.composeSdf(rig, pose);
@@ -1985,47 +2026,7 @@ export class CatSdfWorkspace {
 
     // 8. World/Screen Interaction & Motion FX anchored in Rig Space
     const waistScr = projectIsoPoint(rig.mid);
-
-    // Left / Right / Middle Click Impact FX
-    if (extras.swatImpactAlpha > 0.04) {
-      const impP = extras.swatImpactProgress;
-      ctx.save();
-      ctx.globalAlpha = extras.swatImpactAlpha;
-      ctx.lineCap = 'round';
-      if (extras.isDoubleSwat) {
-        const rx = 20 + impP * 38;
-        const ry = rx * CAT_SIN_EL;
-        ctx.strokeStyle = '#f6f6f3';
-        ctx.lineWidth = Math.max(2.2, 4.6 - impP * 2.0);
-        ctx.beginPath();
-        ctx.ellipse(waistScr.x, 4, rx, ry, 0, 0, TAU);
-        ctx.stroke();
-        ctx.strokeStyle = palette.eye;
-        ctx.lineWidth = Math.max(1.3, 2.3 - impP * 1.0);
-        ctx.beginPath();
-        ctx.ellipse(waistScr.x, 4, rx, ry, 0, 0, TAU);
-        ctx.stroke();
-      } else {
-        const activeLeg = rig.legs[extras.swatSide > 0 ? 0 : 1];
-        if (activeLeg) {
-          const pawScr = projectIsoPoint(activeLeg.foot);
-          for (let pass = 0; pass < 2; pass++) {
-            ctx.strokeStyle = pass === 0 ? '#f6f6f3' : palette.eye;
-            ctx.lineWidth = pass === 0 ? Math.max(2.4, 4.8 - impP * 2.0) : Math.max(1.3, 2.3 - impP * 1.0);
-            for (let k = -1; k <= 1; k++) {
-              const ang = (extras.swatSide > 0 ? -0.45 : Math.PI + 0.45) + k * 0.55;
-              const rA = 9 + impP * 13;
-              const rB = 17 + impP * 23;
-              ctx.beginPath();
-              ctx.moveTo(pawScr.x + Math.cos(ang) * rA, pawScr.y + Math.sin(ang) * rA);
-              ctx.lineTo(pawScr.x + Math.cos(ang) * rB, pawScr.y + Math.sin(ang) * rB);
-              ctx.stroke();
-            }
-          }
-        }
-      }
-      ctx.restore();
-    }
+    renderPawImpact('front');
 
     // Gentle Shake Wiggle Arcs
     if (extras.shakeArcAlpha > 0.15) {

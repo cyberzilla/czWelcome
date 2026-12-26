@@ -852,32 +852,46 @@ describe('Cursor Effects Engine, Settings Controls, SVG Pointers, and Website To
     expect(fillAlphas.length).toBeGreaterThan(0);
     expect(fillAlphas.every((a) => a === 1)).toBe(true);
 
-    // Click triggers paw swat & sparkles
+    // Left click raises left paw briefly (q~0.24) then slams flat onto floor (q~0.40..0.55) with 5 floor impact ticks
+    const strokeSpy = ctxStub.stroke as ReturnType<typeof vi.fn>;
+    strokeSpy.mockClear();
     cat.onClick(520, 280, 1040, 1, 'left');
-    expect(cat.render(makeRc({ now: 1100, pointerX: 520, pointerY: 280 }), 'black')).toBe(true);
+    // Wind-up (~100ms -> q~0.24)
+    expect(cat.render(makeRc({ now: 1140, dtMs: 100, dt: 6, pointerX: 520, pointerY: 280 }), 'black')).toBe(true);
+    // Floor press impact (~+100ms -> q~0.49)
+    expect(cat.render(makeRc({ now: 1240, dtMs: 100, dt: 6, pointerX: 520, pointerY: 280 }), 'black')).toBe(true);
+    expect(strokeSpy).toHaveBeenCalled();
 
-    // Right click & Middle click trigger distinct paw swats + floor impact shock burst
+    // Right click mirrors onto right front paw pressing flat into floor + radial floor ticks
     const ellipseSpy = ctxStub.ellipse as ReturnType<typeof vi.fn>;
-    ellipseSpy.mockClear();
-    cat.onClick(520, 280, 1120, 1, 'right');
-    // Peak impact phase (~50% of 440ms = +220ms) draws 5 floor impact spikes around right paw
-    expect(cat.render(makeRc({ now: 1340, pointerX: 520, pointerY: 280 }), 'black')).toBe(true);
+    strokeSpy.mockClear();
+    cat.onClick(520, 280, 1520, 1, 'right');
+    // Peak floor slam phase (~200ms of 420ms -> q~0.48) draws 5 floor impact rays around right paw
+    expect(cat.render(makeRc({ now: 1720, dtMs: 200, dt: 12, pointerX: 520, pointerY: 280 }), 'black')).toBe(true);
+    const hasRightImpactTicks = strokeSpy.mock.calls.length >= 2;
+    expect(hasRightImpactTicks).toBe(true);
 
+    // Middle click pounces briefly (~0.27) then slams BOTH front paws onto the floor (0.40..0.56) with 5 wide floor impact ticks
     ellipseSpy.mockClear();
-    cat.onClick(520, 280, 1400, 1, 'both');
-    // Wind-up rear-up phase
-    expect(cat.render(makeRc({ now: 1500, pointerX: 520, pointerY: 280 }), 'black')).toBe(true);
-    // Double-paw floor slam + expanding shock ellipse at ~52% of 500ms (+260ms)
-    expect(cat.render(makeRc({ now: 1660, pointerX: 520, pointerY: 280 }), 'black')).toBe(true);
+    strokeSpy.mockClear();
+    cat.onClick(520, 280, 2000, 1, 'both');
+    // Brief pounce windup (~140ms of 520ms -> q~0.27)
+    expect(cat.render(makeRc({ now: 2140, dtMs: 140, dt: 8.5, pointerX: 520, pointerY: 280 }), 'black')).toBe(true);
+    // Double-paw floor slam (+110ms -> q~0.50) draws white + dark 5-ray floor burst (no circular waist ring ellipse)
+    expect(cat.render(makeRc({ now: 2250, dtMs: 110, dt: 6.5, pointerX: 520, pointerY: 280 }), 'black')).toBe(true);
+    expect(strokeSpy.mock.calls.length).toBeGreaterThanOrEqual(2);
     const hasShockEllipse = ellipseSpy.mock.calls.some(
       ([_cx, _cy, rx, ry]) => rx > 10 && Math.abs(ry / rx - Math.sin((22 * Math.PI) / 180)) < 0.05,
     );
-    expect(hasShockEllipse).toBe(true);
+    expect(hasShockEllipse).toBe(false);
+
+    // Finish click recovery before roll test
+    let rollNow = 2550;
+    cat.render(makeRc({ now: rollNow, dtMs: 300, dt: 18, pointerX: 520, pointerY: 280 }), 'black');
 
     // Scroll triggers 3D somersault roll (compact ball + 3/4 profile steer, zero comic spin rings) and finishes upright cleanly
     arcSpy.mockClear();
-    cat.onScroll(0, 140, 1750, 1);
-    let rollNow = 1750;
+    cat.onScroll(0, 140, rollNow, 1);
     for (let s = 0; s < 14; s++) {
       rollNow += 16;
       expect(cat.render(makeRc({ now: rollNow, dtMs: 16, dt: 1, pointerX: 520, pointerY: 280 }), 'black')).toBe(true);
@@ -1180,14 +1194,15 @@ describe('Cursor Effects Engine, Settings Controls, SVG Pointers, and Website To
       fakeNow += 220;
       rafQueue.shift()?.(fakeNow);
 
-      ellipseSpy.mockClear();
+      const strokeSpy = ctxStub.stroke as ReturnType<typeof vi.fn>;
+      strokeSpy.mockClear();
       fakeNow += 100;
       window.dispatchEvent(middleEvt);
       expect(middleEvt.defaultPrevented).toBe(false);
-      // Advance into impact hold phase of middle-click double slam (+260ms)
-      fakeNow += 260;
+      // Advance into floor slam impact phase of middle-click double slam (+240ms of 520ms -> q~0.47)
+      fakeNow += 240;
       rafQueue.shift()?.(fakeNow);
-      expect(ellipseSpy).toHaveBeenCalled();
+      expect(strokeSpy).toHaveBeenCalled();
 
       // Wheel scroll schedules somersault spin passively without blocking page scroll or drawing comic spin rings
       arcSpy.mockClear();

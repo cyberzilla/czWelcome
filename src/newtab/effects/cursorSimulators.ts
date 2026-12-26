@@ -2060,6 +2060,331 @@ function sampleGallopAir(cycle: number): number {
   return GALLOP_METRICS.air[Math.floor(q * 72) % 72] ?? -1;
 }
 
+const PAW_HIT_PHASE = 0.4;
+const PAW_SLAM_Z = 40;
+const PAW_SLAM_X = 5;
+
+type CatPoseKey =
+  | 'root'
+  | 'pelvis'
+  | 'chest'
+  | 'head'
+  | 'earL'
+  | 'earR'
+  | 'legFL'
+  | 'legFR'
+  | 'legBL'
+  | 'legBR'
+  | 'tail'
+  | 'eyes';
+
+interface PawKeyframe {
+  t: number;
+  hit?: boolean;
+  pose: CatRigPose;
+}
+
+function cloneCatPose(p: CatRigPose): CatRigPose {
+  return {
+    root: { ...p.root },
+    pelvis: { ...p.pelvis },
+    chest: { ...p.chest },
+    head: { ...p.head },
+    earL: { ...p.earL },
+    earR: { ...p.earR },
+    legFL: { ...p.legFL },
+    legFR: { ...p.legFR },
+    legBL: { ...p.legBL },
+    legBR: { ...p.legBR },
+    tail: { ...p.tail },
+    eyes: { ...p.eyes },
+    mouth: { ...p.mouth },
+    shadow: { ...p.shadow },
+  };
+}
+
+function mergeCatPose(base: CatRigPose, patch: Partial<Record<CatPoseKey, Record<string, number>>>): CatRigPose {
+  const out = cloneCatPose(base);
+  for (const key of Object.keys(patch) as CatPoseKey[]) {
+    const p = patch[key];
+    if (p) {
+      Object.assign(out[key], p);
+    }
+  }
+  return out;
+}
+
+function compileHermiteClip(
+  frames: PawKeyframe[],
+  leads: Partial<Record<CatPoseKey, number>> = { tail: 0.07, earL: 0.03, earR: 0.03 },
+): (t: number) => CatRigPose {
+  const count = frames.length;
+  const times = frames.map((f) => f.t);
+  const groups: readonly CatPoseKey[] = [
+    'root',
+    'pelvis',
+    'chest',
+    'head',
+    'earL',
+    'earR',
+    'legFL',
+    'legFR',
+    'legBL',
+    'legBR',
+    'tail',
+    'eyes',
+  ];
+  type Channel = { v: number[]; mi: number[]; mo: number[] };
+  const tracks: Record<string, Record<string, Channel>> = {};
+
+  for (const g of groups) {
+    tracks[g] = {};
+    for (const prop of Object.keys(frames[0].pose[g])) {
+      const vals = frames.map((f) => (f.pose[g] as Record<string, number>)[prop]);
+      const slopes: number[] = [];
+      const mi = new Array<number>(count).fill(0);
+      const mo = new Array<number>(count).fill(0);
+      for (let i = 0; i < count - 1; i++) {
+        slopes.push((vals[i + 1] - vals[i]) / (times[i + 1] - times[i]));
+      }
+      for (let i = 1; i < count - 1; i++) {
+        if (frames[i].hit) {
+          mi[i] = 2 * slopes[i - 1];
+          mo[i] = 0;
+          continue;
+        }
+        if (slopes[i - 1] * slopes[i] > 0) {
+          const dt0 = times[i] - times[i - 1];
+          const dt1 = times[i + 1] - times[i];
+          const w0 = 2 * dt1 + dt0;
+          const w1 = dt1 + 2 * dt0;
+          const tangent = (w0 + w1) / (w0 / slopes[i - 1] + w1 / slopes[i]);
+          mi[i] = tangent;
+          mo[i] = tangent;
+        }
+      }
+      tracks[g][prop] = { v: vals, mi, mo };
+    }
+  }
+
+  const evalCh = (ch: Channel, rawT: number): number => {
+    let seg = 0;
+    while (seg < count - 2 && rawT >= times[seg + 1]) seg++;
+    const span = times[seg + 1] - times[seg];
+    const u = clampNumber((rawT - times[seg]) / span, 0, 1);
+    const u2 = u * u;
+    const u3 = u2 * u;
+    return (
+      (2 * u3 - 3 * u2 + 1) * ch.v[seg] +
+      (u3 - 2 * u2 + u) * span * ch.mo[seg] +
+      (3 * u2 - 2 * u3) * ch.v[seg + 1] +
+      (u3 - u2) * span * ch.mi[seg + 1]
+    );
+  };
+
+  return (t: number) => {
+    const out = cloneCatPose(frames[0].pose);
+    for (const g of groups) {
+      const lead = leads[g] ?? 0;
+      const gt = lead > 0 ? clampNumber(t - lead * smoothstep01(0, 3 * lead, t) * (1 - smoothstep01(1 - 3 * lead, 1, t)), 0, 1) : clampNumber(t, 0, 1);
+      for (const prop of Object.keys(tracks[g])) {
+        (out[g] as Record<string, number>)[prop] = evalCh(tracks[g][prop], gt);
+      }
+    }
+    return out;
+  };
+}
+
+function mirrorCatPoseLR(p: CatRigPose): CatRigPose {
+  const out = cloneCatPose(p);
+  const tmpEar = out.earL;
+  out.earL = out.earR;
+  out.earR = tmpEar;
+  const tmpFront = out.legFL;
+  out.legFL = out.legFR;
+  out.legFR = tmpFront;
+  const tmpBack = out.legBL;
+  out.legBL = out.legBR;
+  out.legBR = tmpBack;
+  const flipProps = ['x', 'yaw', 'roll', 'side', 'curlSide', 'lookX'] as const;
+  for (const key of Object.keys(out) as Array<keyof CatRigPose>) {
+    const group = out[key] as Record<string, number>;
+    for (const fp of flipProps) {
+      if (fp in group) {
+        group[fp] = -group[fp] || 0;
+      }
+    }
+  }
+  return out;
+}
+
+const PAW_CLIP_BASE = makeDefaultCatPose();
+
+const evalPawLeftClipPair = (() => {
+  const buildSide = (angled: boolean) => {
+    const windup = angled
+      ? mergeCatPose(PAW_CLIP_BASE, {
+          root: { yaw: 24 * CAT_DEG },
+          pelvis: { x: 0, y: 21, z: -13 },
+          chest: { x: -4, y: 36, z: 7, roll: 10 * CAT_DEG },
+          head: { x: -9, y: 57, z: 14, yaw: 2 * CAT_DEG, pitch: 2 * CAT_DEG, roll: -16 * CAT_DEG },
+          legFL: { x: 38, y: 55, z: 10, curl: 0.1 },
+          legFR: { z: 16 },
+          earL: { pitch: 10 * CAT_DEG },
+          earR: { pitch: 10 * CAT_DEG },
+          tail: { side: -10 * CAT_DEG, curlSide: -24 * CAT_DEG },
+        })
+      : mergeCatPose(PAW_CLIP_BASE, {
+          root: { yaw: 0 },
+          pelvis: { x: 0, y: 21, z: -15 },
+          chest: { x: -4, y: 36, z: 2, roll: 10 * CAT_DEG },
+          head: { x: -9, y: 57, z: 6, yaw: 4 * CAT_DEG, pitch: 2 * CAT_DEG, roll: -14 * CAT_DEG },
+          legFL: { x: 27, y: 47, z: 26, curl: 0.15 },
+          legFR: { z: 16 },
+          earL: { pitch: 10 * CAT_DEG },
+          earR: { pitch: 10 * CAT_DEG },
+          tail: { side: -10 * CAT_DEG, curlSide: -24 * CAT_DEG },
+        });
+
+    const hitPose = mergeCatPose(PAW_CLIP_BASE, {
+      pelvis: { x: 0, y: 26.5, z: -12 },
+      chest: { x: 2, y: 20.5, z: 18, roll: 7 * CAT_DEG },
+      head: { x: 0, y: 39, z: 25, yaw: 6 * CAT_DEG, pitch: 14 * CAT_DEG, roll: 5 * CAT_DEG },
+      legFL: { x: PAW_SLAM_X, y: 0, z: PAW_SLAM_Z, curl: 0 },
+      legFR: { z: 16 },
+      earL: { pitch: 24 * CAT_DEG, splay: 6 * CAT_DEG },
+      earR: { pitch: 24 * CAT_DEG, splay: 6 * CAT_DEG },
+      tail: { lift: 60 * CAT_DEG, side: 4 * CAT_DEG, curlSide: 4 * CAT_DEG },
+    });
+
+    const holdPose = mergeCatPose(hitPose, {
+      chest: { y: 19.8 },
+      head: { y: 38 },
+      legFL: { z: PAW_SLAM_Z + 0.6 },
+    });
+
+    const recoverPose = mergeCatPose(PAW_CLIP_BASE, {
+      chest: { y: 28, z: 14.5 },
+      head: { y: 50, z: 23.5, pitch: 4 * CAT_DEG },
+      legFL: { x: 9, y: 7, z: 25, curl: 0.5 },
+    });
+
+    return compileHermiteClip([
+      { t: 0, pose: PAW_CLIP_BASE },
+      { t: 0.24, pose: windup },
+      { t: PAW_HIT_PHASE, hit: true, pose: hitPose },
+      { t: 0.55, pose: holdPose },
+      { t: 0.76, pose: recoverPose },
+      { t: 1, pose: PAW_CLIP_BASE },
+    ]);
+  };
+
+  const angledClip = buildSide(true);
+  const straightClip = buildSide(false);
+  return (q: number, angleMix: number) => blendCatPose(straightClip(q), angledClip(q), angleMix);
+})();
+
+const evalPawBothClip = (() => {
+  const withFront = (bodyPatch: Partial<Record<CatPoseKey, Record<string, number>>>, front: { x: number; y: number; z: number; curl: number }) =>
+    mergeCatPose(PAW_CLIP_BASE, {
+      ...bodyPatch,
+      legFL: { ...front },
+      legFR: { ...front, x: -front.x },
+    });
+
+  const crouch = withFront(
+    {
+      pelvis: { y: 22, z: -15 },
+      chest: { y: 25, z: 9 },
+      head: { x: 0, y: 46, z: 19, pitch: 6 * CAT_DEG },
+      earL: { pitch: 8 * CAT_DEG },
+      earR: { pitch: 8 * CAT_DEG },
+    },
+    { x: 11, y: 4, z: 19, curl: 0.5 },
+  );
+
+  const pounce = withFront(
+    {
+      pelvis: { x: 0, y: 21, z: -13 },
+      chest: { x: 0, y: 43, z: 0 },
+      head: { x: 0, y: 65, z: 6, yaw: 0, pitch: -4 * CAT_DEG, roll: 0 },
+      earL: { pitch: 10 * CAT_DEG, splay: 8 * CAT_DEG },
+      earR: { pitch: 10 * CAT_DEG, splay: 8 * CAT_DEG },
+      tail: { lift: 25 * CAT_DEG, curlUp: 50 * CAT_DEG, side: 0, curlSide: 0 },
+      eyes: { open: 1.12 },
+    },
+    { x: 39, y: 58, z: 9, curl: 0.1 },
+  );
+
+  const slam = withFront(
+    {
+      pelvis: { x: 0, y: 28, z: -11 },
+      chest: { x: 0, y: 19.5, z: 18 },
+      head: { x: 0, y: 37, z: 26, yaw: 0, pitch: 16 * CAT_DEG, roll: 0 },
+      earL: { pitch: 28 * CAT_DEG, splay: 10 * CAT_DEG },
+      earR: { pitch: 28 * CAT_DEG, splay: 10 * CAT_DEG },
+      tail: { lift: 72 * CAT_DEG, side: 0, curlSide: 0 },
+    },
+    { x: 7.5, y: 0, z: PAW_SLAM_Z, curl: 0 },
+  );
+
+  const hold = mergeCatPose(slam, {
+    chest: { y: 18.6 },
+    head: { y: 35.5 },
+  });
+
+  const recover = withFront(
+    {
+      chest: { y: 28, z: 14.5 },
+      head: { x: 0, y: 50, z: 23.5, pitch: 4 * CAT_DEG },
+    },
+    { x: 9.5, y: 6, z: 25, curl: 0.5 },
+  );
+
+  return compileHermiteClip([
+    { t: 0, pose: PAW_CLIP_BASE },
+    { t: 0.07, pose: crouch },
+    { t: 0.27, pose: pounce },
+    { t: PAW_HIT_PHASE, hit: true, pose: slam },
+    { t: 0.56, pose: hold },
+    { t: 0.78, pose: recover },
+    { t: 1, pose: PAW_CLIP_BASE },
+  ]);
+})();
+
+function samplePawSlamPose(kind: CatClickKind, q: number, facingYaw: number): CatRigPose {
+  if (kind === 'both') {
+    const out = evalPawBothClip(q);
+    const yawTwist = -38 * CAT_DEG * Math.sin(facingYaw) * smoothstep01(0.04, 0.24, q) * (1 - smoothstep01(0.28, PAW_HIT_PHASE, q));
+    out.root.yaw += yawTwist;
+    const cy = Math.cos(yawTwist);
+    const sy = Math.sin(yawTwist);
+    for (const k of ['legBL', 'legBR'] as const) {
+      const lx = out[k].x;
+      const lz = out[k].z;
+      out[k].x = lx * cy - lz * sy;
+      out[k].z = lz * cy + lx * sy;
+    }
+    return out;
+  }
+
+  const side: 1 | -1 = kind === 'right' ? -1 : 1;
+  const angleMix = Math.max(
+    clampNumber(-side * Math.sin(facingYaw), -0.6, 0.6),
+    clampNumber(-Math.cos(facingYaw), -0.1, 0.6),
+  );
+  const out = evalPawLeftClipPair(q, angleMix);
+  const cy = Math.cos(out.root.yaw);
+  const sy = Math.sin(out.root.yaw);
+  for (const k of ['legFR', 'legBL', 'legBR'] as const) {
+    const lx = out[k].x;
+    const lz = out[k].z;
+    out[k].x = lx * cy - lz * sy;
+    out[k].z = lz * cy + lx * sy;
+  }
+  return side > 0 ? out : mirrorCatPoseLR(out);
+}
+
 export type CatClickKind = 'left' | 'right' | 'both';
 export type CatIdleAction = 'none' | 'chase-tail' | 'meow' | 'shake' | 'stretch';
 
@@ -2086,9 +2411,12 @@ export class CatCompanionEngine {
   private happyBlend = 0;
   private lastActivityAt = 0;
   private wakeHopUntil = 0;
-  private swatStart = 0;
-  private swatUntil = 0;
-  private swatDuration = 480;
+  private swatActive = false;
+  private swatPhase = 0;
+  private swatHit = false;
+  private swatHitX = 0;
+  private swatHitY = 0;
+  private swatQueue: CatClickKind[] = [];
   private swatKind: CatClickKind = 'left';
   private swatTargetX = 0;
   private swatTargetY = 0;
@@ -2159,9 +2487,10 @@ export class CatCompanionEngine {
     this.happyBlend = 0;
     this.lastActivityAt = 0;
     this.wakeHopUntil = 0;
-    this.swatStart = 0;
-    this.swatUntil = 0;
-    this.swatDuration = 480;
+    this.swatActive = false;
+    this.swatPhase = 0;
+    this.swatHit = false;
+    this.swatQueue.length = 0;
     this.swatKind = 'left';
     this.scrollUntil = 0;
     this.scrollAccum = 0;
@@ -2319,7 +2648,7 @@ export class CatCompanionEngine {
     this.lastMoveAt = now;
   }
 
-  onClick(x: number, y: number, now: number, scale: number, kind: CatClickKind = 'left') {
+  onClick(x: number, y: number, now: number, _scale: number, kind: CatClickKind = 'left') {
     this.lastActivityAt = now;
     this.clearIdleAction(now, 2500 + Math.random() * 1200);
     if (this.sleepBlend > 0.35) {
@@ -2327,7 +2656,6 @@ export class CatCompanionEngine {
       this.sleepBlend = 0;
     }
     this.scrollUntil = 0;
-    this.scrollAccum = 0;
     this.rollActive = false;
     this.rollPhase = 0;
     this.rollVel = 0;
@@ -2335,29 +2663,23 @@ export class CatCompanionEngine {
     this.rollBlend = 0;
     this.rollYawTarget = null;
 
-    this.swatKind = kind;
-    this.swatDuration = kind === 'both' ? 540 : 480;
-    this.swatStart = now;
-    this.swatUntil = now + this.swatDuration;
     this.swatTargetX = x;
     this.swatTargetY = y;
-    this.swatSide = kind === 'right' ? -1 : 1;
 
-    const sparkCount = kind === 'both' ? 5 : 3;
-    const sparkSpeed = (kind === 'both' ? 54 : 42) * scale;
-    const sparkSize = (kind === 'both' ? 4.8 : 4.2) * scale;
-    for (let i = 0; i < sparkCount; i++) {
-      const spread = sparkCount > 1 ? -1.0 + (2.0 * i) / (sparkCount - 1) : 0;
-      const a = spread + (Math.random() - 0.5) * 0.25;
-      this.spawnFx(
-        'spark',
-        x,
-        y,
-        Math.cos(a) * sparkSpeed,
-        Math.sin(a) * sparkSpeed - 18 * scale,
-        kind === 'both' ? 480 : 420,
-        sparkSize,
-      );
+    if (!this.swatActive) {
+      this.swatActive = true;
+      this.swatKind = kind;
+      this.swatPhase = 0;
+      this.swatHit = false;
+      this.swatSide = kind === 'right' ? -1 : 1;
+      this.swatQueue.length = 0;
+      return;
+    }
+
+    if (this.swatQueue.length < 3) {
+      this.swatQueue.push(kind);
+    } else {
+      this.swatQueue[2] = kind;
     }
   }
 
@@ -2372,7 +2694,8 @@ export class CatCompanionEngine {
       this.wakeHopUntil = now + 260;
       this.sleepBlend = 0;
     }
-    this.swatUntil = Math.min(this.swatUntil, now);
+    this.swatActive = false;
+    this.swatQueue.length = 0;
     this.scrollDir = primaryDelta >= 0 ? 1 : -1;
     this.scrollAccum += Math.abs(primaryDelta);
     this.scrollUntil = now + 160;
@@ -2506,8 +2829,35 @@ export class CatCompanionEngine {
     }
 
     const isRolling = this.rollActive || this.rollBlend > 0.015;
+    if (this.swatActive && !isRolling && rc.now >= this.dizzyUntil) {
+      const clipDurSec = this.swatKind === 'both' ? 0.52 : 0.42;
+      const chainBoost = this.swatQueue.length > 0 ? 1.7 : 1;
+      const phaseRate = (this.swatPhase < PAW_HIT_PHASE ? chainBoost : chainBoost * 1.25) / clipDurSec;
+      this.swatPhase += sec * phaseRate;
+      if (this.swatPhase >= PAW_HIT_PHASE && !this.swatHit) {
+        this.swatHit = true;
+        this.swatHitX = this.cx;
+        this.swatHitY = this.cy;
+      }
+      if (this.swatQueue.length > 0 && this.swatHit && this.swatPhase > PAW_HIT_PHASE + 0.08) {
+        const nextKind = this.swatQueue.shift()!;
+        this.swatKind = nextKind;
+        this.swatSide = nextKind === 'right' ? -1 : 1;
+        this.swatPhase = 0.1;
+        this.swatHit = false;
+      }
+      if (this.swatPhase >= 1) {
+        this.swatActive = false;
+        this.swatPhase = 0;
+        this.swatHit = false;
+      }
+    } else if (isRolling) {
+      this.swatActive = false;
+      this.swatQueue.length = 0;
+    }
+
     const isDizzy = rc.now < this.dizzyUntil && !isRolling;
-    const isSwatting = rc.now < this.swatUntil && !isRolling;
+    const isSwatting = this.swatActive && !isRolling && !isDizzy;
     const isHappy = rc.now < this.happyUntil && !isRolling;
     const idleMs = rc.now - this.lastActivityAt;
 
@@ -2591,8 +2941,12 @@ export class CatCompanionEngine {
       this.yaw = wrapAngle(this.yaw + wrapAngle(desiredYaw - this.yaw) * (1 - Math.pow(0.7, rc.dt)));
       this.rollYawTarget = null;
     } else if (isSwatting) {
-      const clickYaw = Math.atan2(this.swatTargetX - this.cx, (this.swatTargetY - this.cy) / Math.max(0.45, CAT_SIN_EL));
-      this.yaw = wrapAngle(this.yaw + wrapAngle(clickYaw - this.yaw) * (1 - Math.pow(0.62, rc.dt)));
+      const clickDx = this.swatTargetX - this.cx;
+      const clickDy = this.swatTargetY - this.cy;
+      if (Math.hypot(clickDx, clickDy) > 2 * rc.scale) {
+        const clickYaw = Math.atan2(clickDx, clickDy / Math.max(0.45, CAT_SIN_EL));
+        this.yaw = wrapAngle(this.yaw + wrapAngle(clickYaw - this.yaw) * (1 - Math.exp(-sec / 0.045)));
+      }
       this.rollYawTarget = null;
     } else if (this.rollYawTarget !== null) {
       const yawDiff = wrapAngle(this.rollYawTarget - this.yaw);
@@ -2657,8 +3011,10 @@ export class CatCompanionEngine {
       ? (activeIdle === 'meow' ? 0.78 : activeIdle === 'none' && idleMs > 750 && idleMs <= 3800 ? 1 : 0)
       : 0;
     const wantSleep = !isMoving && !isDizzy && !isSwatting && !isRolling && activeIdle === 'none' && idleMs > 3800 ? 1 : 0;
-    this.sitBlend += (wantSit - this.sitBlend) * (1 - Math.pow(0.84, rc.dt));
-    this.sleepBlend += (wantSleep - this.sleepBlend) * (1 - Math.pow(0.86, rc.dt));
+    const sitEase = isSwatting || isRolling ? 1 - Math.exp(-sec / 0.045) : 1 - Math.pow(0.84, rc.dt);
+    const sleepEase = isSwatting || isRolling ? 1 - Math.exp(-sec / 0.045) : 1 - Math.pow(0.86, rc.dt);
+    this.sitBlend += (wantSit - this.sitBlend) * sitEase;
+    this.sleepBlend += (wantSleep - this.sleepBlend) * sleepEase;
     this.dizzyBlend += ((isDizzy ? 1 : 0) - this.dizzyBlend) * (1 - Math.pow(0.68, rc.dt));
     const wantDrag = ((rc.pointerDown && isMoving && !isSwatting && !isRolling && !isDizzy) || stretchIdleMix > 0.05) ? 1 : 0;
     this.dragBlend += (Math.max(wantDrag, stretchIdleMix) - this.dragBlend) * (1 - Math.pow(0.72, rc.dt));
@@ -2681,18 +3037,8 @@ export class CatCompanionEngine {
     // Head tracking & eye gaze
     const aimYaw = directDist > 8 ? Math.atan2(directDx, directDy / Math.max(0.45, CAT_SIN_EL)) : this.yaw;
     const relAimYaw = clampNumber(wrapAngle(aimYaw - this.yaw), -0.95, 0.95);
-    const swatP = isSwatting ? clampNumber((rc.now - this.swatStart) / Math.max(1, this.swatDuration), 0, 1) : 0;
+    const swatP = isSwatting ? clampNumber(this.swatPhase, 0, 1) : 0;
     const isDoubleSwat = isSwatting && this.swatKind === 'both';
-    const isSingleSwat = isSwatting && !isDoubleSwat;
-    let swatMix = 0;
-    let swatReach = 0;
-    if (isSingleSwat) {
-      swatMix = swatP < 0.24 ? Math.sin((swatP / 0.24) * Math.PI * 0.5) : swatP < 0.72 ? 1 : Math.cos(((swatP - 0.72) / 0.28) * Math.PI * 0.5);
-      swatReach = swatP < 0.32 ? smoothstep01(0, 0.32, swatP) : swatP < 0.72 ? 1 : Math.cos(((swatP - 0.72) / 0.28) * Math.PI * 0.5);
-    } else if (isDoubleSwat) {
-      swatMix = Math.sin(swatP * Math.PI);
-      swatReach = swatMix;
-    }
 
     const headEase = 1 - Math.pow(0.75, rc.dt);
     const tgtHeadYaw = relAimYaw * (1 - runBlend * 0.55) * (1 - this.rollBlend);
@@ -2830,36 +3176,72 @@ export class CatCompanionEngine {
       pose = blendCatPose(pose, happyPose, this.happyBlend);
     }
 
-    // 7) Click Interactions (Left-click paw swat, Right-click paw swat, Middle-click air leap)
-    if (isSwatting && swatMix > 0.01) {
-      const swatPose = makeDefaultCatPose();
-      if (isDoubleSwat) {
-        swatPose.root.y = 22 * swatMix;
-        swatPose.pelvis = { x: 0, y: 21, z: -13, roll: 0 };
-        swatPose.chest = { x: 0, y: 36, z: 7, roll: 0 };
-        swatPose.head = { x: 0, y: 57, z: 14, yaw: 0, pitch: -4 * CAT_DEG, roll: 0 };
-        swatPose.legFL = { x: 32 * swatReach, y: 56 * swatReach, z: 14, curl: 0.1 };
-        swatPose.legFR = { x: -32 * swatReach, y: 56 * swatReach, z: 14, curl: 0.1 };
-        swatPose.legBL = { x: 9, y: 5, z: -13, curl: 0.2 };
-        swatPose.legBR = { x: -9, y: 5, z: -13, curl: 0.2 };
-        swatPose.eyes.open = 1.18;
-        swatPose.shadow.scale = 0.85;
-        swatPose.shadow.alpha = 0.72;
-      } else {
-        const s = this.swatSide;
-        swatPose.root.yaw = wrapAngle(this.yaw + s * 24 * CAT_DEG) - this.yaw;
-        swatPose.pelvis = { x: 0, y: 21, z: -13, roll: 0 };
-        swatPose.chest = { x: -s * 4, y: 36, z: 7, roll: s * 10 * CAT_DEG };
-        swatPose.head = { x: -s * 9, y: 57, z: 14, yaw: s * 4 * CAT_DEG, pitch: 2 * CAT_DEG, roll: -s * 16 * CAT_DEG };
-        const activeKey = s > 0 ? 'legFL' : 'legFR';
-        const offKey = s > 0 ? 'legFR' : 'legFL';
-        swatPose[activeKey] = { x: s * 38 * swatReach, y: 55 * swatReach, z: 10, curl: 0.1 };
-        swatPose[offKey] = { x: -s * 10, y: 20, z: 16, curl: 0.5 };
-        swatPose.legBL = { x: 9, y: 0, z: -5, curl: 0 };
-        swatPose.legBR = { x: -9, y: 0, z: -5, curl: 0 };
-        swatPose.tail.lift = 42 * CAT_DEG;
+    // 7) Click Interactions (Left/Right/Middle click slam flat onto the floor at q = 0.40..0.55)
+    if (isSwatting) {
+      const swatPose = samplePawSlamPose(this.swatKind, swatP, this.yaw);
+      const clickEn = smoothstep01(0, 0.1, swatP) * (1 - smoothstep01(0.76, 1, swatP));
+      const activeKeys: readonly CatLegKey[] = isDoubleSwat
+        ? ['legFL', 'legFR']
+        : this.swatSide > 0
+          ? ['legFL']
+          : ['legFR'];
+      const movAtten = moveStrength > 0.3 ? moveStrength : 0;
+      pose.root.yaw = wrapAngle(pose.root.yaw + swatPose.root.yaw);
+      for (const k of ['pelvis', 'chest', 'head', 'earL', 'earR', 'tail', 'eyes'] as const) {
+        if (k === 'eyes') {
+          pose.eyes.open = Math.max(pose.eyes.open, swatPose.eyes.open);
+          continue;
+        }
+        const att = k === 'pelvis' ? 1 - 0.55 * movAtten : k === 'chest' ? 1 - 0.3 * movAtten : 1 - 0.15 * movAtten;
+        const baseG = PAW_CLIP_BASE[k] as Record<string, number>;
+        const targetG = swatPose[k] as Record<string, number>;
+        const dstG = pose[k] as Record<string, number>;
+        for (const prop of Object.keys(targetG)) {
+          dstG[prop] += (targetG[prop] - baseG[prop]) * att;
+        }
       }
-      pose = blendCatPose(pose, swatPose, swatMix);
+      for (const k of ['legFL', 'legFR', 'legBL', 'legBR'] as const) {
+        const targetL = swatPose[k];
+        if (activeKeys.includes(k)) {
+          const hitEnv = smoothstep01(0.12, PAW_HIT_PHASE, swatP) * (1 - smoothstep01(0.56, 0.86, swatP));
+          let pawX = pose[k].x + (targetL.x - pose[k].x) * clickEn;
+          let pawY = pose[k].y + (targetL.y - pose[k].y) * clickEn;
+          let pawZ = pose[k].z + (targetL.z - pose[k].z) * clickEn;
+          const pawCurl = pose[k].curl + (targetL.curl - pose[k].curl) * clickEn;
+          if (hitEnv > 0.01) {
+            const aimAnchorX = this.swatHit ? this.swatHitX : this.cx;
+            const aimAnchorY = this.swatHit ? this.swatHitY : this.cy;
+            const rigDx = (this.swatTargetX - aimAnchorX) / Math.max(0.1, rigScale);
+            const rigDz = (this.swatTargetY - aimAnchorY) / Math.max(0.1, rigScale * CAT_SIN_EL);
+            const cy = Math.cos(this.yaw);
+            const sy = Math.sin(this.yaw);
+            const hitX = isDoubleSwat ? 0 : this.swatSide * PAW_SLAM_X;
+            const hitZ = PAW_SLAM_Z + 1.8;
+            let reachX = rigDx - (hitX * cy + hitZ * sy);
+            let reachZ = rigDz - (-hitX * sy + hitZ * cy);
+            const reachD = Math.hypot(reachX, reachZ);
+            if (reachD > 8) {
+              reachX *= 8 / reachD;
+              reachZ *= 8 / reachD;
+            }
+            const locX = (reachX * cy - reachZ * sy) * hitEnv;
+            const locZ = (reachX * sy + reachZ * cy) * hitEnv;
+            pawX += locX;
+            pawZ += locZ;
+            const leanW = 0.25 / activeKeys.length;
+            pose.chest.x += locX * leanW;
+            pose.chest.z += locZ * leanW;
+          }
+          pose[k] = { x: pawX, y: pawY, z: pawZ, curl: pawCurl };
+        } else if (movAtten < 0.99) {
+          const baseL = PAW_CLIP_BASE[k];
+          const w = 1 - movAtten;
+          pose[k].x += (targetL.x - baseL.x) * w;
+          pose[k].y += (targetL.y - baseL.y) * w;
+          pose[k].z += (targetL.z - baseL.z) * w;
+          pose[k].curl += (targetL.curl - baseL.curl) * w;
+        }
+      }
     }
 
     // 8) Shake Hard Belly-Up Dizzy Pose
@@ -2941,9 +3323,9 @@ export class CatCompanionEngine {
     pose.eyes.lookX = this.gazeX;
     pose.eyes.lookY = this.gazeY;
 
-    const swatImpactActive = isSwatting && swatP >= 0.22 && swatP <= 0.88;
-    const impP = swatImpactActive ? clampNumber((swatP - 0.22) / 0.66, 0, 1) : 0;
-    const impAlpha = swatImpactActive ? Math.sin((1 - impP) * Math.PI * 0.85) * Math.max(0.75, rc.alphaFactor) : 0;
+    const swatImpactActive = isSwatting && swatP >= PAW_HIT_PHASE;
+    const impP = swatImpactActive ? clampNumber((swatP - PAW_HIT_PHASE) / 0.36, 0, 1) : 0;
+    const impAlpha = swatImpactActive ? Math.pow(clampNumber(1 - impP, 0, 1), 1.4) : 0;
 
     const extras: CatRenderExtras = {
       swatSide: this.swatSide,
