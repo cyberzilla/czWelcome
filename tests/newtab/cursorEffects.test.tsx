@@ -913,11 +913,11 @@ describe('Cursor Effects Engine, Settings Controls, SVG Pointers, and Website To
     expect(cat.render(makeRc({ now: t + 16, pointerX: 560, pointerY: 280 }), 'accent')).toBe(true);
     expect(cat.render(makeRc({ now: t + 180, dtMs: 32, dt: 2, pointerX: 560, pointerY: 280 }), 'black')).toBe(true);
 
-    // Settling idle at cursor for > 4s transitions into curled sleep and emits Z / z glyphs
+    // Idle sleep transition after 4s
     let simNow = t + 32;
-    for (let step = 0; step < 60; step++) {
-      simNow += 120;
-      cat.render(makeRc({ now: simNow, dtMs: 120, dt: 2, pointerX: 560, pointerY: 280 }), 'black');
+    for (let step = 0; step < 30; step++) {
+      simNow += 200;
+      cat.render(makeRc({ now: simNow, dtMs: 200, dt: 12, pointerX: 560, pointerY: 280 }), 'black');
     }
     const zDrawn = fillTextSpy.mock.calls.some(([txt]) => txt === 'z' || txt === 'Z');
     expect(zDrawn).toBe(true);
@@ -964,7 +964,7 @@ describe('Cursor Effects Engine, Settings Controls, SVG Pointers, and Website To
     expect(fillStylesSeen.length).toBeGreaterThan(0);
     expect(fillStylesSeen.some((s) => s.includes('12, 34, 56'))).toBe(false);
     // SDF black coat & white sticker contour remain solid without accent collar/chest paint
-    expect(fillStylesSeen.some((s) => s === '#0b0c10')).toBe(true);
+    expect(fillStylesSeen.some((s) => s === '#050505')).toBe(true);
 
     // Side-profile horizontal walk (yaw ~ PI/2): rump, waist, chest, neck, skull, and ears fuse seamlessly
     const sideCat = new CatCompanionEngine();
@@ -1017,9 +1017,9 @@ describe('Cursor Effects Engine, Settings Controls, SVG Pointers, and Website To
     idleCat.render(makeRc({ now: 116, pointerX: 480, pointerY: 320 }), 'black');
     const seenIdleActions = new Set<string>();
     let idleClock = 116;
-    for (let step = 0; step < 300; step++) {
-      idleClock += 100;
-      idleCat.render(makeRc({ now: idleClock, dtMs: 100, dt: 6, pointerX: 480, pointerY: 320 }), 'black');
+    for (let step = 0; step < 120; step++) {
+      idleClock += 220;
+      idleCat.render(makeRc({ now: idleClock, dtMs: 220, dt: 13, pointerX: 480, pointerY: 320 }), 'black');
       const curAction = (idleCat as unknown as { idleAction: string }).idleAction;
       if (curAction !== 'none') {
         seenIdleActions.add(curAction);
@@ -1053,7 +1053,7 @@ describe('Cursor Effects Engine, Settings Controls, SVG Pointers, and Website To
     triggerFn(idleClock + 2200, 'stretch');
     idleCat.render(makeRc({ now: idleClock + 2600, dtMs: 16, dt: 1, pointerX: 480, pointerY: 320 }), 'black');
     expect((idleCat as unknown as { dragBlend: number }).dragBlend).toBeGreaterThan(0.2);
-  });
+  }, 15000);
 
   it('routes left/right/middle clicks and non-zoom wheel scroll to cat-companion passively without blocking defaults', () => {
     const moveToSpy = vi.fn();

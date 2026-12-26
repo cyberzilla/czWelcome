@@ -19,8 +19,8 @@ const RIG_TAIL_R1 = 1.7;
 const RIG_OUTLINE = 3.1;
 const RIG_EYE_AZ = 0.485;
 const RIG_EYE_EL = 0.12;
-const RIG_EYE_R = 5.4;
-const RIG_EYE_W = 1.45;
+const RIG_EYE_R = 5.6;
+const RIG_EYE_W = 1.5;
 
 const EAR_TIP_X = 15.5;
 const EAR_TIP_Y = 41;
@@ -47,7 +47,7 @@ const PART_EAR_R = 8;
 
 const GRID_MAX_VAL = 30;
 const GRID_PAD = 7;
-const MAX_CELLS = 4096;
+const MAX_CELLS = 16384;
 
 export interface Vec3 {
   x: number;
@@ -279,9 +279,9 @@ export function resolveFluidCatPalette(coat: CursorPetCoat, rc: EffectRenderCont
     };
   }
   return {
-    fur: '#0b0c10',
-    furRgb: [11, 12, 16],
-    rim: '#41434a',
+    fur: '#050505',
+    furRgb: [5, 5, 5],
+    rim: '#414141',
     eye: '#eab73c',
     pupil: null,
     stripe: null,
@@ -517,7 +517,7 @@ function solveCatRig(pose: CatRigPose): ResolvedCatRigData {
       knee: xf.pt(solved.knee),
       paw: xf.pt(solved.paw),
       foot: xf.pt(footPos),
-      dir: xf.vec(footDir),
+      dir: footDir,
     });
   };
   solveLeg('legFL', 1, true, pose.legFL);
@@ -702,6 +702,10 @@ export class CatSdfWorkspace {
   private blurOrig = new Float32Array(MAX_CELLS);
   private blurTmp = new Float32Array(MAX_CELLS);
   private edgeTable = new Int32Array(MAX_CELLS * 2);
+  private rimWeights = new Float32Array(1024);
+  private rimScratch = new Float32Array(1024);
+  private rimNx = new Float32Array(1024);
+  private rimNy = new Float32Array(1024);
 
   private chestBlobIdx = 0;
 
@@ -866,8 +870,8 @@ export class CatSdfWorkspace {
         const rad = (1 - u) * (1 - u) * rTop + 2 * u * (1 - u) * rMid + u * u * rPaw;
         pushSphere(legPart, sampleQuad3(hipRoot, kneeCtrl, lg.paw, u), rad);
       }
-      const fForward = lg.dir;
-      const fSide = rig.xfVec(norm3(cross3(v3(0, 1, 0), fForward), v3(1, 0, 0)));
+      const fForward = rig.xfVec(lg.dir);
+      const fSide = rig.xfVec(norm3(cross3(v3(0, 1, 0), lg.dir), v3(1, 0, 0)));
       const f0 = 4.5 * 4.5;
       const f1 = 7.0 * 7.0 - f0;
       const f2 = 5.2 * 5.2 - f0;
@@ -957,7 +961,7 @@ export class CatSdfWorkspace {
         );
       }
       this.ranges.push({ part, start, end: this.blobCount - 1, rimKind: 3 });
-      const capStart = this.blobCount;
+      const earBaseIdx = this.blobCount - 1;
       pushOriented(
         PART_SKULL,
         rig.head,
@@ -968,7 +972,7 @@ export class CatSdfWorkspace {
         RIG_SKULL[1] * 0.995,
         RIG_SKULL[2] * 0.995,
       );
-      this.ranges.push({ part, start: capStart, end: capStart, rimKind: 0 });
+      this.ranges.push({ part, start: earBaseIdx, end: this.blobCount - 1, rimKind: 0 });
     }
   }
 
@@ -1093,9 +1097,9 @@ export class CatSdfWorkspace {
     }
     const spanW = maxX - minX + GRID_PAD * 2;
     const spanH = maxY - minY + GRID_PAD * 2;
-    let step = 1.65;
-    while (Math.ceil(spanW / step) * Math.ceil(spanH / step) > MAX_CELLS - 32) {
-      step += 0.25;
+    let step = 1.35;
+    while (Math.ceil(spanW / step) * Math.ceil(spanH / step) > MAX_CELLS - 64) {
+      step += 0.15;
     }
     this.gridStep = step;
     this.gridX0 = Math.floor((minX - GRID_PAD) / step) * step;
@@ -1457,9 +1461,17 @@ export class CatSdfWorkspace {
 
       for (const poly of this.extractContours(this.partGrids[rg.part], 0, 3, this.partBoundingCells(rg.part))) {
         const n = poly.length / 2;
-        let weights = new Float32Array(n);
-        const nx = new Float32Array(n);
-        const ny = new Float32Array(n);
+        if (n > this.rimWeights.length) {
+          this.rimWeights = new Float32Array(n);
+          this.rimScratch = new Float32Array(n);
+          this.rimNx = new Float32Array(n);
+          this.rimNy = new Float32Array(n);
+        }
+        let weights = this.rimWeights;
+        let scratch = this.rimScratch;
+        weights.fill(0, 0, n);
+        const nx = this.rimNx;
+        const ny = this.rimNy;
         let anyHit = false;
 
         for (let k = 0; k < n; k++) {
@@ -1506,28 +1518,30 @@ export class CatSdfWorkspace {
 
         const radCells = Math.max(1, Math.round(2.6 / this.gridStep));
         const morph = (op: (a: number, b: number) => number) => {
-          const out = new Float32Array(n);
           for (let k = 0; k < n; k++) {
             let acc = weights[k];
             for (let d = -radCells; d <= radCells; d++) {
               acc = op(acc, weights[(k + d + n) % n]);
             }
-            out[k] = acc;
+            scratch[k] = acc;
           }
-          weights = out;
+          const swap = weights;
+          weights = scratch;
+          scratch = swap;
         };
         morph(Math.max);
         morph(Math.min);
         morph(Math.min);
         morph(Math.max);
         for (let pass = 0; pass < 2; pass++) {
-          const out = new Float32Array(n);
           for (let k = 0; k < n; k++) {
             let sum = 0;
             for (let d = -radCells; d <= radCells; d++) sum += weights[(k + d + n) % n];
-            out[k] = sum / (2 * radCells + 1);
+            scratch[k] = sum / (2 * radCells + 1);
           }
-          weights = out;
+          const swap = weights;
+          weights = scratch;
+          scratch = swap;
         }
 
         let zeroStart = 0;
@@ -1931,7 +1945,6 @@ export class CatSdfWorkspace {
     const palette = resolveFluidCatPalette(coatId, rc);
     const rig = solveCatRig(pose);
     this.buildBlobs(rig, pose);
-    this.fillBlobHulls();
 
     const ctx = rc.ctx;
     ctx.save();
@@ -1939,10 +1952,11 @@ export class CatSdfWorkspace {
     ctx.translate(x, y);
     ctx.scale(rigScale, rigScale);
 
-    // 1. Ground Shadow under feet
+    // 1. Ground Shadow under feet (runs BEFORE fillBlobHulls so shadow doesn't overwrite 3D hullSup)
     this.renderShadow(ctx, pose);
 
-    // 2. Compute smooth-blended SDF across torso, 4 legs, skull, ears, and tail
+    // 2. Compute 3D ellipsoid support hulls & smooth-blended SDF across body, legs, skull, ears, tail
+    this.fillBlobHulls();
     this.composeSdf(rig, pose);
 
     // 3. Light-mode ultra-subtle paper boundary
