@@ -16,7 +16,7 @@ const RIG_TAIL_N = 12;
 const RIG_TAIL_LEN = 52;
 const RIG_TAIL_R0 = 4.5;
 const RIG_TAIL_R1 = 1.7;
-const RIG_OUTLINE = 3.1;
+const RIG_OUTLINE = 1.85;
 const RIG_EYE_AZ = 0.485;
 const RIG_EYE_EL = 0.12;
 const RIG_EYE_R = 5.6;
@@ -1980,7 +1980,7 @@ export class CatSdfWorkspace {
           );
         }
         ctx.strokeStyle = pass === 0 ? '#f6f6f3' : '#2b2b2b';
-        ctx.lineWidth = pass === 0 ? 4.4 : 2.0;
+        ctx.lineWidth = pass === 0 ? 3.2 : 2.0;
         ctx.stroke();
       }
       ctx.restore();
@@ -1995,7 +1995,7 @@ export class CatSdfWorkspace {
     // 3. Light-mode ultra-subtle paper boundary
     if (rc.effectiveTheme === 'light') {
       ctx.fillStyle = '#c7cbd3';
-      this.traceSmoothLoops(ctx, this.extractContours(this.mergedGrid, RIG_OUTLINE + 0.85, 6));
+      this.traceSmoothLoops(ctx, this.extractContours(this.mergedGrid, RIG_OUTLINE + 0.55, 6));
       ctx.fill();
     }
 
