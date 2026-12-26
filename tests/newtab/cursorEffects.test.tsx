@@ -1113,7 +1113,7 @@ describe('Cursor Effects Engine, Settings Controls, SVG Pointers, and Website To
     expect(steppedDuringTurn.size).toBeGreaterThanOrEqual(2);
 
     // Exact stationary sequence: random -> turn -> sit/lieDown -> sleep (final until mouse moves again)
-    // Plus smooth chase deceleration (run -> walk without slow-motion dip) on wake
+    // With smooth pose & yaw continuity across every stage transition (no snap/pop on boundaries)
     const idleCat = new CatCompanionEngine();
     idleCat.onMove(480, 320, 100, 1);
     idleCat.render(makeRc({ now: 116, pointerX: 480, pointerY: 320 }), 'black');
@@ -1121,6 +1121,12 @@ describe('Cursor Effects Engine, Settings Controls, SVG Pointers, and Website To
     const seenStages: string[] = [];
     let sawPreSleepTurn = false;
     let sawLieDownKnead = false;
+    let maxRandomToTurnJump = 0;
+    let maxTurnToSitJump = 0;
+    let maxTurnYawRateDeg = 0;
+    let prevStageLoop = 'settled';
+    let prevPoseVec: number[] | null = null;
+    let prevLoopYaw: number | null = null;
     let idleClock = 116;
     for (let step = 0; step < 36; step++) {
       idleClock += 180;
@@ -1130,7 +1136,31 @@ describe('Cursor Effects Engine, Settings Controls, SVG Pointers, and Website To
         idleSeqStage: string;
         faceTurnTarget: number | null;
         lieDownActive: boolean;
+        poseShown: Float64Array;
+        yaw: number;
       };
+      const curStage = idleInternals.idleSeqStage;
+      const curPoseVec = Array.from(idleInternals.poseShown);
+      if (prevPoseVec && prevLoopYaw !== null) {
+        let frameMaxBody = 0;
+        for (let idx = 0; idx < 38; idx++) {
+          if (idx === 3 || idx === 4 || idx === 5 || idx === 14 || idx === 38) continue;
+          frameMaxBody = Math.max(frameMaxBody, Math.abs(curPoseVec[idx] - prevPoseVec[idx]));
+        }
+        if (prevStageLoop === 'random' && curStage === 'turning') {
+          maxRandomToTurnJump = Math.max(maxRandomToTurnJump, frameMaxBody);
+        } else if (prevStageLoop === 'turning' && (curStage === 'sitting' || curStage === 'lying')) {
+          maxTurnToSitJump = Math.max(maxTurnToSitJump, frameMaxBody);
+        }
+        if (curStage === 'turning') {
+          const dYawDeg = Math.abs(Math.atan2(Math.sin(idleInternals.yaw - prevLoopYaw), Math.cos(idleInternals.yaw - prevLoopYaw))) * (180 / Math.PI);
+          maxTurnYawRateDeg = Math.max(maxTurnYawRateDeg, dYawDeg);
+        }
+      }
+      prevStageLoop = curStage;
+      prevPoseVec = curPoseVec;
+      prevLoopYaw = idleInternals.yaw;
+
       if (idleInternals.faceTurnTarget !== null) {
         sawPreSleepTurn = true;
       }
@@ -1140,13 +1170,16 @@ describe('Cursor Effects Engine, Settings Controls, SVG Pointers, and Website To
       if (idleInternals.idleAction !== 'none') {
         seenIdleActions.add(idleInternals.idleAction);
       }
-      if (seenStages[seenStages.length - 1] !== idleInternals.idleSeqStage) {
-        seenStages.push(idleInternals.idleSeqStage);
+      if (seenStages[seenStages.length - 1] !== curStage) {
+        seenStages.push(curStage);
       }
     }
     expect(seenIdleActions.size).toBe(1);
     expect(sawPreSleepTurn).toBe(true);
     expect(sawLieDownKnead).toBe(true);
+    expect(maxRandomToTurnJump).toBeLessThan(8);
+    expect(maxTurnToSitJump).toBeLessThan(8);
+    expect(maxTurnYawRateDeg).toBeLessThan(50);
     const randomIdx = seenStages.indexOf('random');
     const turnIdx = seenStages.indexOf('turning');
     const lyingIdx = seenStages.indexOf('lying');
