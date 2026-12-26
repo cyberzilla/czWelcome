@@ -1,6 +1,6 @@
 {
   "name": "czgreeting",
-  "version": "0.0.14",
+  "version": "0.0.15",
   "description": "Minimalist customizable New Tab startpage (Bonjourr-inspired) with trilingual EN/ID/AR support, Quranic Tafsir quotes, interactive cursors, and encrypted web notes.",
   "main": "index.js",
   "directories": {
@@ -19,8 +19,8 @@
     "chrome-extension",
     "browser-extension",
     "startpage",
-    "educational-games",
-    "webgl",
+    "sticky-notes",
+    "cursor-effects",
     "react",
     "typescript",
     "arabic-rtl",
