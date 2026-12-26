@@ -1,6 +1,6 @@
 {
   "name": "czgreeting",
-  "version": "0.0.15",
+  "version": "0.0.16",
   "description": "Minimalist customizable New Tab startpage (Bonjourr-inspired) with trilingual EN/ID/AR support, Quranic Tafsir quotes, interactive cursors, and encrypted web notes.",
   "main": "index.js",
   "directories": {
