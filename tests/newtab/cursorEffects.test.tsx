@@ -1049,6 +1049,31 @@ describe('Cursor Effects Engine, Settings Controls, SVG Pointers, and Website To
     expect(Math.abs(fastTailState.tailTurnX)).toBeGreaterThan(0.02);
     expect(fastTailState.floatFx.length).toBe(0);
 
+    // Turning 180 deg must step alternate paws synchronously rather than sliding/freezing on fixed feet
+    const turnCat = new CatCompanionEngine();
+    turnCat.onMove(300, 300, 100, 1);
+    turnCat.render(makeRc({ now: 116, pointerX: 300, pointerY: 300 }), 'black');
+    for (let f = 1; f <= 12; f++) {
+      const now = 116 + f * 24;
+      const px = 300 + f * 5;
+      turnCat.onMove(px, 300, now, 1);
+      turnCat.render(makeRc({ now, dtMs: 24, dt: 1.44, pointerX: px, pointerY: 300 }), 'black');
+    }
+    const steppedDuringTurn = new Set<string>();
+    for (let f = 1; f <= 20; f++) {
+      const now = 404 + f * 24;
+      const px = 360 - f * 8;
+      turnCat.onMove(px, 300, now, 1);
+      turnCat.render(makeRc({ now, dtMs: 24, dt: 1.44, pointerX: px, pointerY: 300 }), 'black');
+      const feetMap = (turnCat as unknown as { feet: Record<string, { step: unknown; y: number }> }).feet;
+      for (const legKey of ['legFL', 'legFR', 'legBL', 'legBR']) {
+        if (feetMap[legKey]?.step || feetMap[legKey]?.y > 0.6) {
+          steppedDuringTurn.add(legKey);
+        }
+      }
+    }
+    expect(steppedDuringTurn.size).toBeGreaterThanOrEqual(2);
+
     // Random spontaneous idle behaviors when stationary: chase-tail, meow, shake, stretch
     const idleCat = new CatCompanionEngine();
     idleCat.onMove(480, 320, 100, 1);
